@@ -2066,6 +2066,23 @@ def test_manual_retry_exhausted_flag_still_parks_entry(tmp_path: Path) -> None:
     assert (failed_dir / "manifest.json").exists()
     assert not (base / "channel-x" / "pending" / "job-1_final").exists()
 
+def test_unverified_facebook_schedule_is_not_retried(tmp_path: Path) -> None:
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
+    failed_dir = base / "channel-x" / "failed" / "job-1_final"
+    failed_dir.mkdir(parents=True)
+    (failed_dir / "manifest.json").write_text(json.dumps({
+        "job_id": "job-1",
+        "platform": "facebook",
+        "channel_id": "channel-x",
+        "last_error": "Facebook scheduled publish completion could not be verified: post not found",
+    }), encoding="utf-8")
+
+    asyncio.run(worker.process_once())
+    assert (failed_dir / "manifest.json").exists()
+    assert not (base / "channel-x" / "pending" / "job-1_final").exists()
+
+
 def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> None:
     """When the uploading/ slot is occupied, the worker should warn once and skip silently.
 

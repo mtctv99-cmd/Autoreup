@@ -1370,7 +1370,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             return None
         clean_cap = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption)
         key = dedup_key(clean_cap, 40)
-        target = page_target.strip()
+        target = getattr(self, "_active_asset_id", None) or page_target.strip()
         is_schedule = getattr(self, "_active_privacy", "") == "schedule" or bool(getattr(self, "_active_scheduled_time", None))
         sched_time = getattr(self, "_active_scheduled_time", None)
 
@@ -1395,15 +1395,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 const rows = Array.from(document.querySelectorAll('table tr, [role="row"]'));
                 for (const r of rows) {
                     const text = (r.innerText || '').toLowerCase();
-                    if (key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))))) return true;
-                    if (target_date && text.includes(target_date.toLowerCase())) {
-                        const timeOk = !target_time || text.includes(target_time) || text.includes(target_time.replace(/^0/, ''));
-                        if (timeOk) {
-                            if (!key || text.includes(key.slice(0, 12))) {
-                                return true;
-                            }
-                        }
-                    }
+                    const captionOk = key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))));
+                    const dateOk = !target_date || text.includes(target_date.toLowerCase());
+                    const timeOk = !target_time || text.includes(target_time) || text.includes(target_time.replace(/^0/, ''));
+                    if (captionOk && dateOk && timeOk) return true;
                 }
                 return false;
             }""", {"key": key, "target_date": target_date_str, "target_time": target_time_str})
@@ -1553,9 +1548,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
     def _verify_scheduled_posts(self, page_target: str, caption: str = "") -> str | None:
         """Verify scheduled post exists in Meta Business Suite Planner/Scheduled Posts."""
-        sched_url = f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={page_target}"
-        if self._page is None or not hasattr(self._page, "goto"):
-            return sched_url
+        target = getattr(self, "_active_asset_id", None) or str(page_target).strip()
+        sched_url = f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={target}"
+        if self._page is None or not hasattr(self._page, "goto") or not caption or not getattr(self, "_active_scheduled_time", None):
+            return None
         try:
             self._page.goto(sched_url, timeout=20000, wait_until="domcontentloaded")
             time.sleep(3)
@@ -1574,21 +1570,18 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
             clean_cap = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption) if caption else ""
             key = dedup_key(clean_cap, 40) if clean_cap else ""
+            if not key or not target_date_str or not target_time_str:
+                return None
 
             found = self._page.evaluate("""(args) => {
                 const { key, target_date, target_time } = args;
                 const rows = Array.from(document.querySelectorAll('table tr, [role="row"]'));
                 for (const r of rows) {
                     const text = (r.innerText || '').toLowerCase();
-                    if (key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))))) return true;
-                    if (target_date && text.includes(target_date.toLowerCase())) {
-                        const timeOk = !target_time || text.includes(target_time) || text.includes(target_time.replace(/^0/, ''));
-                        if (timeOk) {
-                            if (!key || text.includes(key.slice(0, 12))) {
-                                return true;
-                            }
-                        }
-                    }
+                    const captionOk = key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))));
+                    const dateOk = !target_date || text.includes(target_date.toLowerCase());
+                    const timeOk = !target_time || text.includes(target_time) || text.includes(target_time.replace(/^0/, ''));
+                    if (captionOk && dateOk && timeOk) return true;
                 }
                 return false;
             }""", {"key": key, "target_date": target_date_str, "target_time": target_time_str})

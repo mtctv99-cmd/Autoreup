@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -112,15 +114,15 @@ def test_step_publish_confirm_scheduled_does_not_scrape_wall() -> None:
     uploader._verify_published_on_wall = fake_verify_wall  # type: ignore[method-assign]
     uploader._page = None  # type: ignore[assignment]
 
-    sched_res = uploader._step_publish_confirm(
-        page_target="61565768766719",
-        caption="Sample caption",
-        privacy="schedule",
-        scheduled_time="18:00",
-    )
+    with pytest.raises(RuntimeError, match="could not be verified"):
+        uploader._step_publish_confirm(
+            page_target="61565768766719",
+            caption="Sample caption",
+            privacy="schedule",
+            scheduled_time="18:00",
+        )
 
     assert wall_scraped is False
-    assert sched_res == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
 
 
 def test_step_publish_confirm_scheduled_maps_composer_url_to_scheduled_posts() -> None:
@@ -133,14 +135,13 @@ def test_step_publish_confirm_scheduled_maps_composer_url_to_scheduled_posts() -
     uploader._click_blue_publish_button = lambda: True  # type: ignore[method-assign]
     uploader._click_publish_confirmation_popup = lambda: FakePage.url  # type: ignore[method-assign]
 
-    sched_res = uploader._step_publish_confirm(
-        page_target="61565768766719",
-        caption="Sample caption",
-        privacy="schedule",
-        scheduled_time="18:00",
-    )
-
-    assert sched_res == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
+    with pytest.raises(RuntimeError, match="could not be verified"):
+        uploader._step_publish_confirm(
+            page_target="61565768766719",
+            caption="Sample caption",
+            privacy="schedule",
+            scheduled_time="18:00",
+        )
 
 
 def test_step_publish_confirm_detects_composer_accepted_dialog_before_wall() -> None:
@@ -214,6 +215,23 @@ def test_verify_published_on_wall_extracts_reel_url() -> None:
     assert "https://www.facebook.com/fanpage123/reels/" in fake_page.visited[0]
 
 
+def test_scheduled_row_verification_rejects_unrelated_processing() -> None:
+    source = Path(__file__).resolve().parents[1] / "upload_queue" / "facebook_uploader.py"
+    scripts = re.findall(r'self\._page\.evaluate\("""(\(args\) => \{.*?\})""", \{"key": key, "target_date": target_date_str, "target_time": target_time_str\}\)', source.read_text(encoding="utf-8"), re.S)
+    assert len(scripts) == 2
+    rows = [
+        "đang xử lý 14 tháng 11 10:00 unrelated video",
+        "video chính xác 14 tháng 11 11:00",
+        "video chính xác 15 tháng 11 10:00",
+        "video chính xác 14 tháng 11 10:00 đang xử lý",
+    ]
+    args = {"key": "video chính xác", "target_date": "14 Tháng 11", "target_time": "10:00"}
+    for script in scripts:
+        js = "const fn = " + script + "; const args = " + json.dumps(args) + "; const rows = " + json.dumps(rows) + "; for (const text of rows) { global.document = {querySelectorAll: () => [{innerText: text}]}; console.log(fn(args)); }"
+        result = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True)
+        assert result.stdout.splitlines() == ["false", "false", "false", "true"]
+
+
 def test_verify_scheduled_posts_returns_scheduled_posts_url() -> None:
     uploader = FacebookManifestUploader("profile")
 
@@ -230,6 +248,7 @@ def test_verify_scheduled_posts_returns_scheduled_posts_url() -> None:
     fake_page = FakeSchedPage()
     uploader._page = fake_page  # type: ignore[assignment]
     uploader._dismiss_all_popups = lambda: None  # type: ignore[method-assign]
+    uploader._active_scheduled_time = "2026-11-14T10:00:00+07:00"
 
     sched_url = uploader._verify_scheduled_posts("61565768766719", "Caption here")
     assert sched_url == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"

@@ -412,6 +412,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     continue
 
                 last_error = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
+                if "facebook scheduled publish completion could not be verified" in last_error:
+                    # The post may already exist; require manual reconciliation before retry.
+                    continue
                 auth_markers = (
                     "is not available or account is not logged in",
                     "not logged in",
