@@ -16,6 +16,7 @@ import {
   AlertCircle,
 } from "../../lib/icons";
 import {
+  apiRequest,
   getBrowserProfiles,
   createBrowserProfile,
   deleteBrowserProfile,
@@ -40,6 +41,33 @@ function BrowserIdentityListPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [oauthBusy, setOauthBusy] = useState<string | null>(null);
+  const [oauthStatus, setOauthStatus] = useState<Record<string, { connected: boolean; channel_name?: string }>>({});
+
+  const refreshOAuthStatus = async (id: string) => {
+    try {
+      const status = await apiRequest(`/api/youtube-oauth/status/${encodeURIComponent(id)}`) as { connected: boolean; channel_name?: string };
+      setOauthStatus((prev) => ({ ...prev, [id]: status }));
+    } catch { /* OAuth may not be configured yet. */ }
+  };
+
+  const connectYouTube = async (id: string) => {
+    const popup = window.open("about:blank", "youtube-oauth", "popup,width=600,height=720");
+    setOauthBusy(id);
+    try {
+      const result = await apiRequest(`/api/youtube-oauth/start/${encodeURIComponent(id)}`, { method: "POST" }) as { authorization_url: string };
+      if (!popup) window.location.assign(result.authorization_url);
+      else {
+        popup.location.href = result.authorization_url;
+        const timer = window.setInterval(() => {
+          if (popup.closed) { window.clearInterval(timer); void refreshOAuthStatus(id); }
+        }, 1000);
+      }
+    } catch (e) {
+      popup?.close();
+      setError(e instanceof Error ? e.message : "Không mở được kết nối YouTube");
+    } finally { setOauthBusy(null); }
+  };
 
   /* Add form */
   const [showAdd, setShowAdd] = useState(false);
@@ -66,6 +94,7 @@ function BrowserIdentityListPage() {
         ? (data as BrowserProfile[])
         : ((data as Record<string, unknown>)?.upload_profiles as BrowserProfile[]) ?? [];
       setProfiles(list);
+      list.filter((p) => p.platform?.toLowerCase() === "youtube").forEach((p) => void refreshOAuthStatus(p.id));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load browser profiles");
     } finally {
@@ -597,6 +626,7 @@ function BrowserIdentityListPage() {
                                 <p className="text-[10px] text-content-muted uppercase font-mono">{profile.platform}</p>
                               )}
                               <span className="text-[10px] text-content-subtle font-mono">• {langInfo.code}</span>
+                              {oauthStatus[profile.id]?.connected && <span className="text-[10px] text-emerald-600">API: {oauthStatus[profile.id].channel_name || "Đã kết nối"}</span>}
                             </div>
                           </div>
                         </div>
@@ -744,6 +774,12 @@ function BrowserIdentityListPage() {
                           >
                             <ExternalLink weight="bold" className="h-3 w-3" />
                             Open
+                          </Button>
+                        )}
+                        {profile.platform?.toLowerCase() === "youtube" && (
+                          <Button variant="secondary" size="sm" disabled={oauthBusy === profile.id} onClick={() => void connectYouTube(profile.id)}>
+                            <Plus weight="bold" className="h-3 w-3" />
+                            {oauthBusy === profile.id ? "Đang mở..." : oauthStatus[profile.id]?.connected ? "Kết nối lại API" : "Kết nối API"}
                           </Button>
                         )}
                         <Button

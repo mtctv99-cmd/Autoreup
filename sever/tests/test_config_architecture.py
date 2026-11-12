@@ -16,6 +16,7 @@ _ALLOWED_ENV_READ_PATHS = {
 }
 _ALLOWED_ENV_WRITE_PATHS = {
     REPO_ROOT / "workers" / "stt_worker.py",
+    REPO_ROOT / "services" / "watermark_vision_service.py",
 }
 _SEARCH_DIRS = (
     REPO_ROOT / "api",
@@ -43,12 +44,14 @@ _STATIC_CONFIG_DIRECT_ENV_NAMES = {
     "REDIS_URL",
     "SEVER_ALLOW_FFMPEG_CPU_FALLBACK",
     "SEVER_API_KEY",
+    "SEVER_BACKPRESSURE_CHUNK_THRESHOLD",
     "SEVER_DISK_SPILLOVER_THRESHOLD",
     "SEVER_HWACCEL",
     "SEVER_MAX_CONCURRENT_UPLOADS",
     "SEVER_MAX_ACTIVE_PIPELINE_JOBS",
     "SEVER_MAX_ESCALATION_COUNT",
     "SEVER_MAX_NVENC_SESSIONS",
+    "SEVER_MAX_OVERLAY_QUEUE_DEPTH",
     "SEVER_OUTPUT_DIR",
     "SEVER_PIPELINE_JOB_TIMEOUT",
     "SEVER_OVERLAY_CHUNK_WORKERS",
@@ -63,6 +66,17 @@ _STATIC_CONFIG_DIRECT_ENV_NAMES = {
 _RUNTIME_SETTINGS_DIRECT_ENV_NAMES = {
     "SEVER_SETTINGS_JSON",
 }
+
+
+def test_backpressure_threshold_preserves_legacy_override(monkeypatch) -> None:
+    from sever.config.static import get_backpressure_chunk_threshold
+
+    monkeypatch.delenv("SEVER_BACKPRESSURE_CHUNK_THRESHOLD", raising=False)
+    monkeypatch.setenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "10")
+    assert get_backpressure_chunk_threshold() == 10
+    monkeypatch.setenv("SEVER_BACKPRESSURE_CHUNK_THRESHOLD", "20")
+    assert get_backpressure_chunk_threshold() == 20
+
 _RUNTIME_STATE_PATTERNS = ("worker:{", "worker:*", "inflight:", "recovery_lock:")
 _RUNTIME_STATE_OWNER_PATHS = {
     REPO_ROOT / "core" / "blackboard.py",

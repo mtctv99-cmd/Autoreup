@@ -125,7 +125,22 @@ CREATE TABLE IF NOT EXISTS short_film_sources (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME
 );
+
+CREATE TABLE IF NOT EXISTS youtube_oauth_states (
+    state TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS youtube_oauth_tokens (
+    profile_id TEXT PRIMARY KEY,
+    channel_id TEXT NOT NULL,
+    channel_name TEXT NOT NULL DEFAULT '',
+    refresh_token TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
+
 
 _db_initialized = False
 _db_lock = threading.Lock()

@@ -87,7 +87,7 @@ class FFmpegRunner:
                     # Reclaim if holder process is dead
                     val = await redis.get(key)
                     if val:
-                        val_str = val.decode("utf-8", errors="ignore")
+                        val_str = val.decode("utf-8", errors="ignore") if isinstance(val, bytes) else str(val)
                         if ":" in val_str:
                             holder_pid_str = val_str.split(":", 1)[0]
                             try:

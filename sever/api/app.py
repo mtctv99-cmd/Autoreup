@@ -26,7 +26,7 @@ from sever.core.blackboard import BlackboardClient
 from sever.config.runtime_settings import ConfigClass
 from sever.config.static import ensure_scratch_dir, get_redis_url, get_required_bool_env
 from sever.config.activation import get_active_config
-from sever.api.routes import jobs, metrics, api, workers, crud, short_films, external_upload
+from sever.api.routes import jobs, metrics, api, workers, crud, short_films, external_upload, youtube_oauth
 from sever.config.static import get_sever_api_key
 from sever.services.admin_config import AdminConfigService, backfill_sqlite_from_active_settings
 from sever.api.services.profiles import ProfileService
@@ -259,6 +259,7 @@ app.include_router(api.router)
 app.include_router(crud.router)
 app.include_router(short_films.router)
 app.include_router(external_upload.router)
+app.include_router(youtube_oauth.router)
 
 # ---------------------------------------------------------------------------
 # WebSocket endpoint — real-time worker status
@@ -321,7 +322,7 @@ async def api_key_auth_middleware(request: Request, call_next):
         return await call_next(request)
     configured_key = get_sever_api_key()
     path = request.url.path
-    if configured_key and not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
+    if configured_key and path != "/api/youtube-oauth/callback" and not any(path.startswith(skip) for skip in _SKIP_AUTH_PATHS):
         # Warn if API key sent in query string (logged in URL, visible in browser history)
         if request.query_params.get("api_key"):
             logger.warning("API key passed in query string for %s — use X-API-Key header instead", path)

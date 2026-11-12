@@ -22,7 +22,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from sever.config.static import get_max_active_pipeline_jobs, get_pipeline_job_timeout
+from sever.config.static import (
+    get_backpressure_chunk_threshold,
+    get_max_active_pipeline_jobs,
+    get_pipeline_job_timeout,
+)
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.keys import pipeline_active_jobs_key
 from sever.core.stage_worker_base import StageWorkerBase
@@ -177,7 +181,7 @@ class JobInitWorker(StageWorkerBase):
                 # hold back admitting new jobs to prevent queue/memory/disk explosion.
                 try:
                     q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
-                    max_q = int(os.getenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "500"))
+                    max_q = get_backpressure_chunk_threshold()
                     if q_len >= max_q:
                         logger.info(
                             "job_init: overlay_chunk queue saturated (%d >= %d). Job %s waiting for queue to drain...",

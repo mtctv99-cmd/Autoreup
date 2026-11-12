@@ -26,6 +26,7 @@ from typing import Optional
 from sever.adapters import DownloadAdapter
 from sever.config.dynamic import get_worker_bilibili_profile_override
 from sever.config.runtime_settings import get_bilibili_tier_config
+from sever.config.static import get_backpressure_chunk_threshold
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.data.db import BilibiliAccountDB
@@ -150,7 +151,7 @@ class DownloadWorker(StageWorkerBase):
         """Download and validate video through the narrow download adapter."""
         # Backpressure: hold off downloading large videos if overlay queue is saturated
         try:
-            max_q = int(os.getenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "500"))
+            max_q = get_backpressure_chunk_threshold()
             while getattr(self, "_running", True):
                 q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
                 if q_len < max_q:

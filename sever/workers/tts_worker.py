@@ -18,7 +18,7 @@ from typing import Any
 
 from sever.adapters_tts import TTSAdapter
 from sever.config.runtime_settings import get_engine_for_voice, get_runtime_settings
-from sever.config.static import resolve_ffmpeg_path, resolve_ffprobe_path
+from sever.config.static import get_backpressure_chunk_threshold, resolve_ffmpeg_path, resolve_ffprobe_path
 from sever.core.audio_native import write_silent_mp3
 from sever.core.contracts import validate_queue_item
 from sever.core.enums import StageState
@@ -354,7 +354,7 @@ class TTSWorker(StageWorkerBase):
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
         # Backpressure: if downstream overlay_chunk queue is saturated, wait before producing more TTS
         try:
-            max_q = int(os.getenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "500"))
+            max_q = get_backpressure_chunk_threshold()
             while getattr(self, "_running", True):
                 q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
                 if q_len < max_q:

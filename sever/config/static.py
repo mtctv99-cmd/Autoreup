@@ -449,6 +449,15 @@ def get_max_active_pipeline_jobs() -> int:
         return 3
 
 
+def get_backpressure_chunk_threshold() -> int:
+    """Return max overlay_chunk queue depth before upstream stalls (default 500)."""
+    raw = os.getenv("SEVER_BACKPRESSURE_CHUNK_THRESHOLD", os.getenv("SEVER_MAX_OVERLAY_QUEUE_DEPTH", "500")).strip()
+    try:
+        return max(1, int(raw))
+    except (ValueError, TypeError):
+        return 500
+
+
 def get_pipeline_job_timeout(default: int = 1800) -> int:
     """Return pipeline job timeout in seconds (default 1800)."""
     raw = os.getenv("SEVER_PIPELINE_JOB_TIMEOUT", str(default)).strip()
@@ -768,6 +777,16 @@ def get_sever_api_key(default: str = "") -> str:
     if not value:
         return default
     return value
+
+
+def get_youtube_oauth_config() -> dict[str, str]:
+    """Read OAuth client settings; callback and encryption key must be explicit."""
+    return {
+        "client_id": _get_str_env("YOUTUBE_OAUTH_CLIENT_ID", ""),
+        "client_secret": _get_str_env("YOUTUBE_OAUTH_CLIENT_SECRET", ""),
+        "redirect_uri": _get_str_env("YOUTUBE_OAUTH_REDIRECT_URI", ""),
+        "encryption_key": _get_str_env("YOUTUBE_OAUTH_ENCRYPTION_KEY", ""),
+    }
 
 
 def get_allow_tts_silent_fallback() -> bool:
