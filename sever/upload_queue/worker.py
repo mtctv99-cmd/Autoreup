@@ -36,6 +36,7 @@ from sever.services.upload_schedule import (
     next_free_slot_after,
 )
 from sever.telemetry.client import track
+from sever.upload_queue import quota_budget
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
 from sever.upload_queue.youtube_api_uploader import YouTubeApiUploader
@@ -363,6 +364,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # Channels already reported as missing a YouTube API token: one warning
         # per channel per process instead of one per scan cycle.
         self._youtube_oauth_warned: set[str] = set()
+        # (channel, reason) pairs already reported, so a held entry does not
+        # log on every scan cycle.
+        self._youtube_quota_warned: set[tuple[str, str]] = set()
+        self._youtube_channels_cache: tuple[int, datetime] | None = None
 
     async def run(self) -> None:
         self._running = True
@@ -502,6 +507,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     # Profile-busy backoff (5-60 min) still running.
                     continue
 
+                if str(manifest.get("platform") or "").lower() == "youtube":
+                    allowed, _why = await quota_budget.can_upload(
+                        self._redis, channel_id, self._youtube_channel_count()
+                    )
+                    if not allowed:
+                        # Out of today's API budget: keep the entry visible but
+                        # do not spend attempts retrying into a 403.
+                        continue
+
                 taken = retry_taken.setdefault(channel_id or "default", set())
                 if self._recover_failed_entry(entry_dir, manifest, taken):
                     processed += 1
@@ -586,6 +600,22 @@ class UploadQueueWorker(WorkerRuntimeBase):
                             logger.warning(
                                 "upload_queue: youtube entry %s held — profile %s is not connected to the YouTube API",
                                 entry_dir.name,
+                                channel_id,
+                            )
+                        continue
+                    allowed, why = await quota_budget.can_upload(
+                        self._redis, channel_id, self._youtube_channel_count()
+                    )
+                    if not allowed:
+                        # Fair share per channel: one channel must not spend the
+                        # whole project budget and starve the rest.
+                        marker = (channel_id, why)
+                        if marker not in self._youtube_quota_warned:
+                            self._youtube_quota_warned.add(marker)
+                            logger.warning(
+                                "upload_queue: youtube entry %s held — %s (channel %s)",
+                                entry_dir.name,
+                                why,
                                 channel_id,
                             )
                         continue
@@ -982,6 +1012,23 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 anchor=manifest.get("scheduled_time"),
                 window=manifest.get("upload_window") or manifest.get("schedule"),
             )
+
+    def _youtube_channel_count(self) -> int:
+        """Distinct channels holding an OAuth token = the fair-share divisor."""
+        cached = self._youtube_channels_cache
+        if cached is not None and (datetime.now(tz=timezone.utc) - cached[1]).total_seconds() < 600:
+            return cached[0]
+        count = 1
+        try:
+            from sever.data.db import get_db
+
+            with get_db() as conn:
+                row = conn.execute("SELECT COUNT(DISTINCT channel_id) FROM youtube_oauth_tokens").fetchone()
+            count = max(1, int(row[0] or 1))
+        except Exception:
+            logger.debug("upload_queue: youtube channel count unavailable", exc_info=True)
+        self._youtube_channels_cache = (count, datetime.now(tz=timezone.utc))
+        return count
 
     async def _channel_login_ready(self, channel_id: str) -> bool:
         if not channel_id or not self._redis:
@@ -1563,8 +1610,25 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 if profile_id and platform != "youtube":
                     refresh_task = asyncio.create_task(self._keep_reservation_alive(profile_id))
 
-                raw_result = self._uploader(manifest)
-                result = await raw_result if inspect.isawaitable(raw_result) else raw_result
+                quota_reserved = False
+                if platform == "youtube":
+                    # Charge the insert before the network call so two channels
+                    # cannot spend the last of the project budget at once.
+                    quota_reserved = await quota_budget.reserve(
+                        self._redis, str(manifest.get("channel_id") or ""), self._youtube_channel_count()
+                    )
+                    if not quota_reserved:
+                        result = {
+                            "ok": False,
+                            "platform": "youtube",
+                            "status": "failed",
+                            "error": "youtube api quota budget exhausted for today; entry held",
+                        }
+                if result is None:
+                    raw_result = self._uploader(manifest)
+                    result = await raw_result if inspect.isawaitable(raw_result) else raw_result
+                    if quota_reserved and not _result_is_success(result):
+                        await quota_budget.release(self._redis, str(manifest.get("channel_id") or ""))
             finally:
                 if refresh_task is not None:
                     refresh_task.cancel()
@@ -1610,6 +1674,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._write_result(final_dir, result)
         await self._set_job_upload_state(manifest, "failed", result)
         err_msg = str(result.get("error") or result.get("message") or "").lower()
+        if "quotaexceeded" in err_msg or "quota budget exhausted" in err_msg:
+            # Google rejected the call: stop claiming uploads until the quota
+            # window resets instead of burning retries on 403s.
+            await quota_budget.mark_exhausted(self._redis)
+            retry_manifest = self._read_manifest(final_dir)
+            retry_manifest["next_attempt_at"] = (
+                datetime.now(tz=timezone.utc) + timedelta(seconds=quota_budget.seconds_to_reset())
+            ).isoformat()
+            (final_dir / "manifest.json").write_text(
+                json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         if "profile busy" in err_msg or "did not start on port" in err_msg:
             # Orphan Chrome holds the profile dir; back off (5-60 min) instead
             # of letting Phase 1 recover the entry on the very next cycle.

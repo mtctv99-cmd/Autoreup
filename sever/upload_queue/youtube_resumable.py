@@ -51,6 +51,13 @@ def _request(method, url, headers=None, body=None):
         return exc.code, dict(exc.headers.items()), exc.read()
 
 
+def _quota_exhausted(body) -> bool:
+    try:
+        return b"quotaExceeded" in (body or b"")
+    except TypeError:
+        return False
+
+
 def _json(data):
     try:
         result = json.loads(data)
@@ -210,8 +217,10 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                                        else {"privacyStatus": expected_privacy})}
                 headers = {**auth, "Content-Type": "application/json; charset=UTF-8",
                            "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/*"}
-                code, headers, _ = request("POST", INIT, headers, json.dumps(metadata).encode())
+                code, headers, init_body = request("POST", INIT, headers, json.dumps(metadata).encode())
                 if code not in (200, 201):
+                    if _quota_exhausted(init_body):
+                        raise UploadError("quotaExceeded: YouTube API daily quota exhausted")
                     raise UploadError("Session creation outcome unknown; reconcile manually")
                 state["session_url"] = _session_url(_header(headers, "Location"))
                 state["phase"] = "uploading"
@@ -235,6 +244,8 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                         if offset > size:
                             raise UploadError("Invalid upload progress offset")
                         state["offset"] = offset
+                    elif _quota_exhausted(body):
+                        raise UploadError("quotaExceeded: YouTube API daily quota exhausted")
                     else:
                         raise UploadError(f"Upload session returned HTTP {code}; reconcile before restarting")
                     save()
