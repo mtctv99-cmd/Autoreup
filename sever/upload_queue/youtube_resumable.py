@@ -191,7 +191,13 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                 db.commit()
 
             if state and state["phase"] == "initiating":
-                raise UploadError("Session creation outcome unknown; reconcile manually")
+                # The session URL was never stored, so no byte reached YouTube
+                # and no video exists. A retry that died mid-initiation must not
+                # park the entry forever: drop the state and initiate again
+                # (a duplicate session is harmless, a duplicate video is not).
+                db.execute("DELETE FROM upload WHERE id = 1")
+                db.commit()
+                state = None
             form = urllib.parse.urlencode({"client_id": client_id, "client_secret": client_secret,
                                           "refresh_token": refresh_token, "grant_type": "refresh_token"}).encode()
             code, _, body = request("POST", TOKEN_URL, {"Content-Type": "application/x-www-form-urlencoded"}, form)

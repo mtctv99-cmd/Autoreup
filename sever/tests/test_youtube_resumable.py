@@ -191,14 +191,18 @@ def test_upload_resume_after_lost_chunk_response(setup_upload):
     assert sum(url == INIT for _, url, _, _ in google.calls) == 1
 
 
-def test_uncertain_initiation_never_recreated(setup_upload):
+def test_initiating_state_restarts_instead_of_parking(setup_upload):
     run, google, _ = setup_upload
     google.fail_init = True
     with pytest.raises(TimeoutError):
         run()
-    with pytest.raises(UploadError, match="outcome unknown"):
+    # Still failing: the state must be dropped, not turned into a permanent
+    # "reconcile manually" park, so the retry simply tries to initiate again.
+    with pytest.raises(TimeoutError):
         run()
-    assert sum(url == INIT for _, url, _, _ in google.calls) == 1
+    google.fail_init = False
+    assert run()["id"] == "video"
+    assert sum(url == INIT for _, url, _, _ in google.calls) == 3
 
 
 def test_channel_schedule_and_file_validation(setup_upload):
@@ -243,14 +247,17 @@ def test_public_immediate_verification_and_resume(setup_upload):
     assert sum(url == INIT for _, url, _, _ in google.calls) == 1
 
 
-def test_public_uncertain_initiation_never_recreated(setup_upload):
+def test_public_initiating_state_restarts_instead_of_parking(setup_upload):
     run, google, _ = setup_upload
+    google.privacy = "public"
     google.fail_init = True
     with pytest.raises(TimeoutError):
         run(publish_at=None)
-    with pytest.raises(UploadError, match="outcome unknown"):
-        run(publish_at=None)
-    assert sum(url == INIT for _, url, _, _ in google.calls) == 1
+    google.fail_init = False
+    assert run(publish_at=None)["id"] == "video"
+    # Two initiations: the failed one left no session URL and no bytes, so a
+    # fresh session is safe and no duplicate video can exist.
+    assert sum(url == INIT for _, url, _, _ in google.calls) == 2
 
 
 def test_lost_final_response_recovers_video_id(setup_upload):
