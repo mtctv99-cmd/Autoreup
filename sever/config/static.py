@@ -17,7 +17,14 @@ try:
     from dotenv import load_dotenv
 
     _project_root = Path(__file__).resolve().parents[2]
-    for _candidate in (_project_root / ".env", Path.cwd() / ".env"):
+    # .env.youtube_oauth keeps the OAuth client secret and token encryption key
+    # out of .env (mode 0600, git-ignored); load it after .env so an explicit
+    # .env value still wins (override=False).
+    for _candidate in (
+        _project_root / ".env",
+        Path.cwd() / ".env",
+        _project_root / ".env.youtube_oauth",
+    ):
         if _candidate.is_file():
             load_dotenv(_candidate, override=False)
 except ImportError:
