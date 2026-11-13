@@ -81,13 +81,13 @@ class YouTubeApiUploader:
         if not title:
             return self._fail("YouTube upload requires a title", "YOUTUBE_TITLE_MISSING")
         try:
-            token = load_token(profile_id)
+            expected_channel = str(metadata.get("channel_ucid") or "").strip()
+            token = load_token(profile_id, expected_channel)
             if token is None:
                 return self._fail(
                     f"youtube_oauth_missing: profile {profile_id} is not connected to the YouTube API",
                     "YOUTUBE_OAUTH_MISSING",
                 )
-            expected_channel = str(metadata.get("channel_ucid") or "").strip()
             if expected_channel and expected_channel != token.channel_id:
                 return self._fail(
                     f"YouTube API token belongs to channel {token.channel_id}, "

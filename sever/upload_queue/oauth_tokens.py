@@ -45,35 +45,52 @@ def client_credentials() -> tuple[str, str]:
     return client_id, client_secret
 
 
-def has_token(profile_id: str) -> bool:
+def _lookup(profile_id: str, channel_ucid: str) -> tuple[str, str, str] | None:
+    """Return (profile_id, channel_id, encrypted) by profile, else by channel.
+
+    Two queue profiles can point at the same YouTube channel; one consent must
+    serve both, so the channel fallback keeps a spare/rotation token usable.
+    """
+    with get_db() as conn:
+        if profile_id:
+            row = conn.execute(
+                "SELECT profile_id, channel_id, refresh_token FROM youtube_oauth_tokens WHERE profile_id = ?",
+                (profile_id,),
+            ).fetchone()
+            if row is not None:
+                return str(row["profile_id"]), str(row["channel_id"]), str(row["refresh_token"])
+        if channel_ucid:
+            row = conn.execute(
+                "SELECT profile_id, channel_id, refresh_token FROM youtube_oauth_tokens WHERE channel_id = ?",
+                (channel_ucid,),
+            ).fetchone()
+            if row is not None:
+                return str(row["profile_id"]), str(row["channel_id"]), str(row["refresh_token"])
+    return None
+
+
+def has_token(profile_id: str, channel_ucid: str = "") -> bool:
     """Cheap connectivity check used before claiming queue work."""
-    if not profile_id:
+    if not profile_id and not channel_ucid:
         return False
     try:
-        with get_db() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM youtube_oauth_tokens WHERE profile_id = ?", (profile_id,)
-            ).fetchone()
+        return _lookup(profile_id, channel_ucid) is not None
     except Exception:
         logger.debug("youtube oauth: token lookup failed for %s", profile_id, exc_info=True)
         return False
-    return row is not None
 
 
-def load_token(profile_id: str) -> ChannelToken | None:
-    """Return the decrypted token for a profile, or None when not connected."""
-    if not profile_id:
+def load_token(profile_id: str, channel_ucid: str = "") -> ChannelToken | None:
+    """Return the decrypted token for a profile (or its channel), or None."""
+    if not profile_id and not channel_ucid:
         return None
-    with get_db() as conn:
-        row = conn.execute(
-            "SELECT channel_id, refresh_token FROM youtube_oauth_tokens WHERE profile_id = ?",
-            (profile_id,),
-        ).fetchone()
+    row = _lookup(profile_id, channel_ucid)
     if row is None:
         return None
+    owner_profile, channel_id, encrypted = row
     try:
-        secret = _fernet().decrypt(str(row["refresh_token"]).encode()).decode()
+        secret = _fernet().decrypt(encrypted.encode()).decode()
     except (InvalidToken, OAuthConfigError, ValueError):
-        logger.warning("youtube oauth: stored token for %s cannot be decrypted", profile_id)
+        logger.warning("youtube oauth: stored token for %s cannot be decrypted", owner_profile)
         return None
-    return ChannelToken(profile_id=profile_id, channel_id=str(row["channel_id"]), refresh_token=secret)
+    return ChannelToken(profile_id=owner_profile, channel_id=channel_id, refresh_token=secret)

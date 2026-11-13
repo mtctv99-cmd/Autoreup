@@ -31,8 +31,30 @@ def test_youtube_platform_uses_api_uploader() -> None:
     assert UPLOADERS["youtube"] is YouTubeApiUploader
 
 
+def test_shared_channel_uses_channel_level_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Two queue profiles on one channel share a single consent."""
+    seen: list[tuple[str, str]] = []
+
+    def fake_load(profile_id: str, channel_ucid: str = "") -> ChannelToken:
+        seen.append((profile_id, channel_ucid))
+        return ChannelToken("a24cb036", "UC9l7kbkMt4bEFo8oa4cFupA", "refresh-token")
+
+    monkeypatch.setattr(youtube_api_uploader, "load_token", fake_load)
+    monkeypatch.setattr(
+        youtube_api_uploader.youtube_resumable, "upload", lambda *a, **k: {"id": "vid9"}
+    )
+
+    result = _uploader(tmp_path, monkeypatch).upload(
+        _video(tmp_path),
+        {"channel_id": "545d2f1e", "channel_ucid": "UC9l7kbkMt4bEFo8oa4cFupA", "title": "T"},
+    )
+
+    assert result["ok"] is True
+    assert seen == [("545d2f1e", "UC9l7kbkMt4bEFo8oa4cFupA")]
+
+
 def test_missing_token_fails_without_touching_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(youtube_api_uploader, "load_token", lambda profile_id: None)
+    monkeypatch.setattr(youtube_api_uploader, "load_token", lambda profile_id, channel_ucid="": None)
     monkeypatch.setattr(
         youtube_api_uploader.youtube_resumable,
         "upload",
@@ -48,7 +70,7 @@ def test_missing_token_fails_without_touching_network(tmp_path: Path, monkeypatc
 
 def test_channel_mismatch_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_other", "refresh")
+        youtube_api_uploader, "load_token", lambda profile_id, channel_ucid="": ChannelToken("3655bff1", "UC_other", "refresh")
     )
 
     result = _uploader(tmp_path, monkeypatch).upload(
@@ -62,7 +84,7 @@ def test_channel_mismatch_is_rejected(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_scheduled_upload_maps_publish_at_and_returns_video_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(
-        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+        youtube_api_uploader, "load_token", lambda profile_id, channel_ucid="": ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
     )
     scheduled = (datetime.now().astimezone() + timedelta(hours=5)).replace(tzinfo=None)
 
@@ -99,7 +121,7 @@ def test_immediate_upload_keeps_requested_privacy(
 ) -> None:
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(
-        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+        youtube_api_uploader, "load_token", lambda profile_id, channel_ucid="": ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
     )
     monkeypatch.setattr(
         youtube_api_uploader.youtube_resumable,
@@ -119,7 +141,7 @@ def test_immediate_upload_keeps_requested_privacy(
 
 def test_schedule_inside_publish_buffer_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+        youtube_api_uploader, "load_token", lambda profile_id, channel_ucid="": ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
     )
     soon = datetime.now(timezone.utc) + timedelta(minutes=5)
 
@@ -133,7 +155,7 @@ def test_schedule_inside_publish_buffer_is_rejected(tmp_path: Path, monkeypatch:
 
 def test_resumable_ambiguity_is_reported_verbatim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+        youtube_api_uploader, "load_token", lambda profile_id, channel_ucid="": ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
     )
 
     def boom(*args, **kwargs):

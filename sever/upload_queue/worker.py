@@ -579,7 +579,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 if str(manifest.get("platform") or "").lower() == "youtube":
                     from sever.upload_queue.oauth_tokens import has_token
 
-                    if not has_token(channel_id):
+                    if not has_token(channel_id, str(manifest.get("channel_ucid") or "").strip()):
                         # No API credential: uploading is impossible and a retry
                         # loop would only spam failures. Operator connects the
                         # channel with the "+" button, then the entry resumes.
