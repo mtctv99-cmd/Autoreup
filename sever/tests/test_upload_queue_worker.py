@@ -2083,6 +2083,118 @@ def test_unverified_facebook_schedule_is_not_retried(tmp_path: Path) -> None:
     assert not (base / "channel-x" / "pending" / "job-1_final").exists()
 
 
+def test_drain_mode_does_not_claim_pending_work(tmp_path: Path) -> None:
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
+    pending_dir = base / "channel-x" / "pending" / "job-1_final"
+    pending_dir.mkdir(parents=True)
+    (pending_dir / "manifest.json").write_text(json.dumps({
+        "job_id": "job-1",
+        "platform": "tiktok",
+        "channel_id": "channel-x",
+        "title": "Drain test",
+    }), encoding="utf-8")
+
+    asyncio.run(worker.process_once(claim_new=False))
+
+    assert (pending_dir / "manifest.json").exists()
+    assert not (base / "channel-x" / "uploading" / "job-1_final").exists()
+
+
+def test_drain_mode_does_not_recover_failed_work(tmp_path: Path) -> None:
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
+    failed_dir = base / "channel-x" / "failed" / "job-1_final"
+    failed_dir.mkdir(parents=True)
+    (failed_dir / "manifest.json").write_text(json.dumps({
+        "job_id": "job-1",
+        "platform": "tiktok",
+        "channel_id": "channel-x",
+    }), encoding="utf-8")
+
+    asyncio.run(worker.process_once(claim_new=False))
+
+    assert (failed_dir / "manifest.json").exists()
+    assert not (base / "channel-x" / "pending" / "job-1_final").exists()
+
+
+def test_drain_run_loop_claims_nothing_while_drain_key_set(monkeypatch, tmp_path: Path) -> None:
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
+    calls: list[bool] = []
+
+    async def spy_process_once(*, claim_new: bool = True) -> int:
+        calls.append(claim_new)
+        return 0
+
+    async def fake_sleep(_duration: float) -> None:
+        worker._running = False
+
+    async def drain_requested() -> bool:
+        return True
+
+    async def noop_update_drain_ack(drain: bool) -> None:
+        return None
+
+    worker.process_once = spy_process_once  # type: ignore[method-assign]
+    worker._drain_requested = drain_requested  # type: ignore[method-assign]
+    worker._update_drain_ack = noop_update_drain_ack  # type: ignore[method-assign]
+    monkeypatch.setattr("sever.upload_queue.worker.asyncio.sleep", fake_sleep)
+
+    asyncio.run(worker.run())
+    assert calls == [False]
+
+
+def test_drain_run_loop_resumes_after_drain_released(monkeypatch, tmp_path: Path) -> None:
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
+    calls: list[bool] = []
+
+    async def spy_process_once(*, claim_new: bool = True) -> int:
+        calls.append(claim_new)
+        return 0
+
+    async def fake_sleep(_duration: float) -> None:
+        worker._running = False
+
+    async def drain_requested() -> bool:
+        return False
+
+    async def noop_update_drain_ack(drain: bool) -> None:
+        return None
+
+    worker.process_once = spy_process_once  # type: ignore[method-assign]
+    worker._drain_requested = drain_requested  # type: ignore[method-assign]
+    worker._update_drain_ack = noop_update_drain_ack  # type: ignore[method-assign]
+    monkeypatch.setattr("sever.upload_queue.worker.asyncio.sleep", fake_sleep)
+
+    asyncio.run(worker.run())
+    assert calls == [True]
+
+
+def test_drain_ack_only_when_fully_idle(tmp_path: Path) -> None:
+    from sever.upload_queue.worker import _DRAIN_ACK_KEY
+
+    redis = _FakeRedis()
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    uploading_dir = base / "channel-x" / "uploading" / "job-1_final"
+    uploading_dir.mkdir(parents=True)
+    (uploading_dir / "manifest.json").write_text("{}", encoding="utf-8")
+
+    asyncio.run(worker._update_drain_ack(drain=True))
+    assert asyncio.run(redis.get(_DRAIN_ACK_KEY)) is None
+
+    (uploading_dir / "manifest.json").unlink()
+    uploading_dir.rmdir()
+    asyncio.run(worker._update_drain_ack(drain=True))
+    assert asyncio.run(redis.get(_DRAIN_ACK_KEY)) is not None
+
+    asyncio.run(worker._update_drain_ack(drain=False))
+    assert asyncio.run(redis.get(_DRAIN_ACK_KEY)) is None
+
+
 def test_move_conflict_is_marked_once_and_skipped_thereafter(tmp_path: Path) -> None:
     """When the uploading/ slot is occupied, the worker should warn once and skip silently.
 

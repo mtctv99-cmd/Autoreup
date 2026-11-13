@@ -74,6 +74,13 @@ PROFILE_BUSY_MAX_DELAY_SECONDS = 15 * 60
 # An operator "Upload now" still honours a backoff, but never waits more than
 # this — long enough to stop the hot loop, short enough to feel immediate.
 PROFILE_BUSY_IMMEDIATE_DELAY_SECONDS = 60
+# Operator-controlled drain: setting the Redis request key makes the worker stop
+# claiming/recovering new work so existing uploads can finish; the ack key is
+# refreshed only once nothing is in flight. Removing the request key resumes
+# normal claiming. Ack TTL is short so a dead worker's ack expires quickly.
+_DRAIN_REQUEST_KEY = "sv2:upload-queue:drain"
+_DRAIN_ACK_KEY = "sv2:upload-queue:drain-ack"
+_DRAIN_ACK_TTL_SECONDS = 60
 
 UploadCallable = Callable[[dict[str, Any]], dict[str, Any] | Awaitable[dict[str, Any]]]
 UploaderClass = type[TikTokManifestUploader] | type[YouTubeManifestUploader] | type[FacebookManifestUploader]
@@ -355,10 +362,51 @@ class UploadQueueWorker(WorkerRuntimeBase):
     async def run(self) -> None:
         self._running = True
         while self._running:
-            await self.process_once()
+            drain = await self._drain_requested()
+            await self.process_once(claim_new=not drain)
+            await self._update_drain_ack(drain)
             await asyncio.sleep(self._scan_interval_seconds)
 
-    async def process_once(self) -> int:
+    async def _drain_requested(self) -> bool:
+        """Return True while the operator-requested drain key exists.
+
+        Fails open on Redis errors: a control-plane outage must not silently
+        stop uploads; the drain is an operator convenience, not a safety latch.
+        """
+        try:
+            return bool(await self._redis.exists(_DRAIN_REQUEST_KEY))
+        except Exception:
+            logger.warning("upload_queue: drain check failed; continuing normal operation", exc_info=True)
+            return False
+
+    def _has_inflight_uploads(self) -> bool:
+        if self._active_reservation_tokens:
+            return True
+        try:
+            return any(entry_dir.parent.name == "uploading" for entry_dir in self._active_entry_dirs())
+        except Exception:
+            # Fail closed: never report idle when state cannot be read.
+            return True
+
+    async def _update_drain_ack(self, drain: bool) -> None:
+        """Refresh the drain-ack key only while draining and fully idle."""
+        try:
+            if not drain:
+                await self._redis.delete(_DRAIN_ACK_KEY)
+                return
+            if self._has_inflight_uploads():
+                await self._redis.delete(_DRAIN_ACK_KEY)
+                logger.info("upload_queue: drain active — upload(s) still in flight")
+                return
+            await self._redis.set(
+                _DRAIN_ACK_KEY,
+                json.dumps({"pid": os.getpid(), "time": time.time()}),
+                ex=_DRAIN_ACK_TTL_SECONDS,
+            )
+        except Exception:
+            logger.warning("upload_queue: drain ack update failed", exc_info=True)
+
+    async def process_once(self, *, claim_new: bool = True) -> int:
         processed = 0
 
         # Auto-compact pending schedules per channel so slots stay continuous without gaps
@@ -385,6 +433,19 @@ class UploadQueueWorker(WorkerRuntimeBase):
             except Exception:
                 logger.warning("upload_queue: failed to read manifest in %s", entry_dir)
                 continue
+
+        if not claim_new:
+            # Drain mode: finish in-flight uploads only. Do not recover failed
+            # entries, recover stale uploads, or claim new pending work — the
+            # operator is preparing a safe restart/deploy window.
+            in_flight = 0
+            for entry_dir, manifest in manifests:
+                if entry_dir.parent.name == "uploading":
+                    in_flight += 1
+                    busy_channels.add(str(manifest.get("channel_id") or entry_dir.parent.parent.name))
+            if in_flight:
+                logger.info("upload_queue: drain active — %d upload(s) in flight; not claiming new work", in_flight)
+            return 0
 
         # Phase 1: Recovery and Busy detection
         # retry_taken tracks deferred slots assigned to recovered entries this
