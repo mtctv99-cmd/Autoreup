@@ -65,7 +65,7 @@ def setup_upload(tmp_path):
     schedule = datetime.now(timezone.utc) + timedelta(days=2)
     google = Google(schedule.isoformat().replace("+00:00", "Z"))
     def run(**changes):
-        options = dict(client_id="client", client_secret="secret", refresh_token="refresh", channel_id="channel", title="title", publish_at=schedule, request=google)
+        options = dict(client_id="client", client_secret="secret", refresh_token="refresh", channel_id="channel", title="title", publish_at=schedule, request=google, sleep=lambda seconds: None)
         options.update(changes)
         return upload(video, tmp_path / "upload.db", **options)
     return run, google, video
@@ -149,8 +149,8 @@ def test_same_size_modification_during_upload_aborts(setup_upload, monkeypatch):
         run()
 
 
-@pytest.mark.parametrize("status", [None, "processing", "failed", "terminated", "unknown"])
-def test_processing_must_succeed(setup_upload, status):
+@pytest.mark.parametrize("status", ["failed", "terminated", "unknown"])
+def test_processing_failure_must_be_rejected(setup_upload, status):
     run, google, _ = setup_upload
     google.processing = status
     with pytest.raises(UploadError, match="processing not verified"):
@@ -158,6 +158,16 @@ def test_processing_must_succeed(setup_upload, status):
     google.processing = "succeeded"
     assert run()["id"] == "video"
     assert sum(url == INIT for _, url, _, _ in google.calls) == 1
+
+
+@pytest.mark.parametrize("status", [None, "processing"])
+def test_slow_transcode_is_accepted_after_polling(setup_upload, status):
+    run, google, _ = setup_upload
+    google.processing = status
+    result = run()
+    assert result["id"] == "video"
+    assert result["processing_pending"] is True
+    assert sum("videos?part=" in url for _, url, _, _ in google.calls) == module.PROCESSING_POLLS + 1
 
 
 @pytest.mark.parametrize("url", ["https://www.googleapis.com/upload/youtube/v3/videos-evil?upload_id=x",
@@ -225,8 +235,7 @@ def test_public_immediate_verification_and_resume(setup_upload):
     assert metadata["status"] == {"privacyStatus": "public"}
     google.privacy = "public"
     google.processing = "processing"
-    with pytest.raises(UploadError, match="processing not verified"):
-        run(publish_at=None)
+    assert run(publish_at=None)["processing_pending"] is True
     google.processing = "succeeded"
     assert run(publish_at=None)["id"] == "video"
     with pytest.raises(UploadError, match="does not match"):

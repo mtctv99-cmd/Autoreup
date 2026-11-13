@@ -127,7 +127,7 @@ class YouTubeApiUploader:
             "schedule" if publish_at else privacy_status,
             bool(publish_at),
         )
-        return {
+        result = {
             "ok": True,
             "platform": "youtube",
             "status": "scheduled" if publish_at else "published",
@@ -137,6 +137,15 @@ class YouTubeApiUploader:
             "scheduled_time": metadata.get("scheduled_time") if publish_at else None,
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
+        if resource.get("processing_pending"):
+            # Accepted and scheduled; YouTube is still transcoding it.
+            result["processing_pending"] = True
+            self.logger.warning(
+                "YouTube still processing video %s after %ss; upload accepted",
+                video_id,
+                youtube_resumable.PROCESSING_POLLS * youtube_resumable.PROCESSING_POLL_SECONDS,
+            )
+        return result
 
     def _schedule(self, metadata: dict[str, Any], now: datetime) -> tuple[datetime | None, str]:
         scheduled = _parse_schedule(metadata.get("scheduled_time"))

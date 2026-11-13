@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import stat
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +24,10 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/youtube/v3/"
 INIT = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
 CHUNK = 256 * 1024
+# YouTube transcodes after the upload is accepted; poll briefly, then accept a
+# still-running transcode instead of failing an upload that already succeeded.
+PROCESSING_POLLS = 6
+PROCESSING_POLL_SECONDS = 10
 # ponytail: 15-minute margin cannot bound a stalled request; use a controlled
 # private-first publish workflow if a hard scheduling guarantee is required.
 SCHEDULE_BUFFER = timedelta(minutes=15)
@@ -110,7 +115,7 @@ def _signature(info):
 
 def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
            channel_id, title, description="", publish_at, privacy_status=None,
-           tags=None, request=_request):
+           tags=None, request=_request, sleep=None):
     """Upload or resume one file; return YouTube's verified video resource.
 
     ``publish_at`` must be None for immediate upload or an aware future
@@ -122,6 +127,7 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
     headers, bytes). Network exceptions propagate; retry with the same state DB.
     """
     path = Path(video_path).resolve(strict=True)
+    sleep = time.sleep if sleep is None else sleep
     state_path = Path(os.path.abspath(state_path))
     if not path.is_file() or path.stat().st_size == 0:
         raise UploadError("Video must be a nonempty regular file")
@@ -257,16 +263,23 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
 
             video_id = state["video_id"]
             query = urllib.parse.urlencode({"part": "snippet,status,processingDetails", "id": video_id})
-            code, _, body = request("GET", API + "videos?" + query, auth, None)
-            items = _json(body).get("items", []) if code == 200 else []
-            if len(items) != 1 or items[0].get("id") != video_id or items[0].get("snippet", {}).get("channelId") != channel_id:
-                raise UploadError("Could not verify uploaded video and channel")
+            pending_statuses = {None, "processing"}
+            for poll in range(PROCESSING_POLLS + 1):
+                code, _, body = request("GET", API + "videos?" + query, auth, None)
+                items = _json(body).get("items", []) if code == 200 else []
+                if len(items) != 1 or items[0].get("id") != video_id or items[0].get("snippet", {}).get("channelId") != channel_id:
+                    raise UploadError("Could not verify uploaded video and channel")
+                processing = items[0].get("processingDetails", {}).get("processingStatus")
+                if processing not in pending_statuses or poll == PROCESSING_POLLS:
+                    break
+                # YouTube transcodes asynchronously; the upload and its metadata
+                # are already accepted, so a slow transcode is not a failure.
+                sleep(PROCESSING_POLL_SECONDS)
+            if processing not in pending_statuses and processing != "succeeded":
+                raise UploadError("YouTube processing not verified as succeeded: " + str(processing))
             status = items[0].get("status", {})
             if status.get("uploadStatus") not in {"uploaded", "processed"}:
                 raise UploadError("YouTube reports unexpected upload status: " + str(status.get("uploadStatus")))
-            processing = items[0].get("processingDetails", {}).get("processingStatus")
-            if processing != "succeeded":
-                raise UploadError("YouTube processing not verified as succeeded: " + str(processing))
             if publish_at is None:
                 if status.get("privacyStatus") != expected_privacy:
                     raise UploadError("Video privacy does not match requested upload")
@@ -279,6 +292,9 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                     raise UploadError("Video privacy or scheduled publish time does not match")
             check_file()
             check_schedule()
-            return items[0]
+            verified = items[0]
+            if processing != "succeeded":
+                verified["processing_pending"] = True
+            return verified
     finally:
         lock.close()
