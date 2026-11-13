@@ -100,7 +100,10 @@ class YouTubeApiUploader:
                 return self._fail(str(exc), "YOUTUBE_SCHEDULE_INVALID")
             client_id, client_secret = client_credentials()
             state_dir = _prepare_state_dir(_state_root())
-            state_path = state_dir / f"{self.job_id or profile_id}-{Path(video_path).stem}.sqlite"
+            # One job fans out to every channel, and the video file name is the
+            # same for all of them, so the profile id must be part of the state
+            # name or two channels share (and reject) one upload session.
+            state_path = state_dir / f"{profile_id}-{self.job_id or 'job'}-{Path(video_path).stem}.sqlite"
             resource = youtube_resumable.upload(
                 video_path,
                 state_path,

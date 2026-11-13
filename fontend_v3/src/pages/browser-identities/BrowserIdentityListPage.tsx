@@ -261,13 +261,17 @@ function BrowserIdentityListPage() {
   );
 
   const isProfileLostLogin = useCallback((p: BrowserProfile) => {
+    // YouTube uploads run through the Data API: once the channel is connected,
+    // an expired Studio/browser session no longer blocks uploads.
+    const apiConnected = p.platform?.toLowerCase() === "youtube" && oauthStatus[p.id]?.connected === true;
+    if (apiConnected) return false;
     return (
       p.login_required === true ||
       p.cookies_valid === false ||
       p.health === "bad" ||
       Boolean(p.last_auth_error)
     );
-  }, []);
+  }, [oauthStatus]);
 
   const lostLoginProfiles = profiles.filter(isProfileLostLogin);
 
@@ -593,6 +597,13 @@ function BrowserIdentityListPage() {
                   </span>
                 </div>
 
+                {platformKey === 'youtube' && (
+                  <p className="px-1 text-[11px] leading-relaxed text-content-muted">
+                    Upload chạy qua YouTube Data API: mỗi kênh chỉ cần bấm <strong>Kết nối API (1 lần)</strong>,
+                    đăng nhập Google và xác nhận quyền. Sau đó không cần đăng nhập lại bằng trình duyệt nữa.
+                  </p>
+                )}
+
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {groupProfiles.map((profile) => {
                     const isLost = isProfileLostLogin(profile);
@@ -626,7 +637,11 @@ function BrowserIdentityListPage() {
                                 <p className="text-[10px] text-content-muted uppercase font-mono">{profile.platform}</p>
                               )}
                               <span className="text-[10px] text-content-subtle font-mono">• {langInfo.code}</span>
-                              {oauthStatus[profile.id]?.connected && <span className="text-[10px] text-emerald-600">API: {oauthStatus[profile.id].channel_name || "Đã kết nối"}</span>}
+                              {profile.platform?.toLowerCase() === "youtube" && (
+                                oauthStatus[profile.id]?.connected
+                                  ? <span className="text-[10px] text-emerald-600">API: {oauthStatus[profile.id].channel_name || "Đã kết nối"}</span>
+                                  : <span className="text-[10px] text-amber-600">Chưa kết nối API</span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -779,7 +794,7 @@ function BrowserIdentityListPage() {
                         {profile.platform?.toLowerCase() === "youtube" && (
                           <Button variant="secondary" size="sm" disabled={oauthBusy === profile.id} onClick={() => void connectYouTube(profile.id)}>
                             <Plus weight="bold" className="h-3 w-3" />
-                            {oauthBusy === profile.id ? "Đang mở..." : oauthStatus[profile.id]?.connected ? "Kết nối lại API" : "Kết nối API"}
+                            {oauthBusy === profile.id ? "Đang mở..." : oauthStatus[profile.id]?.connected ? "Đã kết nối · Kết nối lại" : "Kết nối API (1 lần)"}
                           </Button>
                         )}
                         <Button
