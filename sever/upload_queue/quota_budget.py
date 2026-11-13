@@ -13,7 +13,8 @@ import math
 import os
 from datetime import datetime, timedelta, timezone
 
-UNITS_INSERT = 1600  # documented unit cost; NOT what the console meters for uploads
+# Google's console does NOT meter uploads in the "Queries per day" counter
+# (10 uploads used 98 units), so only the read calls are counted here.
 UNITS_READ = 2  # videos.list + channels.list per upload
 _KEY_PREFIX = "sv2:yt:quota"
 _KEY_TTL_SECONDS = 48 * 3600
@@ -110,7 +111,7 @@ async def reserve(redis, profile_id: str, channels: int, now: datetime | None = 
     try:
         await redis.hincrby(key, "uploads", 1)
         await redis.hincrby(key, "ch:" + profile_id, 1)
-        await redis.hincrby(key, "units", UNITS_INSERT + UNITS_READ)
+        await redis.hincrby(key, "units", UNITS_READ)
         await redis.expire(key, _KEY_TTL_SECONDS)
     except Exception:
         # Redis trouble must not stop uploads: Google still enforces the limit.
@@ -125,7 +126,7 @@ async def release(redis, profile_id: str, now: datetime | None = None) -> None:
         for field, amount in (
             ("uploads", 1),
             ("ch:" + profile_id, 1),
-            ("units", UNITS_INSERT + UNITS_READ),
+            ("units", UNITS_READ),
         ):
             current = await _hget_int(redis, field, now)
             await redis.hset(key, field, max(0, current - amount))
