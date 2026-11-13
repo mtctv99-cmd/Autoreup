@@ -494,7 +494,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     "youtube_oauth_missing",
                     "oauth token refresh failed",
                 )
-                if any(marker in last_error for marker in auth_markers) and not await self._channel_login_ready(channel_id):
+                if any(marker in last_error for marker in auth_markers) and not _youtube_token_ready(manifest) and not await self._channel_login_ready(channel_id):
                     # Auth failures remain failed and visible until operator logs in.
                     continue
 
@@ -577,9 +577,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     continue
 
                 if str(manifest.get("platform") or "").lower() == "youtube":
-                    from sever.upload_queue.oauth_tokens import has_token
-
-                    if not has_token(channel_id, str(manifest.get("channel_ucid") or "").strip()):
+                    if not _youtube_token_ready(manifest):
                         # No API credential: uploading is impossible and a retry
                         # loop would only spam failures. Operator connects the
                         # channel with the "+" button, then the entry resumes.
@@ -1632,7 +1630,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             "oauth token refresh failed",
             "youtube api token belongs to channel",
         )
-        if any(m in err_msg for m in auth_markers):
+        if any(m in err_msg for m in auth_markers) and not _youtube_token_ready(manifest):
             cid = str(manifest.get("channel_id") or "")
             if cid and self._redis:
                 try:
@@ -2413,6 +2411,40 @@ def _manifest_browser_profile_id(manifest: dict[str, Any]) -> str:
         return explicit
     profile_path = str(manifest.get("profile_path") or "").strip()
     return Path(profile_path).name if profile_path else ""
+
+
+def _youtube_channel_ucid(manifest: dict[str, Any]) -> str:
+    """Channel UCID for a manifest, falling back to the profile config."""
+    ucid = str(manifest.get("channel_ucid") or "").strip()
+    if ucid:
+        return ucid
+    profile_id = str(manifest.get("channel_id") or manifest.get("browser_profile_id") or "").strip()
+    if not profile_id:
+        return ""
+    try:
+        from sever.data.db import BrowserProfilesDB
+
+        profile = BrowserProfilesDB.get(profile_id)
+        if profile:
+            return str((profile.get("config") or {}).get("channel_ucid") or "").strip()
+    except Exception:
+        logger.debug("upload_queue: channel_ucid lookup failed for %s", profile_id, exc_info=True)
+    return ""
+
+
+def _youtube_token_ready(manifest: dict[str, Any]) -> bool:
+    """True when the manifest's channel can upload through the Data API.
+
+    Older failed entries still carry Chrome-era auth errors ("Studio is not
+    available or account is not logged in"). Once an OAuth token exists for the
+    channel, that history must not keep the entry parked.
+    """
+    if str(manifest.get("platform") or "").lower() != "youtube":
+        return False
+    profile_id = str(manifest.get("channel_id") or manifest.get("browser_profile_id") or "").strip()
+    from sever.upload_queue.oauth_tokens import has_token
+
+    return has_token(profile_id, _youtube_channel_ucid(manifest))
 
 
 def _check_port(port: int, host: str = "127.0.0.1") -> bool:

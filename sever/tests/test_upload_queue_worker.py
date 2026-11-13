@@ -3505,3 +3505,32 @@ def test_stale_auth_error_does_not_reblock_a_valid_profile(tmp_path: Path) -> No
     fields = redis._hashes.get("sv2:profiles:browser:channel-x", {})
     assert "login_required" not in fields
     assert (pending / "manifest.json").exists()
+
+
+def test_youtube_token_ready_ignores_other_platforms(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.upload_queue.worker import _youtube_token_ready
+
+    monkeypatch.setattr(
+        "sever.upload_queue.oauth_tokens.has_token",
+        lambda profile_id, channel_ucid="": pytest.fail("must not be consulted"),
+    )
+    assert _youtube_token_ready({"platform": "facebook", "channel_id": "615"}) is False
+
+
+def test_youtube_token_ready_falls_back_to_profile_channel_ucid(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.upload_queue.worker import _youtube_token_ready
+
+    seen: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "sever.upload_queue.oauth_tokens.has_token",
+        lambda profile_id, channel_ucid="": seen.append((profile_id, channel_ucid)) or True,
+    )
+    monkeypatch.setattr(
+        "sever.data.db.BrowserProfilesDB.get",
+        staticmethod(lambda profile_id: {"config": {"channel_ucid": "UC9l7kbkMt4bEFo8oa4cFupA"}}),
+    )
+
+    ready = _youtube_token_ready({"platform": "youtube", "channel_id": "a24cb036"})
+
+    assert ready is True
+    assert seen == [("a24cb036", "UC9l7kbkMt4bEFo8oa4cFupA")]
