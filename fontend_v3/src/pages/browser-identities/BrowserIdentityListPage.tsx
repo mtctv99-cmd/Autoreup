@@ -43,12 +43,18 @@ function BrowserIdentityListPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [oauthBusy, setOauthBusy] = useState<string | null>(null);
   const [oauthStatus, setOauthStatus] = useState<Record<string, { connected: boolean; channel_name?: string }>>({});
+  // The status endpoint is missing on servers whose API process predates the
+  // OAuth routes; without this flag every channel would look "not connected".
+  const [oauthChecked, setOauthChecked] = useState<Record<string, boolean>>({});
 
   const refreshOAuthStatus = async (id: string) => {
     try {
       const status = await apiRequest(`/api/youtube-oauth/status/${encodeURIComponent(id)}`) as { connected: boolean; channel_name?: string };
       setOauthStatus((prev) => ({ ...prev, [id]: status }));
-    } catch { /* OAuth may not be configured yet. */ }
+      setOauthChecked((prev) => ({ ...prev, [id]: true }));
+    } catch {
+      setOauthChecked((prev) => ({ ...prev, [id]: false }));
+    }
   };
 
   const connectYouTube = async (id: string) => {
@@ -595,6 +601,11 @@ function BrowserIdentityListPage() {
                   <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary">
                     {groupProfiles.length} Profiles
                   </span>
+                  {platformKey === 'youtube' && groupProfiles.some((p) => oauthChecked[p.id]) && (
+                    <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
+                      {groupProfiles.filter((p) => oauthStatus[p.id]?.connected).length}/{groupProfiles.length} đã nối API
+                    </span>
+                  )}
                 </div>
 
                 {platformKey === 'youtube' && (
@@ -639,8 +650,10 @@ function BrowserIdentityListPage() {
                               <span className="text-[10px] text-content-subtle font-mono">• {langInfo.code}</span>
                               {profile.platform?.toLowerCase() === "youtube" && (
                                 oauthStatus[profile.id]?.connected
-                                  ? <span className="text-[10px] text-emerald-600">API: {oauthStatus[profile.id].channel_name || "Đã kết nối"}</span>
-                                  : <span className="text-[10px] text-amber-600">Chưa kết nối API</span>
+                                  ? <span className="text-[10px] font-semibold text-emerald-600">● API: {oauthStatus[profile.id].channel_name || "Đã kết nối"}</span>
+                                  : oauthChecked[profile.id]
+                                    ? <span className="text-[10px] font-semibold text-amber-600">○ Chưa kết nối API</span>
+                                    : <span className="text-[10px] text-content-subtle">API: đang kiểm tra…</span>
                               )}
                             </div>
                           </div>
