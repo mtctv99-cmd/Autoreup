@@ -17,14 +17,14 @@ from pathlib import Path
 
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
-from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
+from sever.upload_queue.youtube_api_uploader import YouTubeApiUploader
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("manual_test_uploader")
 
 UPLOADERS = {
     "tiktok": TikTokManifestUploader,
-    "youtube": YouTubeManifestUploader,
+    "youtube": YouTubeApiUploader,
     "facebook": FacebookManifestUploader,
 }
 

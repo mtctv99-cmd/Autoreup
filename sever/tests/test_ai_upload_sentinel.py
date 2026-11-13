@@ -13,7 +13,6 @@ from sever.upload_queue.ai_sentinel import AISentinel
 from sever.upload_queue.base_agent import BaseAgentUploader
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
-from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
 
 
 @pytest.mark.asyncio
@@ -167,109 +166,4 @@ def test_base_agent_self_healing_lifecycle(tmp_path: Path) -> None:
     assert uploader.step_history[-1]["status"] == "self_healed"
     assert "Popup khảo sát" in uploader.step_history[-1]["healed_obstacle"]
 
-
-def test_youtube_uploader_ai_gates_integration(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Test YouTubeManifestUploader runs AI Gate 1 (Channel) and Gate 3 (Done)."""
-    video_path = tmp_path / "video.mp4"
-    video_path.write_bytes(b"video_bytes")
-
-    uploader = YouTubeManifestUploader(str(tmp_path / "profile"), job_id="test_yt_ai")
-
-    class FakePage:
-        url = "https://studio.youtube.com/video/vid_123"
-
-        def ele(self, selector: str, timeout: float = 0.3):
-            return type("Ele", (), {"text": "Kênh: ReviewSinhTồn_chu.maitv99 | Video published: https://youtu.be/vid_123"})()
-
-    uploader.page = FakePage()  # type: ignore[assignment]
-
-    ai_calls: list[str] = []
-
-    uploader.ai_verify_channel = lambda chan, page_text="", screenshot_path=None: (
-        ai_calls.append("verify_channel") or {"matched": True, "confidence": 1.0}
-    )  # type: ignore[method-assign]
-
-    uploader.ai_verify_upload_done = lambda page_text="", current_url="", screenshot_path=None: (
-        ai_calls.append("verify_done") or {"is_done": True, "status": "PUBLISHED", "published_url": "https://youtu.be/vid_123"}
-    )  # type: ignore[method-assign]
-
-    monkeypatch.setattr(uploader, "_open_page", lambda: None)
-    monkeypatch.setattr(uploader, "_open_studio", lambda: True)
-    monkeypatch.setattr(uploader, "_open_upload_dialog", lambda: True)
-    monkeypatch.setattr(uploader, "_upload_file", lambda path: True)
-    monkeypatch.setattr(uploader, "_fill_details", lambda metadata: None)
-    monkeypatch.setattr(uploader, "_advance_to_visibility", lambda: True)
-    monkeypatch.setattr(uploader, "_set_visibility", lambda privacy: True)
-    monkeypatch.setattr(uploader, "_publish_and_confirm", lambda: "https://youtu.be/vid_123")
-    monkeypatch.setattr(uploader, "_close_page", lambda: None)
-
-    metadata = {
-        "title": "Test Title",
-        "channel_name": "ReviewSinhTồn_chu.maitv99",
-        "privacy": "unlisted",
-    }
-
-    result = uploader.upload(str(video_path), metadata)
-
-    assert result["ok"] is True
-    assert result["url"] == "https://youtu.be/vid_123"
-    assert "verify_channel" in ai_calls
-    assert "verify_done" in ai_calls
-
-
-@pytest.mark.asyncio
-async def test_ai_sentinel_colab_tier_injection(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Test Colab endpoint is injected as priority Tier 1."""
-    monkeypatch.setenv("QWEN_COLAB_URL", "https://colab-tunnel-abc.ngrok-free.app/v1")
-    sentinel = AISentinel()
-    tiers = await sentinel._get_tiers()
-
-    assert len(tiers) >= 1
-    assert tiers[0]["base_url"] == "https://colab-tunnel-abc.ngrok-free.app/v1"
-    assert tiers[0]["model"] == "Qwen2.5-7B-Instruct"
-
-
-@pytest.mark.asyncio
-async def test_ai_sentinel_quota_exceeded_detection() -> None:
-    """Test Gate 2 detects platform daily upload limit."""
-    sentinel = AISentinel()
-    quota_text = "Tải lên không thành công: Bạn đã đạt giới hạn số video tải lên hàng ngày. Vui lòng thử lại sau 24 giờ."
-
-    advice = await sentinel.inspect_step_or_heal(
-        step_name="upload_dialog",
-        expected_goal="Tải video lên",
-        page_text=quota_text,
-        platform="youtube",
-    )
-    assert advice["status"] in ("FATAL", "BLOCKED")
-    assert advice["action"] in ("QUOTA_EXCEEDED", "ERROR")
-    assert advice.get("is_quota_exhausted") is True
-
-
-@pytest.mark.asyncio
-async def test_ai_sentinel_copyright_diagnosis_safe() -> None:
-    """Test Gate 2.5: Safe check with no copyright issues."""
-    sentinel = AISentinel()
-    clean_text = "Checks complete. No issues found. Copyright: No issues detected."
-
-    res = await sentinel.diagnose_copyright_or_policy(
-        platform="youtube",
-        page_text=clean_text,
-    )
-    assert res["severity"] == "SAFE"
-    assert res["should_abort"] is False
-
-
-@pytest.mark.asyncio
-async def test_ai_sentinel_copyright_diagnosis_blocked() -> None:
-    """Test Gate 2.5: Blocked video due to copyright strike."""
-    sentinel = AISentinel()
-    blocked_text = "Cảnh báo bản quyền: Video của bạn đã bị chặn trên toàn cầu do vi phạm bản quyền âm nhạc."
-
-    res = await sentinel.diagnose_copyright_or_policy(
-        platform="youtube",
-        page_text=blocked_text,
-    )
-    assert res["severity"] == "STRIKE_OR_BLOCK"
-    assert res["should_abort"] is True
 

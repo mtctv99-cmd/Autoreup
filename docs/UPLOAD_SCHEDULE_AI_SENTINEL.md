@@ -106,8 +106,8 @@ Hệ thống upload video tự động đa nền tảng (**YouTube, Facebook Ree
 | :--- | :--- |
 | `sever/upload_queue/ai_sentinel.py` | Module lõi AI Sentinel: Định tuyến Qwen2.5 / AGY / Gemini, cung cấp 3 hàm cổng kiểm định (`verify_channel`, `inspect_step_or_heal`, `verify_upload_done`). |
 | `sever/upload_queue/base_agent.py` | Lớp cha `BaseAgentUploader`: Điều phối `execute_step`, chụp ảnh timeline, tích hợp cơ chế tự chữa lành và lưu failure report. |
-| `sever/upload_queue/youtube_uploader.py` | Uploader YouTube Studio (DrissionPage): Xử lý upload file, điền metadata, chọn lịch phát hành, tích hợp AI Gates. |
-| `sever/upload_queue/youtube_upload_helpers.py` | Mixin phụ trợ: DOM selectors, JS execution, bóc tách text body, click nút popup theo text của AI. |
+| `sever/upload_queue/youtube_api_uploader.py` | Uploader YouTube qua Data API v3 (resumable): đọc token OAuth theo profile, đặt `publishAt`, không mở browser. |
+| `sever/upload_queue/quota_budget.py` | Chia hạn mức upload/ngày của project cho từng kênh (Redis fair-share). |
 | `sever/upload_queue/facebook_uploader.py` | Uploader Facebook Reels (Playwright + CDP): Điều khiển Reels Composer, switch Profile/Page, tích hợp AI Gates. |
 | `sever/upload_queue/tiktok_uploader.py` | Uploader TikTok Studio (DrissionPage): Upload video, xử lý caption, kiểm tra session, tích hợp AI Gates. |
 | `sever/services/upload_schedule.py` | Logic tính slot lịch, múi giờ `Asia/Ho_Chi_Minh`, tính quota ngày tự động `calculate_daily_quota`. |

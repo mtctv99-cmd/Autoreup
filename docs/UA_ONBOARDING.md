@@ -235,7 +235,7 @@ Hệ thống quản lý hàng đợi đăng tải video lên YouTube, TikTok, Fa
 **Tệp cần kiểm tra**:
 - `sever/upload_queue/worker.py`
 - `sever/upload_queue/ai_sentinel.py`
-- `sever/upload_queue/youtube_uploader.py`
+- `sever/upload_queue/youtube_api_uploader.py`
 - `sever/upload_queue/tiktok_uploader.py`
 - `sever/upload_queue/facebook_uploader.py`
 

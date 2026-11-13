@@ -596,7 +596,7 @@ UploadQueueWorker
     ├─→ Read manifest from upload_queue/pending/
     ├─→ Reserve browser profile (Redis HGETALL → HSET) ← RACE CONDITION
     ├─→ Dispatch to platform uploader:
-    │     ├── youtube_uploader.py (DrissionPage)
+    │     ├── youtube_api_uploader.py (YouTube Data API v3)
     │     ├── facebook_uploader.py (Playwright sync)
     │     └── tiktok_uploader.py (DrissionPage)
     ├─→ Update job status on completion
