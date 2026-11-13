@@ -1618,11 +1618,14 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         self._redis, str(manifest.get("channel_id") or ""), self._youtube_channel_count()
                     )
                     if not quota_reserved:
+                        _allowed, hold_reason = await quota_budget.can_upload(
+                            self._redis, str(manifest.get("channel_id") or ""), self._youtube_channel_count()
+                        )
                         result = {
                             "ok": False,
                             "platform": "youtube",
                             "status": "failed",
-                            "error": "youtube api quota budget exhausted for today; entry held",
+                            "error": "youtube quota hold: " + (hold_reason or "allowance reached"),
                         }
                 if result is None:
                     raw_result = self._uploader(manifest)
@@ -1674,13 +1677,23 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._write_result(final_dir, result)
         await self._set_job_upload_state(manifest, "failed", result)
         err_msg = str(result.get("error") or result.get("message") or "").lower()
-        if "quotaexceeded" in err_msg or "quota budget exhausted" in err_msg:
+        if "quotaexceeded" in err_msg:
             # Google rejected the call: stop claiming uploads until the quota
             # window resets instead of burning retries on 403s.
             await quota_budget.mark_exhausted(self._redis)
             retry_manifest = self._read_manifest(final_dir)
             retry_manifest["next_attempt_at"] = (
                 datetime.now(tz=timezone.utc) + timedelta(seconds=quota_budget.seconds_to_reset())
+            ).isoformat()
+            (final_dir / "manifest.json").write_text(
+                json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        elif "quota hold" in err_msg:
+            # Fair-share cap reached for this channel today: retry later, do
+            # not poison the project-wide flag.
+            retry_manifest = self._read_manifest(final_dir)
+            retry_manifest["next_attempt_at"] = (
+                datetime.now(tz=timezone.utc) + timedelta(minutes=30)
             ).isoformat()
             (final_dir / "manifest.json").write_text(
                 json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8"

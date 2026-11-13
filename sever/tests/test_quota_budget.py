@@ -30,58 +30,73 @@ class FakeRedis:
         return True
 
 
-def test_upload_budget_math() -> None:
-    assert qb.uploads_per_day(10000) == 6
-    assert qb.channel_cap_uploads(4, 10000) == 2
-    assert qb.channel_cap_uploads(7, 10000) == 1
-    assert qb.channel_cap_uploads(2, 10000) == 3
-    assert qb.channel_cap_uploads(40, 10000) == 1
+DAY = datetime(2026, 11, 13, 5, tzinfo=timezone.utc)
+
+
+def test_upload_allowance_math(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_YT_UPLOADS_PER_DAY", "100")
+    assert qb.uploads_per_day() == 100
+    assert qb.channel_cap_uploads(4) == 25
+    assert qb.channel_cap_uploads(7) == 15
+    assert qb.channel_cap_uploads(1) == 100
+    assert qb.channel_cap_uploads(200) == 1
 
 
 @pytest.mark.asyncio
-async def test_project_budget_is_a_hard_ceiling() -> None:
+async def test_project_ceiling_stops_every_channel(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_YT_UPLOADS_PER_DAY", "6")
     redis = FakeRedis()
-    day = datetime(2026, 11, 13, 5, tzinfo=timezone.utc)
     for _ in range(6):
-        assert await qb.reserve(redis, "chan-a", channels=1, now=day) is True
-    allowed, reason = await qb.can_upload(redis, "chan-a", channels=1, now=day)
+        assert await qb.reserve(redis, "chan-a", channels=1, now=DAY) is True
+    allowed, reason = await qb.can_upload(redis, "chan-a", channels=1, now=DAY)
     assert allowed is False
-    assert "project quota" in reason
+    assert "project already used 6/6" in reason
+    # Another channel is blocked too: the project allowance is spent.
+    allowed_b, _ = await qb.can_upload(redis, "chan-b", channels=1, now=DAY)
+    assert allowed_b is False
 
 
 @pytest.mark.asyncio
-async def test_one_channel_cannot_take_the_whole_budget() -> None:
+async def test_one_channel_cannot_take_the_whole_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_YT_UPLOADS_PER_DAY", "8")
     redis = FakeRedis()
-    day = datetime(2026, 11, 13, 5, tzinfo=timezone.utc)
-    # 4 channels -> cap of 2 uploads each, even though the project allows 6.
-    assert await qb.reserve(redis, "chan-a", channels=4, now=day) is True
-    assert await qb.reserve(redis, "chan-a", channels=4, now=day) is True
-    allowed, reason = await qb.can_upload(redis, "chan-a", channels=4, now=day)
+    # 4 channels -> 2 uploads each even though the project allows 8.
+    assert await qb.reserve(redis, "chan-a", channels=4, now=DAY) is True
+    assert await qb.reserve(redis, "chan-a", channels=4, now=DAY) is True
+    allowed, reason = await qb.can_upload(redis, "chan-a", channels=4, now=DAY)
     assert allowed is False
-    assert "channel already used" in reason
-    # Another channel still has its own slice.
-    allowed_b, _ = await qb.can_upload(redis, "chan-b", channels=4, now=day)
+    assert "channel already used 2/2" in reason
+    allowed_b, _ = await qb.can_upload(redis, "chan-b", channels=4, now=DAY)
     assert allowed_b is True
 
 
 @pytest.mark.asyncio
-async def test_release_returns_the_slice() -> None:
+async def test_release_returns_the_slice(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_YT_UPLOADS_PER_DAY", "8")
     redis = FakeRedis()
-    day = datetime(2026, 11, 13, 5, tzinfo=timezone.utc)
-    assert await qb.reserve(redis, "chan-a", channels=4, now=day) is True
-    await qb.release(redis, "chan-a", now=day)
-    assert await qb.used_units(redis, now=day) == 0
-    assert await qb.channel_uploads(redis, "chan-a", now=day) == 0
+    assert await qb.reserve(redis, "chan-a", channels=4, now=DAY) is True
+    await qb.release(redis, "chan-a", now=DAY)
+    assert await qb.used_uploads(redis, now=DAY) == 0
+    assert await qb.channel_uploads(redis, "chan-a", now=DAY) == 0
 
 
 @pytest.mark.asyncio
-async def test_exhausted_flag_blocks_every_channel() -> None:
+async def test_exhausted_flag_blocks_every_channel(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_YT_UPLOADS_PER_DAY", "8")
     redis = FakeRedis()
-    day = datetime(2026, 11, 13, 5, tzinfo=timezone.utc)
-    await qb.mark_exhausted(redis, now=day)
-    allowed, reason = await qb.can_upload(redis, "chan-b", channels=4, now=day)
+    await qb.mark_exhausted(redis, now=DAY)
+    allowed, reason = await qb.can_upload(redis, "chan-b", channels=4, now=DAY)
     assert allowed is False
     assert "exhausted" in reason
+
+
+@pytest.mark.asyncio
+async def test_seed_mirrors_the_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_YT_UPLOADS_PER_DAY", "100")
+    redis = FakeRedis()
+    await qb.seed(redis, uploads=20, units=98, now=DAY)
+    assert await qb.used_uploads(redis, now=DAY) == 20
+    assert await qb.used_units(redis, now=DAY) == 98
 
 
 @pytest.mark.asyncio
