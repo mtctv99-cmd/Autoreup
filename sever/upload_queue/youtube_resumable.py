@@ -23,7 +23,7 @@ from pathlib import Path
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/youtube/v3/"
 INIT = "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status"
-CHUNK = 256 * 1024
+CHUNK = 8 * 1024 * 1024  # 8 MiB: Google requires a multiple of 256 KiB; 256 KiB made 6 GB uploads ~25k requests
 # YouTube transcodes after the upload is accepted; poll briefly, then accept a
 # still-running transcode instead of failing an upload that already succeeded.
 PROCESSING_POLLS = 6
@@ -171,7 +171,7 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
             row = db.execute("SELECT data FROM upload WHERE id = 1").fetchone()
             state = json.loads(row[0]) if row else None
             if state and state["identity"] != identity:
-                raise UploadError("Upload state does not match file or metadata")
+                raise UploadError("Upload state does not match file or metadata; reconcile manually")
             def check_schedule():
                 if publish_at is not None and publish_at.astimezone(timezone.utc) <= datetime.now(timezone.utc) + SCHEDULE_BUFFER:
                     raise UploadError("publish_at must be in the future with 15-minute safety buffer; reconcile manually")
