@@ -14,6 +14,9 @@ import {
   X,
   CheckSquare,
   AlertCircle,
+  Mail,
+  CaretDown,
+  CaretUp,
 } from "../../lib/icons";
 import {
   apiRequest,
@@ -33,6 +36,15 @@ import type { BrowserProfileType } from "./types";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
 
+function Detail({ label, value, wide }: { label: string; value: string; wide?: boolean }) {
+  return (
+    <div className={cn("flex min-w-0 items-baseline gap-1.5", wide && "col-span-2 sm:col-span-3 lg:col-span-4")}>
+      <span className="shrink-0 text-content-subtle">{label}:</span>
+      <span className="truncate font-medium text-content" title={value}>{value}</span>
+    </div>
+  );
+}
+
 /* ── BrowserIdentityListPage ── */
 function BrowserIdentityListPage() {
   const navigate = useNavigate();
@@ -42,14 +54,24 @@ function BrowserIdentityListPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [oauthBusy, setOauthBusy] = useState<string | null>(null);
-  const [oauthStatus, setOauthStatus] = useState<Record<string, { connected: boolean; channel_name?: string }>>({});
+  const [oauthStatus, setOauthStatus] = useState<Record<string, { connected: boolean; channel_name?: string; account_email?: string }>>({});
   // The status endpoint is missing on servers whose API process predates the
   // OAuth routes; without this flag every channel would look "not connected".
   const [oauthChecked, setOauthChecked] = useState<Record<string, boolean>>({});
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  const toggleExpanded = useCallback((id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const refreshOAuthStatus = async (id: string) => {
     try {
-      const status = await apiRequest(`/api/youtube-oauth/status/${encodeURIComponent(id)}`) as { connected: boolean; channel_name?: string };
+      const status = await apiRequest(`/api/youtube-oauth/status/${encodeURIComponent(id)}`) as { connected: boolean; channel_name?: string; account_email?: string };
       setOauthStatus((prev) => ({ ...prev, [id]: status }));
       setOauthChecked((prev) => ({ ...prev, [id]: true }));
     } catch {
@@ -556,7 +578,7 @@ function BrowserIdentityListPage() {
         </Card>
       )}
 
-      {/* Profile grid or empty */}
+      {/* Profile list */}
       {profiles.length === 0 ? (
         <EmptyState
           icon={Globe}
@@ -570,263 +592,183 @@ function BrowserIdentityListPage() {
           }
         />
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {['tiktok', 'facebook', 'youtube', 'other']
             .filter((platformKey) => {
               if (!selectedPlatform || selectedPlatform === 'lost_login') return true;
               return platformKey === selectedPlatform.toLowerCase();
             })
             .map((platformKey) => {
-            const groupProfiles = profiles.filter((p) => {
-              const plat = (p.platform || '').toLowerCase();
-              const matchesPlat = platformKey === 'other' ? !['tiktok', 'facebook', 'youtube'].includes(plat) : plat === platformKey;
-              if (!matchesPlat) return false;
-              if (selectedPlatform === 'lost_login') return isProfileLostLogin(p);
-              return true;
-            });
-            if (groupProfiles.length === 0) return null;
+              const groupProfiles = profiles.filter((p) => {
+                const plat = (p.platform || '').toLowerCase();
+                const matchesPlat = platformKey === 'other' ? !['tiktok', 'facebook', 'youtube'].includes(plat) : plat === platformKey;
+                if (!matchesPlat) return false;
+                if (selectedPlatform === 'lost_login') return isProfileLostLogin(p);
+                return true;
+              });
+              if (groupProfiles.length === 0) return null;
 
-            const platformTitle =
-              platformKey === 'tiktok' ? 'TikTok Channels' :
-              platformKey === 'facebook' ? 'Facebook Pages' :
-              platformKey === 'youtube' ? 'YouTube Channels' : 'Other Platforms';
+              const platformTitle =
+                platformKey === 'tiktok' ? 'TikTok Channels' :
+                platformKey === 'facebook' ? 'Facebook Pages' :
+                platformKey === 'youtube' ? 'YouTube Channels' : 'Other Platforms';
 
-            return (
-              <div key={platformKey} className="space-y-3">
-                <div className="flex items-center gap-2.5 px-1 border-b border-border pb-2">
-                  <PlatformIcon platform={platformKey} size="md" />
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-content">
-                    {platformTitle}
-                  </h3>
-                  <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary">
-                    {groupProfiles.length} Profiles
-                  </span>
-                  {platformKey === 'youtube' && groupProfiles.some((p) => oauthChecked[p.id]) && (
-                    <span className="rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-600">
-                      {groupProfiles.filter((p) => oauthStatus[p.id]?.connected).length}/{groupProfiles.length} đã nối API
+              return (
+                <div key={platformKey} className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
+                  <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-muted/50 px-3 py-2">
+                    <PlatformIcon platform={platformKey} size="sm" />
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-content">{platformTitle}</h3>
+                    <span className="rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                      {groupProfiles.length}
                     </span>
-                  )}
-                </div>
+                    {platformKey === 'youtube' && groupProfiles.some((p) => oauthChecked[p.id]) && (
+                      <span className="ml-auto text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                        {groupProfiles.filter((p) => oauthStatus[p.id]?.connected).length}/{groupProfiles.length} đã nối API
+                      </span>
+                    )}
+                  </div>
 
-                {platformKey === 'youtube' && (
-                  <p className="px-1 text-[11px] leading-relaxed text-content-muted">
-                    Upload chạy qua YouTube Data API: mỗi kênh chỉ cần bấm <strong>Kết nối API (1 lần)</strong>,
-                    đăng nhập Google và xác nhận quyền. Sau đó không cần đăng nhập lại bằng trình duyệt nữa.
-                  </p>
-                )}
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {groupProfiles.map((profile) => {
-                    const isLost = isProfileLostLogin(profile);
-                    const langInfo = getLanguageFlag(profile.language);
-                    return (
-                    <Card
-                      key={profile.id}
-                      inset
-                      className={cn(
-                        "space-y-3 transition-all shadow-xs",
-                        isLost
-                          ? "border-2 border-rose-500 bg-rose-50/40 dark:bg-rose-950/20 ring-2 ring-rose-500/30 shadow-md shadow-rose-500/10"
-                          : "border-border/90 hover:border-primary/40"
-                      )}
-                    >
-                      {/* Header */}
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <PlatformIcon platform={profile.platform ?? ''} size="lg" />
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-base select-none shrink-0" title={`${langInfo.name} (${langInfo.code})`}>
-                                {langInfo.flag}
-                              </span>
-                              <p className="text-sm font-semibold text-content truncate max-w-[170px]" title={profile.name || profile.id}>
-                                {profile.name || profile.id.slice(0, 12)}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              {profile.platform && (
-                                <p className="text-[10px] text-content-muted uppercase font-mono">{profile.platform}</p>
-                              )}
-                              <span className="text-[10px] text-content-subtle font-mono">• {langInfo.code}</span>
-                              {profile.platform?.toLowerCase() === "youtube" && (
-                                oauthStatus[profile.id]?.connected
-                                  ? <span className="text-[10px] font-semibold text-emerald-600">● API: {oauthStatus[profile.id].channel_name || "Đã kết nối"}</span>
-                                  : oauthChecked[profile.id]
-                                    ? <span className="text-[10px] font-semibold text-amber-600">○ Chưa kết nối API</span>
-                                    : <span className="text-[10px] text-content-subtle">API: đang kiểm tra…</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {isLost && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs animate-pulse">
-                              🚨 MẤT LOGIN
-                            </span>
+                  <ul className="divide-y divide-border/60">
+                    {groupProfiles.map((profile) => {
+                      const isLost = isProfileLostLogin(profile);
+                      const langInfo = getLanguageFlag(profile.language);
+                      const isYouTube = profile.platform?.toLowerCase() === 'youtube';
+                      const api = oauthStatus[profile.id];
+                      const email = isYouTube ? (api?.account_email || '') : '';
+                      const expanded = expandedIds.has(profile.id);
+                      return (
+                        <li
+                          key={profile.id}
+                          className={cn(
+                            'px-3 py-2 transition-colors',
+                            isLost ? 'bg-rose-50/70 dark:bg-rose-950/20' : 'hover:bg-surface-muted/40',
                           )}
-                          <Badge status={profile.type ?? "upload"} />
-                        </div>
-                      </div>
+                        >
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                            <PlatformIcon platform={profile.platform ?? ''} size="md" />
 
-                      {/* Lost login warning alert */}
-                      {isLost && (
-                        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-xs text-rose-800 dark:text-rose-200">
-                          <div className="flex items-start gap-2">
-                            <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
-                            <div>
-                              <p className="font-bold text-xs text-rose-700 dark:text-rose-300">
-                                Chưa đăng nhập / Phiên hết hạn!
-                              </p>
-                              <p className="text-[11px] text-rose-600/90 dark:text-rose-300/80 line-clamp-2 mt-0.5">
-                                {profile.last_auth_error || "YouTube Studio / TikTok không khả dụng hoặc tài khoản chưa đăng nhập."}
-                              </p>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="shrink-0 select-none" title={`${langInfo.name} (${langInfo.code})`}>
+                                  {langInfo.flag}
+                                </span>
+                                <span className="truncate text-sm font-semibold text-content" title={profile.name || profile.id}>
+                                  {profile.name || profile.id.slice(0, 12)}
+                                </span>
+                                {isLost && (
+                                  <span className="shrink-0 rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                    MẤT LOGIN
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-content-muted">
+                                <span className="font-mono text-content-subtle">{profile.id.slice(0, 8)}</span>
+                                <span className="uppercase text-content-subtle">{langInfo.code}</span>
+                                {isYouTube && (
+                                  api?.connected
+                                    ? <span className="font-semibold text-emerald-600 dark:text-emerald-400">● {api.channel_name || 'Đã nối API'}</span>
+                                    : oauthChecked[profile.id]
+                                      ? <span className="font-semibold text-amber-600 dark:text-amber-400">○ Chưa nối API</span>
+                                      : <span className="text-content-subtle">API: đang kiểm tra…</span>
+                                )}
+                                {isYouTube && (
+                                  <span className="inline-flex min-w-0 items-center gap-1">
+                                    <Mail className="h-3 w-3 shrink-0 text-content-subtle" />
+                                    <span className={cn('truncate font-mono', email ? 'text-content-muted' : 'text-content-subtle')}>
+                                      {email || '—'}
+                                    </span>
+                                  </span>
+                                )}
+                                {profile.tags && profile.tags.length > 0 && (
+                                  <span className="truncate text-primary">
+                                    {profile.tags.map((t) => `#${t}`).join(' ')}
+                                  </span>
+                                )}
+                              </div>
+
+                              {isLost && (
+                                <p className="mt-1 line-clamp-1 text-[11px] text-rose-600 dark:text-rose-300">
+                                  {profile.last_auth_error || 'Phiên đăng nhập hết hạn — bấm Đăng nhập lại.'}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1.5">
+                              <Badge status={profile.type ?? 'upload'} />
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => navigate(`/browser-identities/${profile.id}`)}
+                              >
+                                <Globe weight="bold" className="h-3 w-3" />
+                                Edit
+                              </Button>
+                              <Button
+                                variant={isLost ? 'primary' : 'secondary'}
+                                size="sm"
+                                onClick={() => handleOpen(profile.id)}
+                                className={isLost ? 'bg-rose-600 text-white hover:bg-rose-700' : undefined}
+                              >
+                                <ExternalLink weight="bold" className="h-3 w-3" />
+                                {isLost ? 'Đăng nhập lại' : 'Open'}
+                              </Button>
+                              {isYouTube && (
+                                <Button
+                                  variant={api?.connected ? 'ghost' : 'primary'}
+                                  size="sm"
+                                  disabled={oauthBusy === profile.id}
+                                  onClick={() => void connectYouTube(profile.id)}
+                                >
+                                  <Plus weight="bold" className="h-3 w-3" />
+                                  {oauthBusy === profile.id
+                                    ? 'Đang mở...'
+                                    : api?.connected ? 'Kết nối lại' : 'Kết nối API'}
+                                </Button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => toggleExpanded(profile.id)}
+                                className="rounded-lg p-1.5 text-content-subtle hover:bg-surface-muted hover:text-content"
+                                aria-label="Chi tiết"
+                              >
+                                {expanded ? <CaretUp className="h-3.5 w-3.5" /> : <CaretDown className="h-3.5 w-3.5" />}
+                              </button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setDeleteId(profile.id)}
+                                className="text-rose-500 hover:text-rose-600"
+                                aria-label="Delete profile"
+                              >
+                                <Trash2 weight="bold" className="h-3.5 w-3.5" />
+                              </Button>
                             </div>
                           </div>
-                        </div>
-                      )}
 
-                      {/* Tags */}
-                      {profile.tags && profile.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {profile.tags.map((t, idx) => (
-                            <span
-                              key={idx}
-                              className="rounded-md bg-primary/10 border border-primary/20 px-1.5 py-0.5 text-[10px] font-medium text-primary"
-                            >
-                              #{t}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Notes */}
-                      {profile.notes && (
-                        <div className="rounded-lg bg-surface-muted/60 border border-border/50 px-2 py-1 text-[11px] text-content-muted italic line-clamp-2">
-                          {profile.notes}
-                        </div>
-                      )}
-
-                      {/* Details */}
-                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                        {profile.language && (
-                          <div className="rounded bg-surface-muted px-2 py-1 flex items-center gap-1.5">
-                            <span className="text-content-subtle">Lang: </span>
-                            <span className="text-xs">{langInfo.flag}</span>
-                            <span className="font-semibold text-content uppercase">{profile.language}</span>
-                            <span className="text-[10px] text-content-muted truncate">({langInfo.name})</span>
-                          </div>
-                        )}
-                        {profile.health && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Health: </span>
-                            <span className={`font-medium ${profile.health === "good" ? "text-emerald-600 dark:text-emerald-400" : profile.health === "bad" ? "text-rose-600 dark:text-rose-400" : "text-content"}`}>
-                              {profile.health}
-                            </span>
-                          </div>
-                        )}
-                        {profile.voice_id && (
-                          <div className="rounded bg-surface-muted px-2 py-1 col-span-2 truncate">
-                            <span className="text-content-subtle">Voice: </span>
-                            <span className="font-medium text-content">{profile.voice_id}</span>
-                          </div>
-                        )}
-                        {profile.final_speed !== undefined && profile.final_speed !== null && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Speed: </span>
-                            <span className="font-medium text-content">{profile.final_speed}x</span>
-                          </div>
-                        )}
-                        {profile.zoom !== undefined && profile.zoom !== null && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Zoom: </span>
-                            <span className="font-medium text-content">{profile.zoom}x</span>
-                          </div>
-                        )}
-                        {profile.remove_sub !== undefined && profile.remove_sub !== null && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Remove Sub: </span>
-                            <span className={`font-medium ${profile.remove_sub ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
-                              {profile.remove_sub ? "On" : "Off"}
-                            </span>
-                          </div>
-                        )}
-                        {profile.remove_watermark !== undefined && profile.remove_watermark !== null && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Remove Watermark: </span>
-                            <span className={`font-medium ${profile.remove_watermark ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
-                              {profile.remove_watermark ? "On" : "Off"}
-                            </span>
-                          </div>
-                        )}
-                        {profile.flip && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Flip: </span>
-                            <span className="font-semibold text-primary">On (Lật hình)</span>
-                          </div>
-                        )}
-                        {profile.cookies_valid !== undefined && (
-                          <div className="rounded bg-surface-muted px-2 py-1">
-                            <span className="text-content-subtle">Cookies: </span>
-                            <span className={`font-medium ${profile.cookies_valid ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>
-                              {profile.cookies_valid ? "Valid" : "Invalid"}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex items-center gap-1.5 pt-1">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => navigate(`/browser-identities/${profile.id}`)}
-                        >
-                          <Globe weight="bold" className="h-3 w-3" />
-                          Edit
-                        </Button>
-                        {isLost ? (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => handleOpen(profile.id)}
-                            className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-xs animate-pulse flex items-center gap-1.5"
-                          >
-                            <ExternalLink weight="bold" className="h-3 w-3" />
-                            🔑 Đăng nhập lại ngay
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleOpen(profile.id)}
-                          >
-                            <ExternalLink weight="bold" className="h-3 w-3" />
-                            Open
-                          </Button>
-                        )}
-                        {profile.platform?.toLowerCase() === "youtube" && (
-                          <Button variant="secondary" size="sm" disabled={oauthBusy === profile.id} onClick={() => void connectYouTube(profile.id)}>
-                            <Plus weight="bold" className="h-3 w-3" />
-                            {oauthBusy === profile.id ? "Đang mở..." : oauthStatus[profile.id]?.connected ? "Đã kết nối · Kết nối lại" : "Kết nối API (1 lần)"}
-                          </Button>
-                        )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setDeleteId(profile.id)}
-                          className="text-rose-500 hover:text-rose-600 ml-auto"
-                          aria-label="Delete profile"
-                        >
-                          <Trash2 weight="bold" className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    </Card>
-                    );
-                  })}
+                          {expanded && (
+                            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-surface-muted/60 px-3 py-2 text-[11px] sm:grid-cols-3 lg:grid-cols-4">
+                              <Detail label="Platform" value={profile.platform || '—'} />
+                              <Detail label="Language" value={`${langInfo.code.toUpperCase()} · ${langInfo.name}`} />
+                              <Detail label="Voice" value={profile.voice_id || '—'} />
+                              <Detail label="Speed" value={profile.final_speed != null ? `${profile.final_speed}x` : '—'} />
+                              <Detail label="Zoom" value={profile.zoom != null ? `${profile.zoom}x` : '—'} />
+                              <Detail label="Remove sub" value={profile.remove_sub == null ? '—' : profile.remove_sub ? 'On' : 'Off'} />
+                              <Detail label="Watermark" value={profile.remove_watermark == null ? '—' : profile.remove_watermark ? 'On' : 'Off'} />
+                              <Detail label="Flip" value={profile.flip ? 'On' : '—'} />
+                              <Detail label="Cookies" value={profile.cookies_valid == null ? '—' : profile.cookies_valid ? 'Valid' : 'Invalid'} />
+                              <Detail label="Health" value={profile.health || '—'} />
+                              {isYouTube && <Detail label="Email" value={email || '—'} />}
+                              {profile.notes && <Detail label="Notes" value={profile.notes} wide />}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
         </div>
       )}
 

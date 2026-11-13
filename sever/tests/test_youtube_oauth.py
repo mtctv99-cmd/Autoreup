@@ -36,7 +36,13 @@ def oauth(monkeypatch, tmp_path):
     db.BrowserProfilesDB.create("profile", "test", platform="youtube", config={"channel_ucid": "UC-expected"})
     post = Mock(return_value={"access_token": "access-secret", "refresh_token": "refresh-secret"})
     channel = {"id": "UC-expected", "snippet": {"title": "Test channel"}}
-    urlopen = Mock(side_effect=lambda *args, **kwargs: io.BytesIO(json.dumps({"items": [channel]}).encode()))
+    def fake_urlopen(request, *args, **kwargs):
+        url = getattr(request, "full_url", "") or str(request)
+        if "userinfo" in url:
+            return io.BytesIO(json.dumps({"email": "owner@example.test"}).encode())
+        return io.BytesIO(json.dumps({"items": [channel]}).encode())
+
+    urlopen = Mock(side_effect=fake_urlopen)
     monkeypatch.setattr(youtube_oauth, "_post_form", post)
     monkeypatch.setattr(youtube_oauth.urllib.request, "urlopen", urlopen)
     return post, urlopen, channel
@@ -104,6 +110,7 @@ def test_success_consumes_state_and_stores_encrypted_token(oauth):
     row = token_row()
     assert row["channel_id"] == "UC-expected"
     assert row["channel_name"] == "Test channel"
+    assert row["account_email"] == "owner@example.test"
     assert row["refresh_token"] != "refresh-secret"
     assert "refresh-secret" not in row["refresh_token"]
     assert youtube_oauth._fernet().decrypt(row["refresh_token"].encode()).decode() == "refresh-secret"
@@ -115,7 +122,7 @@ def test_success_consumes_state_and_stores_encrypted_token(oauth):
     with pytest.raises(HTTPException) as replay:
         youtube_oauth.oauth_callback(code="code", state="single-use", error="")
     assert replay.value.status_code == 400
-    assert post.call_count == urlopen.call_count == 1
+    assert post.call_count == 1 and urlopen.call_count == 2
     assert token_row()["refresh_token"] == row["refresh_token"]
 
 
@@ -150,7 +157,7 @@ def test_mismatch_does_not_replace_existing_token(oauth):
     with pytest.raises(HTTPException) as replay:
         youtube_oauth.oauth_callback(code="code", state="mismatch", error="")
     assert replay.value.status_code == 400
-    assert post.call_count == urlopen.call_count == 2
+    assert post.call_count == 2 and urlopen.call_count == 3
 
 
 def test_reconnect_preserves_refresh_token_when_google_omits_it(oauth):
@@ -196,7 +203,7 @@ def test_missing_refresh_token_on_first_connection_consumes_state(oauth):
     with pytest.raises(HTTPException) as replay:
         youtube_oauth.oauth_callback(code="code", state="first", error="")
     assert replay.value.status_code == 400
-    assert post.call_count == urlopen.call_count == 1
+    assert post.call_count == 1 and urlopen.call_count == 2
 
 
 def test_missing_refresh_token_never_reuses_different_channel(oauth):
@@ -204,8 +211,8 @@ def test_missing_refresh_token_never_reuses_different_channel(oauth):
     old_token = youtube_oauth._fernet().encrypt(b"old-refresh").decode()
     with db.get_db() as conn:
         conn.execute(
-            "INSERT INTO youtube_oauth_tokens VALUES (?, ?, ?, ?, ?)",
-            ("profile", "UC-old", "Old channel", old_token, "old-time"),
+            "INSERT INTO youtube_oauth_tokens VALUES (?, ?, ?, ?, ?, ?)",
+            ("profile", "UC-old", "Old channel", "old@example.test", old_token, "old-time"),
         )
         conn.commit()
     post.return_value = {"access_token": "access-secret"}

@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS youtube_oauth_tokens (
     profile_id TEXT PRIMARY KEY,
     channel_id TEXT NOT NULL,
     channel_name TEXT NOT NULL DEFAULT '',
+    account_email TEXT NOT NULL DEFAULT '',
     refresh_token TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -167,6 +168,10 @@ def _init_db_schema() -> None:
                 pass
             try:
                 conn.execute("ALTER TABLE short_film_sources ADD COLUMN intro_trim_seconds REAL DEFAULT 0.0")
+            except sqlite3.OperationalError:
+                pass
+            try:
+                conn.execute("ALTER TABLE youtube_oauth_tokens ADD COLUMN account_email TEXT NOT NULL DEFAULT ''")
             except sqlite3.OperationalError:
                 pass
             _seed_default_tts_voices(conn)

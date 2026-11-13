@@ -21,7 +21,11 @@ from sever.data.db import BrowserProfilesDB, get_db
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/youtube-oauth", tags=["YouTube OAuth"])
 _STATE_TTL_SECONDS = 600
-_SCOPES = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly"
+_SCOPES = (
+    "https://www.googleapis.com/auth/youtube.upload "
+    "https://www.googleapis.com/auth/youtube.readonly "
+    "openid email"
+)
 
 
 def _oauth_config() -> dict[str, str]:
@@ -53,6 +57,19 @@ def _post_form(url: str, data: dict[str, str]) -> dict[str, Any]:
         logger.warning("YouTube OAuth request failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="Google OAuth request failed") from exc
 
+
+def _account_email(access_token: str) -> str:
+    """Email of the Google account that granted consent (shown in the channel list)."""
+    request = urllib.request.Request(
+        "https://openidconnect.googleapis.com/v1/userinfo",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return str(json.loads(response.read()).get("email") or "")
+    except Exception as exc:
+        logger.warning("Google userinfo lookup failed: %s", type(exc).__name__)
+        return ""
 
 @router.post("/start/{profile_id}")
 def start_oauth(profile_id: str, request: Request):
@@ -150,21 +167,24 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
     if expected_channel != channel["id"]:
         raise HTTPException(status_code=403, detail="Authorized YouTube channel does not match this profile")
 
+    email = _account_email(access_token)
     with get_db() as conn:
         existing = conn.execute(
-            "SELECT refresh_token, channel_id FROM youtube_oauth_tokens WHERE profile_id = ?", (profile_id,)
+            "SELECT refresh_token, channel_id, account_email FROM youtube_oauth_tokens WHERE profile_id = ?", (profile_id,)
         ).fetchone()
         encrypted = refresh_token or (existing["refresh_token"] if existing and existing["channel_id"] == channel["id"] else None)
         if not encrypted:
             raise HTTPException(status_code=400, detail="Google did not return a refresh token; revoke app access and reconnect")
         if refresh_token:
             encrypted = _fernet().encrypt(refresh_token.encode()).decode()
+        stored_email = email or (existing["account_email"] if existing else "") or ""
         conn.execute(
-            "INSERT INTO youtube_oauth_tokens (profile_id, channel_id, channel_name, refresh_token, updated_at) "
-            "VALUES (?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET "
+            "INSERT INTO youtube_oauth_tokens (profile_id, channel_id, channel_name, account_email, refresh_token, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET "
             "channel_id = excluded.channel_id, channel_name = excluded.channel_name, "
+            "account_email = excluded.account_email, "
             "refresh_token = excluded.refresh_token, updated_at = excluded.updated_at",
-            (profile_id, channel["id"], (channel.get("snippet") or {}).get("title", ""), encrypted, datetime.now(timezone.utc).isoformat()),
+            (profile_id, channel["id"], (channel.get("snippet") or {}).get("title", ""), stored_email, encrypted, datetime.now(timezone.utc).isoformat()),
         )
         conn.commit()
 
@@ -181,9 +201,15 @@ def oauth_status(profile_id: str):
         raise HTTPException(status_code=404, detail="YouTube profile not found")
     with get_db() as conn:
         row = conn.execute(
-            "SELECT channel_id, channel_name, updated_at FROM youtube_oauth_tokens WHERE profile_id = ?",
+            "SELECT channel_id, channel_name, account_email, updated_at FROM youtube_oauth_tokens WHERE profile_id = ?",
             (profile_id,),
         ).fetchone()
     if row is None:
         return {"connected": False}
-    return {"connected": True, "channel_id": row["channel_id"], "channel_name": row["channel_name"], "updated_at": row["updated_at"]}
+    return {
+        "connected": True,
+        "channel_id": row["channel_id"],
+        "channel_name": row["channel_name"],
+        "account_email": row["account_email"],
+        "updated_at": row["updated_at"],
+    }

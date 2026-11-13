@@ -64,6 +64,7 @@ import {
   SkipForward,
   WifiHigh,
   WifiSlash,
+  Envelope,
 } from '@phosphor-icons/react';
 
 export const Activity = Pulse;
@@ -96,6 +97,7 @@ export const RotateCcw = ArrowCounterClockwise;
 export const Wifi = WifiHigh;
 export const WifiOff = WifiSlash;
 export const ShieldAlert = ShieldWarning;
+export const Mail = Envelope;
 
 export {
   Plus, XCircle, X, Circle, MinusCircle, Check, ArrowLeft,
