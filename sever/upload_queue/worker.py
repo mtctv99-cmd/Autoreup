@@ -38,7 +38,7 @@ from sever.services.upload_schedule import (
 from sever.telemetry.client import track
 from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
-from sever.upload_queue.youtube_uploader import YouTubeManifestUploader
+from sever.upload_queue.youtube_api_uploader import YouTubeApiUploader
 
 logger = logging.getLogger(__name__)
 
@@ -83,11 +83,11 @@ _DRAIN_ACK_KEY = "sv2:upload-queue:drain-ack"
 _DRAIN_ACK_TTL_SECONDS = 60
 
 UploadCallable = Callable[[dict[str, Any]], dict[str, Any] | Awaitable[dict[str, Any]]]
-UploaderClass = type[TikTokManifestUploader] | type[YouTubeManifestUploader] | type[FacebookManifestUploader]
+UploaderClass = type[TikTokManifestUploader] | type[YouTubeApiUploader] | type[FacebookManifestUploader]
 
 UPLOADERS: dict[str, UploaderClass] = {
     "tiktok": TikTokManifestUploader,
-    "youtube": YouTubeManifestUploader,
+    "youtube": YouTubeApiUploader,
     "facebook": FacebookManifestUploader,
 }
 
@@ -201,11 +201,12 @@ async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     kwargs: dict[str, Any] = {}
     if job_id:
         kwargs["job_id"] = job_id
-        if platform in ("tiktok", "youtube"):
+        if platform == "tiktok":
             # Wire a sync redis client so the uploader's profile preparation
             # honours sv2:profiles:browser:{id}:reserved_by (owner = this
             # job). Built lazily per upload; a failure leaves it unwired and
             # the uploader falls back to liveness-only guards.
+            # YouTube no longer opens a browser (Data API upload).
             try:
                 import redis as _sync_redis
                 from sever.config.static import get_redis_url
@@ -265,6 +266,7 @@ def _manifest_metadata(manifest: dict[str, Any]) -> dict[str, Any]:
         "channel_name": manifest.get("channel_name", "") or page_name,
         "channel_id": channel_id,
         "channel_ucid": channel_ucid,
+        "browser_profile_id": manifest.get("browser_profile_id") or manifest.get("profile_id") or "",
         "page_id": manifest.get("page_id", ""),
         "tiktok_mode": manifest.get("tiktok_mode"),
     }
@@ -358,6 +360,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # forgotten as soon as the entry is no longer blocked.
         self._series_block_first_seen: dict[tuple[str, str, str], datetime] = {}
         self._series_block_warned: set[tuple[str, str, str]] = set()
+        # Channels already reported as missing a YouTube API token: one warning
+        # per channel per process instead of one per scan cycle.
+        self._youtube_oauth_warned: set[str] = set()
 
     async def run(self) -> None:
         self._running = True
@@ -476,12 +481,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 if "facebook scheduled publish completion could not be verified" in last_error:
                     # The post may already exist; require manual reconciliation before retry.
                     continue
+                if "reconcile manually" in last_error:
+                    # YouTube resumable uploads that failed mid-session may have
+                    # created the video; retrying could publish a duplicate.
+                    continue
                 auth_markers = (
                     "is not available or account is not logged in",
                     "not logged in",
                     "requires login",
                     "browser profile is not upload-ready",
                     "account is logged out",
+                    "youtube_oauth_missing",
+                    "oauth token refresh failed",
                 )
                 if any(marker in last_error for marker in auth_markers) and not await self._channel_login_ready(channel_id):
                     # Auth failures remain failed and visible until operator logs in.
@@ -564,6 +575,22 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     continue
                 if not self._is_due(manifest):
                     continue
+
+                if str(manifest.get("platform") or "").lower() == "youtube":
+                    from sever.upload_queue.oauth_tokens import has_token
+
+                    if not has_token(channel_id):
+                        # No API credential: uploading is impossible and a retry
+                        # loop would only spam failures. Operator connects the
+                        # channel with the "+" button, then the entry resumes.
+                        if channel_id not in self._youtube_oauth_warned:
+                            self._youtube_oauth_warned.add(channel_id)
+                            logger.warning(
+                                "upload_queue: youtube entry %s held — profile %s is not connected to the YouTube API",
+                                entry_dir.name,
+                                channel_id,
+                            )
+                        continue
 
                 if await self._has_unready_earlier_manifest(manifest, entry_dirs):
                     ep_raw = manifest.get("episode_number")
@@ -1431,8 +1458,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # cycle without consuming a retry. Crash after reserve is harmless: the
         # SETNX reservation key self-expires (TTL 300s) and the entry stays in
         # pending/ — no orphan in uploading/ can occur.
+        # YouTube uploads through the Data API: it never opens a browser, so a
+        # Chrome session holding the profile must not block it.
         profile_id = _manifest_browser_profile_id(pre_manifest)
-        if profile_id:
+        if profile_id and str(pre_manifest.get("platform") or "").lower() != "youtube":
             try:
                 reserved = await self._reserve_browser_profile(profile_id, pre_manifest)
             except Exception:
@@ -1494,8 +1523,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
             # Per-platform browser lifecycle (see _close_browser_profile):
             # Facebook keeps its login browser alive for the next upload;
-            # TikTok/YouTube self-launch their own browser per upload, so a
+            # TikTok self-launches its own browser per upload, so a
             # controller-managed browser must be closed after the upload.
+            # YouTube uploads through the Data API and never touches a browser.
             # Only close browsers we actually started: one pre-opened by the
             # API/session-sync (already listening before our upload) is not
             # ours to kill — just release the reservation.
@@ -1531,8 +1561,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 # Hold the reservation for the whole upload: refresh the
                 # SETNX key every minute so a long upload (10-30 min) can
                 # never expire it and let a second worker reserve the same
-                # profile mid-upload.
-                refresh_task = asyncio.create_task(self._keep_reservation_alive(profile_id))
+                # profile mid-upload. YouTube reserves nothing (no browser).
+                if profile_id and platform != "youtube":
+                    refresh_task = asyncio.create_task(self._keep_reservation_alive(profile_id))
 
                 raw_result = self._uploader(manifest)
                 result = await raw_result if inspect.isawaitable(raw_result) else raw_result
@@ -1597,6 +1628,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
             "account is logged out",
             "session logged out",
             "not authenticated",
+            "youtube_oauth_missing",
+            "oauth token refresh failed",
+            "youtube api token belongs to channel",
         )
         if any(m in err_msg for m in auth_markers):
             cid = str(manifest.get("channel_id") or "")

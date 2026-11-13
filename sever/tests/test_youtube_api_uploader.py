@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import logging
+import stat
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from sever.upload_queue import youtube_api_uploader
+from sever.upload_queue.oauth_tokens import ChannelToken
+from sever.upload_queue.youtube_api_uploader import YouTubeApiUploader
+from sever.upload_queue.youtube_resumable import UploadError
+
+
+def _uploader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> YouTubeApiUploader:
+    monkeypatch.setattr(youtube_api_uploader, "_state_root", lambda: tmp_path / "state")
+    monkeypatch.setattr(youtube_api_uploader, "client_credentials", lambda: ("cid", "secret"))
+    return YouTubeApiUploader(str(tmp_path / "profile-3655"), logging.getLogger("test"), job_id="job1")
+
+
+def _video(tmp_path: Path) -> str:
+    path = tmp_path / "video.mp4"
+    path.write_bytes(b"video-bytes")
+    return str(path)
+
+
+def test_youtube_platform_uses_api_uploader() -> None:
+    from sever.upload_queue.worker import UPLOADERS
+
+    assert UPLOADERS["youtube"] is YouTubeApiUploader
+
+
+def test_missing_token_fails_without_touching_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(youtube_api_uploader, "load_token", lambda profile_id: None)
+    monkeypatch.setattr(
+        youtube_api_uploader.youtube_resumable,
+        "upload",
+        lambda *a, **k: pytest.fail("must not reach Google without a token"),
+    )
+
+    result = _uploader(tmp_path, monkeypatch).upload(_video(tmp_path), {"channel_id": "3655bff1", "title": "T"})
+
+    assert result["ok"] is False
+    assert result["error_code"] == "YOUTUBE_OAUTH_MISSING"
+    assert "youtube_oauth_missing" in result["error"]
+
+
+def test_channel_mismatch_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_other", "refresh")
+    )
+
+    result = _uploader(tmp_path, monkeypatch).upload(
+        _video(tmp_path), {"channel_id": "3655bff1", "channel_ucid": "UC_expected", "title": "T"}
+    )
+
+    assert result["ok"] is False
+    assert result["error_code"] == "YOUTUBE_CHANNEL_MISMATCH"
+
+
+def test_scheduled_upload_maps_publish_at_and_returns_video_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+    )
+    scheduled = (datetime.now().astimezone() + timedelta(hours=5)).replace(tzinfo=None)
+
+    def fake_upload(video_path, state_path, **kwargs):
+        calls.append({"video_path": video_path, "state_path": state_path, **kwargs})
+        return {"id": "abc123"}
+
+    monkeypatch.setattr(youtube_api_uploader.youtube_resumable, "upload", fake_upload)
+
+    result = _uploader(tmp_path, monkeypatch).upload(
+        _video(tmp_path),
+        {
+            "channel_id": "3655bff1",
+            "channel_ucid": "UC_pkAc",
+            "title": "Tập 12",
+            "description": "desc",
+            "tags": ["a", "b"],
+            "scheduled_time": scheduled.isoformat(),
+        },
+    )
+
+    assert result["ok"] is True
+    assert result["status"] == "scheduled"
+    assert result["url"] == "https://youtu.be/abc123"
+    assert calls[0]["publish_at"].tzinfo is not None
+    assert calls[0]["privacy_status"] == "private"
+    assert calls[0]["tags"] == ["a", "b"]
+    assert Path(str(calls[0]["state_path"])).parent == tmp_path / "state"
+
+
+@pytest.mark.parametrize("privacy", ["public", "unlisted", "private"])
+def test_immediate_upload_keeps_requested_privacy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, privacy: str
+) -> None:
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+    )
+    monkeypatch.setattr(
+        youtube_api_uploader.youtube_resumable,
+        "upload",
+        lambda video_path, state_path, **kwargs: calls.append(kwargs) or {"id": "vid1"},
+    )
+
+    result = _uploader(tmp_path, monkeypatch).upload(
+        _video(tmp_path), {"channel_id": "3655bff1", "title": "T", "privacy": privacy}
+    )
+
+    assert result["ok"] is True
+    assert result["status"] == "published"
+    assert calls[0]["publish_at"] is None
+    assert calls[0]["privacy_status"] == privacy
+
+
+def test_schedule_inside_publish_buffer_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+    )
+    soon = datetime.now(timezone.utc) + timedelta(minutes=5)
+
+    result = _uploader(tmp_path, monkeypatch).upload(
+        _video(tmp_path), {"channel_id": "3655bff1", "title": "T", "scheduled_time": soon.isoformat()}
+    )
+
+    assert result["ok"] is False
+    assert result["error_code"] == "YOUTUBE_SCHEDULE_INVALID"
+
+
+def test_resumable_ambiguity_is_reported_verbatim(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        youtube_api_uploader, "load_token", lambda profile_id: ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+    )
+
+    def boom(*args, **kwargs):
+        raise UploadError("Session creation outcome unknown; reconcile manually")
+
+    monkeypatch.setattr(youtube_api_uploader.youtube_resumable, "upload", boom)
+
+    result = _uploader(tmp_path, monkeypatch).upload(_video(tmp_path), {"channel_id": "3655bff1", "title": "T"})
+
+    assert result["ok"] is False
+    assert "reconcile manually" in result["error"]
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="owner-only modes are POSIX-only")
+def test_state_dir_must_be_owner_only(tmp_path: Path) -> None:
+    loose = tmp_path / "loose"
+    loose.mkdir(mode=0o755)
+    loose.chmod(stat.S_IRWXU | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
+
+    with pytest.raises(RuntimeError, match="owner-only"):
+        youtube_api_uploader._prepare_state_dir(loose)

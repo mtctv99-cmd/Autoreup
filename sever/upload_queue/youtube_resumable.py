@@ -109,11 +109,13 @@ def _signature(info):
 
 
 def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
-           channel_id, title, description="", publish_at, request=_request):
+           channel_id, title, description="", publish_at, privacy_status=None,
+           tags=None, request=_request):
     """Upload or resume one file; return YouTube's verified video resource.
 
-    ``publish_at`` must be None for immediate public upload or an aware future
-    datetime for scheduled upload. Keep
+    ``publish_at`` must be None for immediate upload or an aware future
+    datetime for scheduled upload. ``privacy_status`` applies only to immediate
+    uploads (public/unlisted/private). Keep
     arguments and file unchanged across retries. Supply OAuth credentials with
     youtube.upload and youtube.readonly scopes. Never share state between uploads.
     Transport callable accepts (method, url, headers, body), returns (status,
@@ -127,6 +129,11 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
         raise UploadError("Missing required credentials, channel, or title")
     if publish_at is not None and (not isinstance(publish_at, datetime) or publish_at.utcoffset() is None):
         raise UploadError("publish_at must be None or a timezone-aware datetime")
+    if privacy_status is not None and privacy_status not in {"public", "unlisted", "private"}:
+        raise UploadError("privacy_status must be public, unlisted, or private")
+    if publish_at is not None and privacy_status not in (None, "private"):
+        raise UploadError("privacy_status cannot be combined with publish_at")
+    expected_privacy = "private" if publish_at is not None else (privacy_status or "public")
     schedule = publish_at.astimezone(timezone.utc).isoformat().replace("+00:00", "Z") if publish_at is not None else None
     signature = _signature(path.stat())
     size = signature[2]
@@ -143,7 +150,7 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
     check_file()
     identity = {"path": str(path), "size": size, "sha256": digest,
                 "channel_id": channel_id, "title": title, "description": description,
-                "publish_at": schedule}
+                "publish_at": schedule, "privacy": expected_privacy, "tags": list(tags or [])}
 
     _private_state_files(state_path)
     # Separate SQLite lock DB serializes cooperating processes on this filesystem.
@@ -189,9 +196,12 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                 check_file()
                 state = {"identity": identity, "phase": "initiating", "offset": 0}
                 save()  # Must precede POST: even a lost response may have created a session.
-                metadata = {"snippet": {"title": title, "description": description},
-                            "status": ({"privacyStatus": "public"} if schedule is None else
-                                       {"privacyStatus": "private", "publishAt": schedule})}
+                snippet = {"title": title, "description": description}
+                if tags:
+                    snippet["tags"] = list(tags)
+                metadata = {"snippet": snippet,
+                            "status": ({"privacyStatus": "private", "publishAt": schedule} if schedule is not None
+                                       else {"privacyStatus": expected_privacy})}
                 headers = {**auth, "Content-Type": "application/json; charset=UTF-8",
                            "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/*"}
                 code, headers, _ = request("POST", INIT, headers, json.dumps(metadata).encode())
@@ -258,8 +268,8 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
             if processing != "succeeded":
                 raise UploadError("YouTube processing not verified as succeeded: " + str(processing))
             if publish_at is None:
-                if status.get("privacyStatus") != "public":
-                    raise UploadError("Video privacy does not match public upload")
+                if status.get("privacyStatus") != expected_privacy:
+                    raise UploadError("Video privacy does not match requested upload")
             else:
                 try:
                     actual = datetime.fromisoformat(status.get("publishAt", "").replace("Z", "+00:00"))
