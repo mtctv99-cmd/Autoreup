@@ -244,3 +244,19 @@ def test_redirect_uri_is_the_registered_value(monkeypatch) -> None:
     # A public origin is still refused so OAuth cannot be started cross-site.
     assert youtube_oauth._local_origin("https://evil.example.com") is None
     assert youtube_oauth._local_origin("http://192.168.1.117:15173") is not None
+
+
+def test_new_profile_adopts_the_single_channel(oauth) -> None:
+    """Adding a profile and connecting must not require typing the channel ID."""
+    _post, _urlopen, _channel = oauth
+    with db.get_db() as conn:
+        conn.execute("UPDATE browser_profiles SET config = '{}' WHERE id = 'profile'")
+        conn.commit()
+    add_state("adopt")
+
+    response = youtube_oauth.oauth_callback(code="code", state="adopt", error="")
+
+    assert response.status_code == 200
+    config = db.BrowserProfilesDB.get("profile")["config"]
+    assert config["channel_ucid"] == "UC-expected"
+    assert config["channel_name"] == "Test channel"

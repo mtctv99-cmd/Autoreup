@@ -121,8 +121,7 @@ def start_oauth(profile_id: str, request: Request):
     profile = BrowserProfilesDB.get(profile_id)
     if not profile or str(profile.get("platform") or "").lower() != "youtube":
         raise HTTPException(status_code=404, detail="YouTube profile not found")
-    if not str((profile.get("config") or {}).get("channel_ucid") or "").strip():
-        raise HTTPException(status_code=400, detail="Profile has no verified YouTube channel ID")
+    # channel_ucid is optional: a new profile adopts the channel Google reports.
 
     redirect_uri = _redirect_uri(request, config)
     state = secrets.token_urlsafe(32)
@@ -203,7 +202,27 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
         raise HTTPException(status_code=404, detail="YouTube profile no longer exists")
     expected_channel = str((profile.get("config") or {}).get("channel_ucid") or "").strip()
     if not expected_channel:
-        raise HTTPException(status_code=400, detail="Profile has no verified YouTube channel ID")
+        # A freshly added profile has no channel yet: adopt it when unambiguous.
+        if len(items) != 1:
+            seen = ", ".join(f"{item['id']} ({(item.get('snippet') or {}).get('title', '')})" for item in items)
+            raise HTTPException(
+                status_code=403,
+                detail=f"This account reaches {seen}; set the channel ID on the profile and connect again",
+            )
+        channel = items[0]
+        config_data = dict(profile.get("config") or {})
+        config_data["channel_ucid"] = channel["id"]
+        config_data["channel_name"] = config_data.get("channel_name") or (channel.get("snippet") or {}).get("title", "")
+        BrowserProfilesDB.upsert(
+            profile_id,
+            str(profile.get("name") or profile_id),
+            profile.get("platform"),
+            profile.get("type") or "upload",
+            config_data,
+        )
+        logger.info("YouTube OAuth adopted channel %s for profile %s", channel["id"], profile_id)
+        expected_channel = channel["id"]
+
     # One Google account can reach several channels (own + brand accounts); the
     # profile decides which one this consent is for.
     channel = next((item for item in items if item["id"] == expected_channel), None)
