@@ -101,6 +101,9 @@ export interface BrowserProfile {
   flip?: boolean;
   tags?: string[];
   notes?: string;
+  account_email?: string;
+  account_mobile?: string;
+  account_handle?: string;
 }
 
 export interface FacebookPageCandidate {

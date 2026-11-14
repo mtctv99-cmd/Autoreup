@@ -972,6 +972,48 @@ def _create_linked_tiktok_tts_account(profile_id: str, request: dict) -> int | N
     )
 
 
+def _browser_profile_dir(record: dict) -> Path:
+    raw = str(record.get("profile_path") or record.get("path") or f"data/browser_profiles/{record.get('id', '')}")
+    path = Path(raw)
+    if not path.is_absolute():
+        from sever.config.static import get_data_dir
+        candidate = get_data_dir().parent / raw
+        path = candidate if candidate.exists() else path
+    return path
+
+
+@router.get("/profiles/browser/{profile_id}/contact")
+async def browser_profile_contact(profile_id: str, refresh: bool = False) -> dict:
+    """Email/phone TikTok reports for this account (masked by TikTok itself)."""
+    from datetime import datetime, timezone
+
+    record = _admin_config_service().get_browser_profile_record(profile_id)
+    if not record or str(record.get("platform") or "").lower() != "tiktok":
+        raise HTTPException(status_code=404, detail="TikTok profile not found")
+    fields = ("account_email", "account_mobile", "account_handle")
+    cached = {key: str(record.get(key) or "") for key in fields}
+    checked_at = str(record.get("account_contact_checked_at") or "")
+    fresh = False
+    if checked_at:
+        try:
+            fresh = (datetime.now(timezone.utc) - datetime.fromisoformat(checked_at)).total_seconds() < 86400
+        except ValueError:
+            fresh = False
+    if fresh and not refresh:
+        return cached
+
+    from sever.services.tiktok_contact import fetch
+
+    info = fetch(_browser_profile_dir(record))
+    if not info:
+        return cached
+    updated = dict(record)
+    updated.update(info)
+    updated["account_contact_checked_at"] = datetime.now(timezone.utc).isoformat()
+    _admin_config_service().save_browser_profile(updated)
+    return {key: str(info.get(key) or cached.get(key) or "") for key in fields}
+
+
 @router.get("/profiles/browser")
 async def list_browser_profiles(type: Optional[str] = None) -> dict:
     profiles = _admin_config_service().list_browser_profiles(type_filter=type)

@@ -491,6 +491,17 @@ function getBrowserProfiles(type?: string): Promise<BrowserProfile[]> {
   return apiRequest(`/api/profiles/browser${qs}`).then(r => unwrapArray(r, 'upload_profiles', 'profiles') as BrowserProfile[]);
 }
 
+export interface TikTokContact {
+  account_email: string;
+  account_mobile: string;
+  account_handle: string;
+}
+
+function getTikTokContact(profileId: string, refresh = false): Promise<TikTokContact> {
+  const qs = refresh ? '?refresh=true' : '';
+  return apiRequest(`/api/profiles/browser/${encodeURIComponent(profileId)}/contact${qs}`) as Promise<TikTokContact>;
+}
+
 function createBrowserProfile(payload: Record<string, unknown>): Promise<unknown> {
   return apiRequest('/api/profiles/browser', {
     method: 'POST',
@@ -667,6 +678,7 @@ export {
   deleteShortFilm,
   getLanguages,
   getBrowserProfiles,
+  getTikTokContact,
   createBrowserProfile,
   updateBrowserProfile,
   deleteBrowserProfile,

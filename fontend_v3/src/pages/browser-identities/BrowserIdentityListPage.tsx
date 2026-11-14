@@ -30,6 +30,7 @@ import {
   saveFacebookPages,
   toVietnamTime,
   getVoices,
+  getTikTokContact,
 } from "../../lib/api";
 import type { BrowserProfile, FacebookPageCandidate, VoiceItem } from "../../lib/types";
 import type { BrowserProfileType } from "./types";
@@ -59,6 +60,31 @@ function BrowserIdentityListPage() {
   // OAuth routes; without this flag every channel would look "not connected".
   const [oauthChecked, setOauthChecked] = useState<Record<string, boolean>>({});
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  // TikTok reports its own masked email/phone behind the profile's session.
+  const [contacts, setContacts] = useState<Record<string, { email: string; mobile: string; handle: string }>>({});
+
+  const loadContact = useCallback(async (profile: BrowserProfile) => {
+    if (profile.account_email || profile.account_mobile || profile.account_handle) {
+      setContacts((prev) => ({
+        ...prev,
+        [profile.id]: {
+          email: profile.account_email || '',
+          mobile: profile.account_mobile || '',
+          handle: profile.account_handle || '',
+        },
+      }));
+      return;
+    }
+    try {
+      const contact = await getTikTokContact(profile.id);
+      setContacts((prev) => ({
+        ...prev,
+        [profile.id]: { email: contact.account_email, mobile: contact.account_mobile, handle: contact.account_handle },
+      }));
+    } catch {
+      // logged-out profiles simply have nothing to show
+    }
+  }, []);
 
   const toggleExpanded = useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -123,12 +149,13 @@ function BrowserIdentityListPage() {
         : ((data as Record<string, unknown>)?.upload_profiles as BrowserProfile[]) ?? [];
       setProfiles(list);
       list.filter((p) => p.platform?.toLowerCase() === "youtube").forEach((p) => void refreshOAuthStatus(p.id));
+      list.filter((p) => p.platform?.toLowerCase() === "tiktok").forEach((p) => void loadContact(p));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load browser profiles");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadContact]);
 
   useEffect(() => {
     fetchProfiles();
@@ -642,6 +669,16 @@ function BrowserIdentityListPage() {
                       const api = oauthStatus[profile.id];
                       const email = isYouTube ? (api?.account_email || '') : '';
                       const expanded = expandedIds.has(profile.id);
+                      const isTikTok = profile.platform?.toLowerCase() === 'tiktok';
+                      const contact = isTikTok ? contacts[profile.id] : undefined;
+                      const contactText = isYouTube
+                        ? email
+                        : contact?.email || contact?.mobile || contact?.handle || '';
+                      const contactExtra = isTikTok && contact
+                        ? [contact.mobile, contact.handle].filter(Boolean).join(' · ')
+                        : '';
+                      const showContact = isYouTube || isTikTok;
+                      const contactLabel = isYouTube ? 'Email đăng nhập' : 'Liên hệ';
                       return (
                         <li
                           key={profile.id}
@@ -678,11 +715,11 @@ function BrowserIdentityListPage() {
                                       ? <span className="font-semibold text-amber-600 dark:text-amber-400">○ Chưa nối API</span>
                                       : <span className="text-content-subtle">API: đang kiểm tra…</span>
                                 )}
-                                {isYouTube && (
+                                {showContact && (
                                   <span className="inline-flex min-w-0 items-center gap-1 md:hidden">
                                     <Mail className="h-3 w-3 shrink-0 text-content-subtle" />
-                                    <span className={cn('truncate font-mono', email ? 'text-content-muted' : 'text-content-subtle')}>
-                                      {email || '—'}
+                                    <span className={cn('truncate font-mono', contactText ? 'text-content-muted' : 'text-content-subtle')}>
+                                      {contactText || '—'}
                                     </span>
                                   </span>
                                 )}
@@ -700,19 +737,22 @@ function BrowserIdentityListPage() {
                               )}
                             </div>
 
-                            {isYouTube && (
+                            {showContact && (
                               <div className="hidden w-60 shrink-0 md:block">
-                                <p className="text-[10px] uppercase tracking-wide text-content-subtle">Email đăng nhập</p>
+                                <p className="text-[10px] uppercase tracking-wide text-content-subtle">{contactLabel}</p>
                                 <p
-                                  className={cn('truncate font-mono text-[11px]', email ? 'text-content-muted' : 'text-content-subtle')}
+                                  className={cn('truncate font-mono text-[11px]', contactText ? 'text-content-muted' : 'text-content-subtle')}
                                   title={
                                     email.endsWith('@pages.plusgoogle.com')
                                       ? `${email} — tài khoản thương hiệu, Google không trả email người quản lý`
-                                      : email || 'Chưa kết nối API'
+                                      : contactText || (isYouTube ? 'Chưa kết nối API' : 'TikTok không trả thông tin khi chưa đăng nhập')
                                   }
                                 >
-                                  {email || '—'}
+                                  {contactText || '—'}
                                 </p>
+                                {contactExtra && (
+                                  <p className="truncate text-[10px] text-content-subtle" title={contactExtra}>{contactExtra}</p>
+                                )}
                               </div>
                             )}
 

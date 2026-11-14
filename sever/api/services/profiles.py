@@ -64,6 +64,10 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "fanpage_ready",
     "tags",
     "notes",
+    "account_email",
+    "account_mobile",
+    "account_handle",
+    "account_contact_checked_at",
     *FACEBOOK_PAGE_METADATA_FIELDS,
 )
 
@@ -96,6 +100,10 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
             "auth_source": profile.get("auth_source") or config.get("auth_source"),
             "fanpage_ready": profile.get("fanpage_ready") if "fanpage_ready" in profile else config.get("fanpage_ready"),
             "language": profile.get("language") or config.get("language") or "vi",
+            "account_email": profile.get("account_email") or config.get("account_email") or "",
+            "account_mobile": profile.get("account_mobile") or config.get("account_mobile") or "",
+            "account_handle": profile.get("account_handle") or config.get("account_handle") or "",
+            "account_contact_checked_at": profile.get("account_contact_checked_at") or config.get("account_contact_checked_at") or "",
         }
     )
     voice_id = profile.get("voice_id") or config.get("voice_id") or ""
