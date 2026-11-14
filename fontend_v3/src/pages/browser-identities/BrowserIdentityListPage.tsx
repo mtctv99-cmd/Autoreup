@@ -274,8 +274,14 @@ function BrowserIdentityListPage() {
   }, [fbPages, fbSelected, fetchProfiles]);
 
   /* ── Stats ── */
+  // The Facebook login profile carries the session for every Page; it is not an
+  // upload target, so the list shows Pages only (the login card below keeps it).
+  const listProfiles = profiles.filter(
+    (p) => !(p.platform?.toLowerCase() === "facebook" && p.facebook_role === "login"),
+  );
+
   const platformCounts: Record<string, number> = {};
-  for (const p of profiles) {
+  for (const p of listProfiles) {
     const key = p.platform || "unknown";
     platformCounts[key] = (platformCounts[key] || 0) + 1;
   }
@@ -301,7 +307,7 @@ function BrowserIdentityListPage() {
     );
   }, [oauthStatus]);
 
-  const lostLoginProfiles = profiles.filter(isProfileLostLogin);
+  const lostLoginProfiles = listProfiles.filter(isProfileLostLogin);
 
   const toggleFbPage = useCallback((index: number) => {
     setFbSelected((prev) => {
@@ -396,7 +402,7 @@ function BrowserIdentityListPage() {
                 : "border-border bg-surface text-content hover:bg-surface-muted"
             }`}
           >
-            Total: {profiles.length}
+            Total: {listProfiles.length}
           </button>
           {lostLoginProfiles.length > 0 && (
             <button
@@ -599,7 +605,7 @@ function BrowserIdentityListPage() {
               return platformKey === selectedPlatform.toLowerCase();
             })
             .map((platformKey) => {
-              const groupProfiles = profiles.filter((p) => {
+              const groupProfiles = listProfiles.filter((p) => {
                 const plat = (p.platform || '').toLowerCase();
                 const matchesPlat = platformKey === 'other' ? !['tiktok', 'facebook', 'youtube'].includes(plat) : plat === platformKey;
                 if (!matchesPlat) return false;
