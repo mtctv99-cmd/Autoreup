@@ -718,8 +718,10 @@ function BrowserIdentityListPage() {
       )}
 
       {openTool === 'bilibili' && (
+        <div className="space-y-2">
           {/* Bilibili Login Card (QR Code scan & Cookie import cho Crawler / Workers) */}
           <BilibiliLoginCard />
+        </div>
       )}
 
       {/* Profile list */}
