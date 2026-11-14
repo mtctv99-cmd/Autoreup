@@ -2109,6 +2109,23 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         last_progress = -1
         last_progress_time = start_time
         while time.time() < deadline:
+            # Facebook sometimes refuses the file outright and says so in the
+            # composer ("Video upload failed", "Không thể tải file của bạn: x.mp4").
+            # Report that instead of waiting out the stall watchdog.
+            try:
+                fb_error = page.evaluate(r"""() => {
+                    const text = document.body.innerText || '';
+                    const m = text.match(/(Không thể tải file[^
+]{0,80}|Không thể tải video[^
+]{0,80}|Video upload failed)/i);
+                    return m ? m[1].trim() : null;
+                }""")
+            except Exception:
+                fb_error = None
+            if fb_error:
+                self.logger.error("facebook_uploader: Facebook refused the file: %s", fb_error)
+                raise RuntimeError(f"Facebook refused the video file: {fb_error}")
+
             # Method 1: video preview element
             video = page.locator("video").first
             try:
