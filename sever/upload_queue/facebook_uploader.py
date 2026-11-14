@@ -1243,8 +1243,11 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             except Exception:
                 pass
 
-        # Business Suite addresses pages by asset id, not by Page id.
-        asset_id = self._switch_business_asset(page_name) if page_name else ""
+        # Business Suite addresses pages by asset id, not by Page id. The profile
+        # carries the id once known; switching the picker is the slow fallback.
+        asset_id = self._business_asset_id()
+        if not asset_id and page_name:
+            asset_id = self._switch_business_asset(page_name)
         url = self._upload_url(asset_id or page_target)
         try:
             page.goto(url, timeout=30000, wait_until="domcontentloaded")
@@ -1356,14 +1359,29 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         except Exception:
             pass
 
+    def _business_asset_id(self) -> str:
+        """Asset id saved on this profile (page_id + asset_id differ in Business Suite)."""
+        profile_id = Path(self.profile_path).name if self.profile_path else ""
+        if not profile_id:
+            return ""
+        try:
+            from sever.data.db import BrowserProfilesDB
+
+            record = BrowserProfilesDB.get(profile_id) or {}
+            return str((record.get("config") or {}).get("business_asset_id") or "").strip()
+        except Exception:
+            return ""
+
     def _switch_business_asset(self, page_name: str) -> str:
         """Select the target page inside Business Suite and return its asset id.
 
-        The composer address needs the Business *asset* id, which differs from the
-        Page id (Thuyết Minh Free: page 61593672740040, asset 1277357518790644),
-        and the account keeps whatever page it last used. Switching through the
-        top-left asset picker is what actually moves that scope — switching the
-        profile on facebook.com does not affect Business Suite.
+        The composer address takes the Business *asset* id, which differs from the
+        Page id (Thuyết Minh Free: page 61593672740040, asset 1277357518790644) and
+        the account keeps whichever page it used last. Switching through the
+        top-left asset picker is what moves that scope; the facebook.com profile
+        switcher does not affect Business Suite. A JS click on the row does not
+        move React state, so the row is clicked through Playwright and the result
+        is read back from the picker before it is trusted.
         """
         page = self._page
         if page is None or not page_name:
@@ -1382,27 +1400,56 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             if picker is None:
                 self.logger.warning("facebook_uploader: Business Suite asset picker not found")
                 return ""
-            picker.click()
-            time.sleep(2)
-            clicked = page.evaluate(
-                """(target) => {
-                    const nodes = Array.from(document.querySelectorAll('[role=option], [role=radio], div'));
-                    const hits = nodes.filter(n => (n.innerText || '').trim().indexOf(target) === 0);
-                    if (!hits.length) return false;
-                    hits.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
-                    hits[0].click();
-                    return true;
-                }""",
-                page_name,
-            )
-            if not clicked:
-                self.logger.warning("facebook_uploader: page %s not in the Business Suite asset list", page_name)
-                return ""
-            time.sleep(5)
-            match = re.search(r"[?&]asset_id=(\d+)", page.url or "")
-            asset_id = match.group(1) if match else ""
-            self.logger.info("facebook_uploader: switched Business asset to %s (asset_id=%s)", page_name, asset_id or "-")
-            return asset_id
+
+            for attempt in (1, 2, 3):
+                picker.click()
+                time.sleep(2)
+                try:
+                    # Each asset in the panel is a heading with the page name; the
+                    # header shows the same name, so pick by role and click with the
+                    # real mouse (a JS click does not move React state).
+                    handle = page.evaluate_handle(
+                        """(target) => {
+                            const rows = Array.from(document.querySelectorAll('div[role=heading]'));
+                            return rows.find(n => (n.innerText || '').trim() === target) || null;
+                        }""",
+                        page_name,
+                    )
+                    element = handle.as_element()
+                    box = element.bounding_box() if element else None
+                    if not box:
+                        raise RuntimeError("asset row not found")
+                    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                except Exception as exc:
+                    self.logger.warning(
+                        "facebook_uploader: page %s not in the Business Suite asset list (attempt %d): %s",
+                        page_name, attempt, type(exc).__name__,
+                    )
+                    continue
+                time.sleep(5)
+                try:
+                    active = (picker.inner_text() or "").strip()
+                except Exception:
+                    active = ""
+                if not _fb_page_names_match(page_name, active):
+                    self.logger.warning(
+                        "facebook_uploader: asset switch did not take (wanted %s, picker shows %s)",
+                        page_name, active or "-",
+                    )
+                    continue
+                # The address bar only lags behind the switch; a fresh navigation
+                # carries the asset id Business Suite actually selected.
+                page.goto(BUSINESS_HOME_URL, timeout=30000, wait_until="domcontentloaded")
+                self._wait_page_load()
+                time.sleep(2)
+                match = re.search(r"[?&]asset_id=(\d+)", page.url or "")
+                asset_id = match.group(1) if match else ""
+                if asset_id:
+                    self.logger.info(
+                        "facebook_uploader: Business asset switched to %s (asset_id=%s)", page_name, asset_id
+                    )
+                    return asset_id
+            return ""
         except Exception as exc:
             self.logger.warning("facebook_uploader: Business asset switch failed: %s", type(exc).__name__)
             return ""

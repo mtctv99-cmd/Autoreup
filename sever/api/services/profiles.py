@@ -69,6 +69,7 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "account_handle",
     "account_contact_checked_at",
     "account_contact_manual",
+    "business_asset_id",
     *FACEBOOK_PAGE_METADATA_FIELDS,
 )
 
@@ -106,6 +107,7 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
             "account_handle": profile.get("account_handle") or config.get("account_handle") or "",
             "account_contact_checked_at": profile.get("account_contact_checked_at") or config.get("account_contact_checked_at") or "",
             "account_contact_manual": bool(profile.get("account_contact_manual") or config.get("account_contact_manual")),
+            "business_asset_id": str(profile.get("business_asset_id") or config.get("business_asset_id") or ""),
         }
     )
     voice_id = profile.get("voice_id") or config.get("voice_id") or ""
