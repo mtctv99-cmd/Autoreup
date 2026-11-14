@@ -60,6 +60,9 @@ function BrowserIdentityListPage() {
   // OAuth routes; without this flag every channel would look "not connected".
   const [oauthChecked, setOauthChecked] = useState<Record<string, boolean>>({});
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  // The Facebook login/scan card and the Bilibili QR card are tools you open on
+  // demand, not permanent furniture on the page.
+  const [openTool, setOpenTool] = useState<'facebook' | 'bilibili' | null>(null);
   // TikTok reports its own masked email/phone behind the profile's session.
   const [contacts, setContacts] = useState<Record<string, { email: string; mobile: string; handle: string }>>({});
 
@@ -470,6 +473,22 @@ function BrowserIdentityListPage() {
             <Plus weight="bold" className="h-3.5 w-3.5" />
             Add Profile
           </Button>
+          <Button
+            size="sm"
+            variant={openTool === 'facebook' ? 'primary' : 'secondary'}
+            onClick={() => setOpenTool(openTool === 'facebook' ? null : 'facebook')}
+          >
+            <Plus weight="bold" className="h-3.5 w-3.5" />
+            Facebook
+          </Button>
+          <Button
+            size="sm"
+            variant={openTool === 'bilibili' ? 'primary' : 'secondary'}
+            onClick={() => setOpenTool(openTool === 'bilibili' ? null : 'bilibili')}
+          >
+            <Plus weight="bold" className="h-3.5 w-3.5" />
+            Bilibili
+          </Button>
           <Button size="sm" variant="ghost" onClick={fetchProfiles}>
             <RefreshCw weight="bold" className="h-3.5 w-3.5" />
             Refresh
@@ -609,6 +628,98 @@ function BrowserIdentityListPage() {
             </Button>
           </div>
         </Card>
+      )}
+
+      {openTool === 'facebook' && (
+        <div className="space-y-2">
+          {/* Facebook login section */}
+          {facebookLoginProfiles.length > 0 && (
+            <Card inset className="space-y-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted">
+                  <Globe weight="bold" className="h-4 w-4 text-content-subtle" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-content">Facebook Login & Pages</h3>
+                  <p className="text-[10px] text-content-muted">
+                    Đăng nhập FB và quét danh sách Page quản trị
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {facebookLoginProfiles.map((p) => (
+                  <div key={p.id} className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
+                    <span className="text-xs font-medium text-content">{p.name || p.id.slice(0, 8)}</span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={fbBusyId === p.id}
+                      onClick={() => handleFbLogin(p)}
+                    >
+                      {fbBusyId === p.id ? <RefreshCw weight="bold" className="h-3 w-3 animate-spin" /> : <Globe weight="bold" className="h-3 w-3" />}
+                      {fbBusyId === p.id ? "Đang chờ login..." : "Đăng nhập FB"}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={fbScanId === p.id}
+                      onClick={() => handleFbScan(p)}
+                    >
+                      <RefreshCw weight="bold" className="h-3 w-3" />
+                      Quét Pages
+                    </Button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Scan results */}
+              {fbPages.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-medium text-content-subtle">
+                    Chọn Page muốn lưu làm upload target:
+                  </p>
+                  <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
+                    {fbPages.map((page, index) => (
+                      <label
+                        key={index}
+                        className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
+                          fbSelected.has(index)
+                            ? "border-primary bg-primary/5 text-content"
+                            : "border-border bg-surface text-content-subtle"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={fbSelected.has(index)}
+                          onChange={() => toggleFbPage(index)}
+                          className="h-3.5 w-3.5 accent-primary"
+                        />
+                        <span className="truncate">{page.page_name || page.name || page.page_url || page.url || page.page_id}</span>
+                        <span className="ml-auto truncate text-[10px] text-content-muted">{page.page_url || page.url}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex justify-end">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={fbSaving || fbSelected.size === 0}
+                      onClick={() => handleFbSave(facebookLoginProfiles[0])}
+                    >
+                      <CheckSquare weight="bold" className="h-3 w-3" />
+                      {fbSaving ? "Đang lưu..." : `Lưu ${fbSelected.size} Page`}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {openTool === 'bilibili' && (
+          {/* Bilibili Login Card (QR Code scan & Cookie import cho Crawler / Workers) */}
+          <BilibiliLoginCard />
       )}
 
       {/* Profile list */}
@@ -833,92 +944,6 @@ function BrowserIdentityListPage() {
             })}
         </div>
       )}
-
-      {/* Facebook login section */}
-      {facebookLoginProfiles.length > 0 && (
-        <Card inset className="space-y-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-surface-muted">
-              <Globe weight="bold" className="h-4 w-4 text-content-subtle" />
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold text-content">Facebook Login & Pages</h3>
-              <p className="text-[10px] text-content-muted">
-                Đăng nhập FB và quét danh sách Page quản trị
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {facebookLoginProfiles.map((p) => (
-              <div key={p.id} className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2">
-                <span className="text-xs font-medium text-content">{p.name || p.id.slice(0, 8)}</span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={fbBusyId === p.id}
-                  onClick={() => handleFbLogin(p)}
-                >
-                  {fbBusyId === p.id ? <RefreshCw weight="bold" className="h-3 w-3 animate-spin" /> : <Globe weight="bold" className="h-3 w-3" />}
-                  {fbBusyId === p.id ? "Đang chờ login..." : "Đăng nhập FB"}
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={fbScanId === p.id}
-                  onClick={() => handleFbScan(p)}
-                >
-                  <RefreshCw weight="bold" className="h-3 w-3" />
-                  Quét Pages
-                </Button>
-              </div>
-            ))}
-          </div>
-
-          {/* Scan results */}
-          {fbPages.length > 0 && (
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-content-subtle">
-                Chọn Page muốn lưu làm upload target:
-              </p>
-              <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2">
-                {fbPages.map((page, index) => (
-                  <label
-                    key={index}
-                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs ${
-                      fbSelected.has(index)
-                        ? "border-primary bg-primary/5 text-content"
-                        : "border-border bg-surface text-content-subtle"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={fbSelected.has(index)}
-                      onChange={() => toggleFbPage(index)}
-                      className="h-3.5 w-3.5 accent-primary"
-                    />
-                    <span className="truncate">{page.page_name || page.name || page.page_url || page.url || page.page_id}</span>
-                    <span className="ml-auto truncate text-[10px] text-content-muted">{page.page_url || page.url}</span>
-                  </label>
-                ))}
-              </div>
-              <div className="flex justify-end">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={fbSaving || fbSelected.size === 0}
-                  onClick={() => handleFbSave(facebookLoginProfiles[0])}
-                >
-                  <CheckSquare weight="bold" className="h-3 w-3" />
-                  {fbSaving ? "Đang lưu..." : `Lưu ${fbSelected.size} Page`}
-                </Button>
-              </div>
-            </div>
-          )}
-        </Card>
-      )}
-
-      {/* Bilibili Login Card (QR Code scan & Cookie import cho Crawler / Workers) */}
-      <BilibiliLoginCard />
 
       {/* Delete confirm */}
       <ConfirmDialog
