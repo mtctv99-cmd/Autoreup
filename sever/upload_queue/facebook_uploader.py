@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -147,6 +148,19 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                         f"(confidence: {chan_check.get('confidence')}). Aborting upload immediately to prevent posting to wrong channel!"
                     )
 
+            # Content-identity dedup: the caption/slot checks below cannot catch a
+            # retry that landed in a *different* slot, which is how the same video
+            # got published twice. A hash of the file itself can.
+            media_key = self._media_key(path)
+            if media_key:
+                seen = self._media_key_uploaded(page_target, media_key)
+                if seen is not None:
+                    self.logger.info(
+                        "facebook_uploader: media key %s already uploaded to %s (%s) — skipping",
+                        media_key, page_target, seen.get("url"),
+                    )
+                    return seen
+
             # Best-effort dedup (idempotency): check whether a reel with this
             # caption was already published — including scheduled uploads and
             # retries. A previous attempt may have published while its
@@ -212,7 +226,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                                  done_check.get("is_done"), done_check.get("status"))
 
 
-            return {
+            result = {
                 "ok": True,
                 "platform": "facebook",
                 "status": "scheduled" if privacy == "schedule" else "published",
@@ -223,6 +237,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 "scheduled_time": scheduled_time if privacy == "schedule" else None,
                 "timestamp": datetime.now().isoformat(),
             }
+            if media_key:
+                self._remember_media_key(page_target, media_key, result)
+            return result
         except Exception as exc:
             self.logger.error("Facebook upload failed: %s", exc, exc_info=True)
             last_failed_step = self.step_history[-1]["name"] if self.step_history else "unknown"
@@ -1459,6 +1476,53 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         if target.startswith(("http://", "https://")):
             return target
         return f"{BUSINESS_REELS_COMPOSER_URL}?ref=biz_web_home_create_reel&asset_id={target}&context_ref=HOME"
+
+    def _media_ledger_path(self) -> Path:
+        return Path("data/upload_queue/.uploaded_media.json")
+
+    def _media_key(self, video_path: Path) -> str:
+        """Cheap content fingerprint: size + sha1 of the first 4 MiB.
+
+        ponytail: two different videos of the same size whose first 4 MiB match is
+        not a real case for our own renders; switch to a full-file sha256 if it
+        ever matters.
+        """
+        try:
+            size = video_path.stat().st_size
+            digest = hashlib.sha1()
+            with video_path.open("rb") as fh:
+                digest.update(fh.read(4 * 1024 * 1024))
+            return "%d-%s" % (size, digest.hexdigest()[:16])
+        except OSError:
+            return ""
+
+    def _media_key_uploaded(self, page_target: str, media_key: str) -> dict[str, Any] | None:
+        try:
+            ledger_path = self._media_ledger_path()
+            if not ledger_path.exists():
+                return None
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        entry = ledger.get("%s:%s" % (page_target, media_key))
+        if not isinstance(entry, dict):
+            return None
+        return entry
+
+    def _remember_media_key(self, page_target: str, media_key: str, result: dict[str, Any]) -> None:
+        try:
+            ledger_path = self._media_ledger_path()
+            ledger_path.parent.mkdir(parents=True, exist_ok=True)
+            ledger: dict[str, Any] = {}
+            if ledger_path.exists():
+                try:
+                    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+                except json.JSONDecodeError:
+                    ledger = {}
+            ledger["%s:%s" % (page_target, media_key)] = result
+            ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
+        except OSError as exc:
+            self.logger.warning("facebook_uploader: could not persist media ledger: %s", exc)
 
     def _video_already_uploaded(self, page_target: str, caption: str) -> dict[str, Any] | None:
         """Best-effort dedup: check whether reel with this caption or scheduled time already exists.
