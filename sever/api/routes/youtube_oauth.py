@@ -201,7 +201,11 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
     if not expected_channel:
         raise HTTPException(status_code=400, detail="Profile has no verified YouTube channel ID")
     if expected_channel != channel["id"]:
-        raise HTTPException(status_code=403, detail="Authorized YouTube channel does not match this profile")
+        title = (channel.get("snippet") or {}).get("title", "")
+        raise HTTPException(
+            status_code=403,
+            detail=f"Authorized YouTube channel {channel['id']} ({title}) does not match this profile ({expected_channel})",
+        )
 
     email = _account_email(access_token)
     with get_db() as conn:
