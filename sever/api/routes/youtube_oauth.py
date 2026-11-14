@@ -4,6 +4,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import os
 import logging
 import secrets
 import time
@@ -102,6 +103,10 @@ def _redirect_uri(request: Request, config: dict[str, str]) -> str:
     proxies ``/api`` back to this API, so its own origin answers the callback.
     The exact URL must also be listed in the Google OAuth client.
     """
+    public_callback = os.environ.get("SEVER_YT_OAUTH_PUBLIC_CALLBACK", "").strip()
+    if public_callback:
+        # One public URL that any browser can reach; the token exchange reuses it.
+        return public_callback
     parts = _local_origin(request.headers.get("origin", ""))
     if parts is None:
         return config["redirect_uri"]

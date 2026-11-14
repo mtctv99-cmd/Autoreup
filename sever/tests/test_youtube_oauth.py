@@ -239,6 +239,20 @@ def test_redirect_uri_follows_the_browser_origin() -> None:
     assert youtube_oauth._redirect_uri(_FakeRequest("http://localhost:15173"), config) == (
         "http://localhost:15173/api/youtube-oauth/callback"
     )
+    # A public callback URL wins when configured: any browser can reach it.
+    monkeypatch_free = {"redirect_uri": config["redirect_uri"]}
+    import os
+    old = os.environ.get("SEVER_YT_OAUTH_PUBLIC_CALLBACK")
+    os.environ["SEVER_YT_OAUTH_PUBLIC_CALLBACK"] = "https://yt-oauth.maika.sbs/api/youtube-oauth/callback"
+    try:
+        assert youtube_oauth._redirect_uri(_FakeRequest("http://192.168.1.117:15173"), monkeypatch_free) == (
+            "https://yt-oauth.maika.sbs/api/youtube-oauth/callback"
+        )
+    finally:
+        if old is None:
+            os.environ.pop("SEVER_YT_OAUTH_PUBLIC_CALLBACK", None)
+        else:
+            os.environ["SEVER_YT_OAUTH_PUBLIC_CALLBACK"] = old
     # A public origin is refused so the OAuth start cannot be triggered cross-site.
     assert youtube_oauth._local_origin("https://evil.example.com") is None
     assert youtube_oauth._local_origin("http://192.168.1.117:15173") is not None
