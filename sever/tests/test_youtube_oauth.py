@@ -85,7 +85,7 @@ def test_callback_rejects_wrong_channel_and_consumes_state(monkeypatch, tmp_path
     monkeypatch.setattr(db, "_db_initialized", False)
     db.BrowserProfilesDB.create("profile", "test", platform="youtube", config={"channel_ucid": "UC-expected"})
     with db.get_db() as conn:
-        conn.execute("INSERT INTO youtube_oauth_states VALUES (?, ?, ?)", ("state", "profile", int(time.time()) + 60))
+        conn.execute("INSERT INTO youtube_oauth_states (state, profile_id, expires_at) VALUES (?, ?, ?)", ("state", "profile", int(time.time()) + 60))
         conn.commit()
     monkeypatch.setattr(youtube_oauth, "_oauth_config", lambda: {"client_id": "id", "client_secret": "secret", "redirect_uri": "https://example.test/api/youtube-oauth/callback"})
     monkeypatch.setattr(youtube_oauth, "_post_form", lambda *_: {"access_token": "access", "refresh_token": "refresh"})
@@ -223,3 +223,22 @@ def test_missing_refresh_token_never_reuses_different_channel(oauth):
     assert rejected.value.status_code == 400
     assert token_row()["channel_id"] == "UC-old"
     assert token_row()["refresh_token"] == old_token
+
+
+class _FakeRequest:
+    def __init__(self, origin: str) -> None:
+        self.headers = {"origin": origin}
+
+
+def test_redirect_uri_follows_the_browser_origin() -> None:
+    config = {"redirect_uri": "http://localhost:18001/api/youtube-oauth/callback"}
+    assert youtube_oauth._redirect_uri(_FakeRequest("http://192.168.1.117:15173"), config) == (
+        "http://192.168.1.117:15173/api/youtube-oauth/callback"
+    )
+    # Loopback keeps the value that is registered with Google.
+    assert youtube_oauth._redirect_uri(_FakeRequest("http://localhost:15173"), config) == (
+        "http://localhost:15173/api/youtube-oauth/callback"
+    )
+    # A public origin is refused so the OAuth start cannot be triggered cross-site.
+    assert youtube_oauth._local_origin("https://evil.example.com") is None
+    assert youtube_oauth._local_origin("http://192.168.1.117:15173") is not None

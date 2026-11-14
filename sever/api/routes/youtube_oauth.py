@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import logging
 import secrets
@@ -71,16 +72,52 @@ def _account_email(access_token: str) -> str:
         logger.warning("Google userinfo lookup failed: %s", type(exc).__name__)
         return ""
 
+_CALLBACK_PATH = "/api/youtube-oauth/callback"
+
+
+def _local_origin(origin: str) -> urllib.parse.SplitResult | None:
+    """Origin this server may talk to: loopback or a private LAN address."""
+    parts = urllib.parse.urlsplit(origin)
+    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+        return None
+    if parts.query or parts.fragment or parts.path not in {"", "/"}:
+        return None
+    host = parts.hostname
+    if host in {"localhost", "127.0.0.1", "::1"}:
+        return parts
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return None
+    if not (address.is_private or address.is_loopback):
+        return None
+    return parts
+
+
+def _redirect_uri(request: Request, config: dict[str, str]) -> str:
+    """Callback URL the *browser* can reach: same origin the app was served from.
+
+    ``localhost:18001`` is only reachable on the server desktop, so a browser on
+    the LAN would land on a connection error right after consent. The frontend
+    proxies ``/api`` back to this API, so its own origin answers the callback.
+    The exact URL must also be listed in the Google OAuth client.
+    """
+    parts = _local_origin(request.headers.get("origin", ""))
+    if parts is None:
+        return config["redirect_uri"]
+    host = parts.netloc
+    candidate = f"{parts.scheme}://{host}{_CALLBACK_PATH}"
+    return candidate if candidate != config["redirect_uri"] else config["redirect_uri"]
+
+
 @router.post("/start/{profile_id}")
 def start_oauth(profile_id: str, request: Request):
+    # The frontend proxy is the only caller; it always arrives from loopback.
     if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
         raise HTTPException(status_code=403, detail="YouTube OAuth setup is available only on the server desktop")
-    if request.headers.get("host", "").lower() not in {"localhost:18001", "127.0.0.1:18001", "localhost:18101", "127.0.0.1:18101"} or request.headers.get("x-forwarded-host", "").lower() not in {"", "localhost:15173", "127.0.0.1:15173"}:
-        raise HTTPException(status_code=403, detail="Invalid OAuth request host")
-    origin = request.headers.get("origin", "")
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise HTTPException(status_code=403, detail="Invalid OAuth request content type")
-    if origin not in {"http://localhost:15173", "http://127.0.0.1:15173", "http://localhost:18001", "http://127.0.0.1:18001", "http://localhost:18101", "http://127.0.0.1:18101"}:
+    if _local_origin(request.headers.get("origin", "")) is None:
         raise HTTPException(status_code=403, detail="Invalid OAuth request origin")
     config = _oauth_config()
     profile = BrowserProfilesDB.get(profile_id)
@@ -89,18 +126,19 @@ def start_oauth(profile_id: str, request: Request):
     if not str((profile.get("config") or {}).get("channel_ucid") or "").strip():
         raise HTTPException(status_code=400, detail="Profile has no verified YouTube channel ID")
 
+    redirect_uri = _redirect_uri(request, config)
     state = secrets.token_urlsafe(32)
     with get_db() as conn:
         conn.execute("DELETE FROM youtube_oauth_states WHERE expires_at < ?", (int(time.time()),))
         conn.execute(
-            "INSERT INTO youtube_oauth_states (state, profile_id, expires_at) VALUES (?, ?, ?)",
-            (state, profile_id, int(time.time()) + _STATE_TTL_SECONDS),
+            "INSERT INTO youtube_oauth_states (state, profile_id, expires_at, redirect_uri) VALUES (?, ?, ?, ?)",
+            (state, profile_id, int(time.time()) + _STATE_TTL_SECONDS, redirect_uri),
         )
         conn.commit()
 
     params = {
         "client_id": config["client_id"],
-        "redirect_uri": config["redirect_uri"],
+        "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": _SCOPES,
         "access_type": "offline",
@@ -120,7 +158,7 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
     with get_db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
-            "SELECT profile_id FROM youtube_oauth_states WHERE state = ? AND expires_at >= ?",
+            "SELECT profile_id, redirect_uri FROM youtube_oauth_states WHERE state = ? AND expires_at >= ?",
             (state, now),
         ).fetchone()
         conn.execute("DELETE FROM youtube_oauth_states WHERE state = ?", (state,))
@@ -131,11 +169,12 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
         return HTMLResponse("<p>YouTube authorization was not completed. Return to Settings and try again.</p>", status_code=400)
 
     config = _oauth_config()
+    used_redirect = str(row["redirect_uri"] or "") or config["redirect_uri"]
     tokens = _post_form("https://oauth2.googleapis.com/token", {
         "code": code,
         "client_id": config["client_id"],
         "client_secret": config["client_secret"],
-        "redirect_uri": config["redirect_uri"],
+        "redirect_uri": used_redirect,
         "grant_type": "authorization_code",
     })
     refresh_token = tokens.get("refresh_token")
