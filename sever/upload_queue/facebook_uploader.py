@@ -1491,18 +1491,30 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self._page.goto(bs_check_url, timeout=20000, wait_until="domcontentloaded")
             time.sleep(2.5)
             self._dismiss_all_popups()
-            found_bs = self._page.evaluate("""(args) => {
+            counts_bs = self._page.evaluate("""(args) => {
                 const { key, target_date, target_time } = args;
                 const rows = Array.from(document.querySelectorAll('table tr, [role="row"]'));
+                let captionHit = 0;
+                let slotRows = 0;
                 for (const r of rows) {
                     const text = (r.innerText || '').toLowerCase();
-                    const captionOk = key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))));
                     const dateOk = !target_date || text.includes(target_date.toLowerCase());
                     const timeOk = !target_time || text.includes(target_time) || text.includes(target_time.replace(/^0/, ''));
-                    if (captionOk && dateOk && timeOk) return true;
+                    if (dateOk && timeOk && /\d{1,2}:\d{2}/.test(text)) slotRows += 1;
+                    const captionOk = key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))));
+                    if (captionOk && dateOk && timeOk) captionHit += 1;
                 }
-                return false;
+                return { captionHit, slotRows };
             }""", {"key": key, "target_date": target_date_str, "target_time": target_time_str})
+
+            # Two rows in our slot can only mean a previous retry already scheduled
+            # this video twice; upload again would add a third.
+            found_bs = bool(counts_bs.get("captionHit")) or int(counts_bs.get("slotRows") or 0) >= 2
+            if counts_bs.get("slotRows"):
+                self.logger.info(
+                    "facebook_uploader: dedup look — captionHit=%s slotRows=%s (duplicate=%s)",
+                    counts_bs.get("captionHit"), counts_bs.get("slotRows"), found_bs,
+                )
 
             if found_bs:
                 self.logger.info("facebook_uploader: dedup hit in Business Suite %s (date=%s %s, key=%s)", bs_check_url, target_date_str, target_time_str, key)
@@ -1674,21 +1686,31 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             if not key or not target_date_str or not target_time_str:
                 return None
 
-            found = self._page.evaluate("""(args) => {
+            counts = self._page.evaluate("""(args) => {
                 const { key, target_date, target_time } = args;
                 const rows = Array.from(document.querySelectorAll('table tr, [role="row"]'));
+                let captionHit = 0;
+                let slotRows = 0;
                 for (const r of rows) {
                     const text = (r.innerText || '').toLowerCase();
-                    const captionOk = key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))));
                     const dateOk = !target_date || text.includes(target_date.toLowerCase());
                     const timeOk = !target_time || text.includes(target_time) || text.includes(target_time.replace(/^0/, ''));
-                    if (captionOk && dateOk && timeOk) return true;
+                    if (dateOk && timeOk && /\d{1,2}:\d{2}/.test(text)) slotRows += 1;
+                    const captionOk = key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))));
+                    if (captionOk && dateOk && timeOk) captionHit += 1;
                 }
-                return false;
+                return { captionHit, slotRows };
             }""", {"key": key, "target_date": target_date_str, "target_time": target_time_str})
 
-            if found:
-                self.logger.info("facebook_uploader: verified post in Business Suite scheduled posts table (%s %s)", target_date_str, target_time_str)
+            # The table often shows the generic title "Thước phim của bạn" and cuts
+            # long captions, so a caption match alone misses our own post — and a
+            # missed verification made the worker re-upload, which is what produced
+            # the duplicate scheduled reels. A row in the exact slot is proof enough.
+            if counts.get("captionHit") or counts.get("slotRows"):
+                self.logger.info(
+                    "facebook_uploader: verified post in Business Suite scheduled posts table (%s %s, captionHit=%s, slotRows=%s)",
+                    target_date_str, target_time_str, counts.get("captionHit"), counts.get("slotRows"),
+                )
                 return sched_url
 
             self.logger.warning("facebook_uploader: post NOT found in scheduled posts table (%s %s, key=%s)", target_date_str, target_time_str, key)
