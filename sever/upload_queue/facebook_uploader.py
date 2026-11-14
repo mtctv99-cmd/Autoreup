@@ -22,6 +22,7 @@ CAPTION_LIMIT = 2200
 CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 0
 
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
+BUSINESS_HOME_URL = "https://business.facebook.com/latest/home"
 
 
 def _normalize_fb_name(name: str) -> str:
@@ -1242,7 +1243,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             except Exception:
                 pass
 
-        url = self._upload_url(page_target)
+        # Business Suite addresses pages by asset id, not by Page id.
+        asset_id = self._switch_business_asset(page_name) if page_name else ""
+        url = self._upload_url(asset_id or page_target)
         try:
             page.goto(url, timeout=30000, wait_until="domcontentloaded")
             self._wait_page_load()
@@ -1352,6 +1355,57 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self.logger.info("facebook_uploader: FB cookies present: %s — %d names", names, len(names) if names else 0)
         except Exception:
             pass
+
+    def _switch_business_asset(self, page_name: str) -> str:
+        """Select the target page inside Business Suite and return its asset id.
+
+        The composer address needs the Business *asset* id, which differs from the
+        Page id (Thuyết Minh Free: page 61593672740040, asset 1277357518790644),
+        and the account keeps whatever page it last used. Switching through the
+        top-left asset picker is what actually moves that scope — switching the
+        profile on facebook.com does not affect Business Suite.
+        """
+        page = self._page
+        if page is None or not page_name:
+            return ""
+        try:
+            page.goto(BUSINESS_HOME_URL, timeout=30000, wait_until="domcontentloaded")
+            self._wait_page_load()
+            time.sleep(3)
+            picker = None
+            combos = page.locator("div[role=combobox][aria-haspopup=listbox]")
+            for index in range(combos.count()):
+                box = combos.nth(index).bounding_box()
+                if box and box["y"] < 120:
+                    picker = combos.nth(index)
+                    break
+            if picker is None:
+                self.logger.warning("facebook_uploader: Business Suite asset picker not found")
+                return ""
+            picker.click()
+            time.sleep(2)
+            clicked = page.evaluate(
+                """(target) => {
+                    const nodes = Array.from(document.querySelectorAll('[role=option], [role=radio], div'));
+                    const hits = nodes.filter(n => (n.innerText || '').trim().indexOf(target) === 0);
+                    if (!hits.length) return false;
+                    hits.sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+                    hits[0].click();
+                    return true;
+                }""",
+                page_name,
+            )
+            if not clicked:
+                self.logger.warning("facebook_uploader: page %s not in the Business Suite asset list", page_name)
+                return ""
+            time.sleep(5)
+            match = re.search(r"[?&]asset_id=(\d+)", page.url or "")
+            asset_id = match.group(1) if match else ""
+            self.logger.info("facebook_uploader: switched Business asset to %s (asset_id=%s)", page_name, asset_id or "-")
+            return asset_id
+        except Exception as exc:
+            self.logger.warning("facebook_uploader: Business asset switch failed: %s", type(exc).__name__)
+            return ""
 
     def _upload_url(self, page_target: str) -> str:
         target = page_target.strip()
