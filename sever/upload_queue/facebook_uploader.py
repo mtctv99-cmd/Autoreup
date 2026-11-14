@@ -21,6 +21,11 @@ logger = logging.getLogger(__name__)
 
 CAPTION_LIMIT = 2200
 CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 0
+# Measured against the live Reels composer on 2026-11-14: 122 min and 240 min
+# upload and schedule fine, 360/480/613 min never leave 0% and the composer
+# stalls, so the ceiling is four hours. Failing fast here beats pushing
+# gigabytes at a composer that will silently sit at 0%.
+FB_MAX_DURATION_SECONDS = 240 * 60
 
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 BUSINESS_HOME_URL = "https://business.facebook.com/latest/home"
@@ -42,6 +47,23 @@ def _fb_login_wall(url: str) -> bool:
     """True when Facebook redirected the page to a login/checkpoint wall."""
     lowered = (url or "").lower()
     return any(marker in lowered for marker in ("/login", "login.php", "/checkpoint", "/recover", "/two_step_verification"))
+
+
+def _probe_duration_seconds(video_path: str) -> float | None:
+    """ffprobe duration in seconds, or None when the file cannot be read."""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", video_path],
+            capture_output=True, timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        return float(out.stdout.decode("utf-8", "replace").strip())
+    except ValueError:
+        return None
 
 
 def _caption_text(metadata: dict[str, Any]) -> str:
@@ -78,6 +100,17 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         check_err = super().pre_check(video_path, metadata)
         if check_err:
             return check_err
+        duration = _probe_duration_seconds(video_path)
+        if duration and duration > FB_MAX_DURATION_SECONDS:
+            return {
+                "ok": False,
+                "platform": self.platform,
+                "error_code": "DURATION_EXCEEDS_FACEBOOK_LIMIT",
+                "error": (
+                    "Video is %.0f min long; Facebook stops accepting past 240 min. "
+                    "Split it into parts first." % (duration / 60)
+                ),
+            }
         page_name = str(metadata.get("page_name") or metadata.get("channel_name") or "").strip()
         if not page_name:
             return {
