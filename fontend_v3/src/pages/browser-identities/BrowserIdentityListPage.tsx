@@ -673,7 +673,7 @@ function BrowserIdentityListPage() {
                                       : <span className="text-content-subtle">API: đang kiểm tra…</span>
                                 )}
                                 {isYouTube && (
-                                  <span className="inline-flex min-w-0 items-center gap-1">
+                                  <span className="inline-flex min-w-0 items-center gap-1 md:hidden">
                                     <Mail className="h-3 w-3 shrink-0 text-content-subtle" />
                                     <span className={cn('truncate font-mono', email ? 'text-content-muted' : 'text-content-subtle')}>
                                       {email || '—'}
@@ -693,6 +693,22 @@ function BrowserIdentityListPage() {
                                 </p>
                               )}
                             </div>
+
+                            {isYouTube && (
+                              <div className="hidden w-60 shrink-0 md:block">
+                                <p className="text-[10px] uppercase tracking-wide text-content-subtle">Email đăng nhập</p>
+                                <p
+                                  className={cn('truncate font-mono text-[11px]', email ? 'text-content-muted' : 'text-content-subtle')}
+                                  title={
+                                    email.endsWith('@pages.plusgoogle.com')
+                                      ? `${email} — tài khoản thương hiệu, Google không trả email người quản lý`
+                                      : email || 'Chưa kết nối API'
+                                  }
+                                >
+                                  {email || '—'}
+                                </p>
+                              </div>
+                            )}
 
                             <div className="flex items-center gap-1.5">
                               <Badge status={profile.type ?? 'upload'} />
