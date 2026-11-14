@@ -268,3 +268,12 @@ def test_lost_final_response_recovers_video_id(setup_upload):
         run()
     assert run()["id"] == "video"
     assert sum(url == INIT for _, url, _, _ in google.calls) == 1
+
+
+def test_upload_quota_429_counts_as_exhausted() -> None:
+    body = (
+        b'{"error":{"code":429,"message":"Quota exceeded for quota metric '
+        b"\'Video Uploads\' and limit \'Video Uploads per day\'\"}}"
+    )
+    assert module._quota_exhausted(body) is True
+    assert module._quota_exhausted(b'{"error":{"code":500}}') is False

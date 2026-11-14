@@ -52,8 +52,18 @@ def _request(method, url, headers=None, body=None):
 
 
 def _quota_exhausted(body) -> bool:
+    """True when Google refuses the call for quota reasons.
+
+    An exhausted project answers 403 ``quotaExceeded`` for read calls but 429
+    ``Quota exceeded for quota metric 'Video Uploads'`` for uploads.
+    """
     try:
-        return b"quotaExceeded" in (body or b"")
+        text = body or b""
+        return any(marker in text for marker in (
+            b"quotaExceeded",
+            b"Quota exceeded",
+            b"RESOURCE_EXHAUSTED",
+        ))
     except TypeError:
         return False
 
