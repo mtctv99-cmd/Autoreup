@@ -194,10 +194,9 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
     except Exception as exc:
         logger.warning("YouTube channel verification failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="YouTube channel verification failed") from exc
-    items = channel_data.get("items") or []
-    if len(items) != 1 or not items[0].get("id"):
-        raise HTTPException(status_code=403, detail="Google account must have exactly one accessible YouTube channel")
-    channel = items[0]
+    items = [item for item in (channel_data.get("items") or []) if item.get("id")]
+    if not items:
+        raise HTTPException(status_code=403, detail="Google account has no accessible YouTube channel")
     profile_id = row["profile_id"]
     profile = BrowserProfilesDB.get(profile_id)
     if profile is None:
@@ -205,11 +204,14 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
     expected_channel = str((profile.get("config") or {}).get("channel_ucid") or "").strip()
     if not expected_channel:
         raise HTTPException(status_code=400, detail="Profile has no verified YouTube channel ID")
-    if expected_channel != channel["id"]:
-        title = (channel.get("snippet") or {}).get("title", "")
+    # One Google account can reach several channels (own + brand accounts); the
+    # profile decides which one this consent is for.
+    channel = next((item for item in items if item["id"] == expected_channel), None)
+    if channel is None:
+        seen = ", ".join(f"{item['id']} ({(item.get('snippet') or {}).get('title', '')})" for item in items)
         raise HTTPException(
             status_code=403,
-            detail=f"Authorized YouTube channel {channel['id']} ({title}) does not match this profile ({expected_channel})",
+            detail=f"This account reaches {seen}; none is the profile channel {expected_channel}",
         )
 
     email = _account_email(access_token)
