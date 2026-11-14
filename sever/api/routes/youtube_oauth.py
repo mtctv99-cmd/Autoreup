@@ -8,6 +8,7 @@ import os
 import logging
 import secrets
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -186,6 +187,10 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
     try:
         with urllib.request.urlopen(channel_request, timeout=20) as response:
             channel_data = json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        body = exc.read()[:400].decode("utf-8", "replace")
+        logger.warning("YouTube channel verification failed: HTTP %s %s", exc.code, body)
+        raise HTTPException(status_code=502, detail="YouTube channel verification failed") from exc
     except Exception as exc:
         logger.warning("YouTube channel verification failed: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="YouTube channel verification failed") from exc
