@@ -230,29 +230,17 @@ class _FakeRequest:
         self.headers = {"origin": origin}
 
 
-def test_redirect_uri_follows_the_browser_origin() -> None:
+def test_redirect_uri_is_the_registered_value(monkeypatch) -> None:
     config = {"redirect_uri": "http://localhost:18001/api/youtube-oauth/callback"}
+    # Google only accepts the URI registered on the OAuth client, whatever origin
+    # served the app; the desktop keeps 18001 forwarded to this server instead.
     assert youtube_oauth._redirect_uri(_FakeRequest("http://192.168.1.117:15173"), config) == (
-        "http://192.168.1.117:15173/api/youtube-oauth/callback"
+        "http://localhost:18001/api/youtube-oauth/callback"
     )
-    # Loopback keeps the value that is registered with Google.
-    assert youtube_oauth._redirect_uri(_FakeRequest("http://localhost:15173"), config) == (
-        "http://localhost:15173/api/youtube-oauth/callback"
+    monkeypatch.setenv("SEVER_YT_OAUTH_PUBLIC_CALLBACK", "https://yt-oauth.maika.sbs/api/youtube-oauth/callback")
+    assert youtube_oauth._redirect_uri(_FakeRequest("http://192.168.1.117:15173"), config) == (
+        "https://yt-oauth.maika.sbs/api/youtube-oauth/callback"
     )
-    # A public callback URL wins when configured: any browser can reach it.
-    monkeypatch_free = {"redirect_uri": config["redirect_uri"]}
-    import os
-    old = os.environ.get("SEVER_YT_OAUTH_PUBLIC_CALLBACK")
-    os.environ["SEVER_YT_OAUTH_PUBLIC_CALLBACK"] = "https://yt-oauth.maika.sbs/api/youtube-oauth/callback"
-    try:
-        assert youtube_oauth._redirect_uri(_FakeRequest("http://192.168.1.117:15173"), monkeypatch_free) == (
-            "https://yt-oauth.maika.sbs/api/youtube-oauth/callback"
-        )
-    finally:
-        if old is None:
-            os.environ.pop("SEVER_YT_OAUTH_PUBLIC_CALLBACK", None)
-        else:
-            os.environ["SEVER_YT_OAUTH_PUBLIC_CALLBACK"] = old
-    # A public origin is refused so the OAuth start cannot be triggered cross-site.
+    # A public origin is still refused so OAuth cannot be started cross-site.
     assert youtube_oauth._local_origin("https://evil.example.com") is None
     assert youtube_oauth._local_origin("http://192.168.1.117:15173") is not None

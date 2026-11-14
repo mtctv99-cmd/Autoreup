@@ -96,23 +96,15 @@ def _local_origin(origin: str) -> urllib.parse.SplitResult | None:
 
 
 def _redirect_uri(request: Request, config: dict[str, str]) -> str:
-    """Callback URL the *browser* can reach: same origin the app was served from.
+    """Callback URL sent to Google; it must be one the OAuth client registers.
 
-    ``localhost:18001`` is only reachable on the server desktop, so a browser on
-    the LAN would land on a connection error right after consent. The frontend
-    proxies ``/api`` back to this API, so its own origin answers the callback.
-    The exact URL must also be listed in the Google OAuth client.
+    Google only accepts the registered value, so ``http://localhost:18001``
+    stays the default and the desktop keeps that port forwarded to this server
+    (see the Windows startup tunnel). ``SEVER_YT_OAUTH_PUBLIC_CALLBACK`` is the
+    escape hatch for a public host once it is registered too.
     """
     public_callback = os.environ.get("SEVER_YT_OAUTH_PUBLIC_CALLBACK", "").strip()
-    if public_callback:
-        # One public URL that any browser can reach; the token exchange reuses it.
-        return public_callback
-    parts = _local_origin(request.headers.get("origin", ""))
-    if parts is None:
-        return config["redirect_uri"]
-    host = parts.netloc
-    candidate = f"{parts.scheme}://{host}{_CALLBACK_PATH}"
-    return candidate if candidate != config["redirect_uri"] else config["redirect_uri"]
+    return public_callback or config["redirect_uri"]
 
 
 @router.post("/start/{profile_id}")
