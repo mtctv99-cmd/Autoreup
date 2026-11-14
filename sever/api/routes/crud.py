@@ -999,6 +999,10 @@ async def browser_profile_contact(profile_id: str, refresh: bool = False) -> dic
             fresh = (datetime.now(timezone.utc) - datetime.fromisoformat(checked_at)).total_seconds() < 86400
         except ValueError:
             fresh = False
+    # A value typed by the operator beats anything TikTok reports (it only ever
+    # returns the masked address), so never overwrite it.
+    if str(record.get("account_contact_manual") or "").lower() in ("true", "1", "yes"):
+        return cached
     if fresh and not refresh:
         return cached
 

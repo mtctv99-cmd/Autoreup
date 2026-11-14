@@ -104,6 +104,7 @@ export interface BrowserProfile {
   account_email?: string;
   account_mobile?: string;
   account_handle?: string;
+  account_contact_manual?: boolean;
 }
 
 export interface FacebookPageCandidate {

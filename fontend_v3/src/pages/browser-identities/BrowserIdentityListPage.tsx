@@ -17,11 +17,13 @@ import {
   Mail,
   CaretDown,
   CaretUp,
+  Save,
 } from "../../lib/icons";
 import {
   apiRequest,
   getBrowserProfiles,
   createBrowserProfile,
+  updateBrowserProfile,
   deleteBrowserProfile,
   openBrowserProfile,
   loginFacebookProfile,
@@ -63,6 +65,31 @@ function BrowserIdentityListPage() {
   // The Facebook login/scan card and the Bilibili QR card are tools you open on
   // demand, not permanent furniture on the page.
   const [openTool, setOpenTool] = useState<'facebook' | 'bilibili' | null>(null);
+  // Operator-entered contact details for TikTok (TikTok only returns a masked mail).
+  const [contactDraft, setContactDraft] = useState<Record<string, { email: string; mobile: string }>>({});
+  const [contactSaving, setContactSaving] = useState<string | null>(null);
+
+  const saveContact = useCallback(async (profile: BrowserProfile) => {
+    const draft = contactDraft[profile.id];
+    if (!draft) return;
+    setContactSaving(profile.id);
+    try {
+      await updateBrowserProfile(profile.id, {
+        account_email: draft.email.trim(),
+        account_mobile: draft.mobile.trim(),
+        account_contact_manual: true,
+      });
+      setContacts((prev) => ({
+        ...prev,
+        [profile.id]: { email: draft.email.trim(), mobile: draft.mobile.trim(), handle: prev[profile.id]?.handle || '' },
+      }));
+      setMessage('Đã lưu liên hệ');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Lưu liên hệ thất bại');
+    } finally {
+      setContactSaving(null);
+    }
+  }, [contactDraft]);
   // TikTok reports its own masked email/phone behind the profile's session.
   const [contacts, setContacts] = useState<Record<string, { email: string; mobile: string; handle: string }>>({});
 
@@ -935,6 +962,43 @@ function BrowserIdentityListPage() {
                               <Detail label="Health" value={profile.health || '—'} />
                               {isYouTube && <Detail label="Email" value={email || '—'} />}
                               {profile.notes && <Detail label="Notes" value={profile.notes} wide />}
+                              {isTikTok && (
+                                <div className="col-span-2 flex flex-wrap items-center gap-1.5 sm:col-span-3 lg:col-span-4">
+                                  <input
+                                    value={contactDraft[profile.id]?.email ?? (contact?.email || profile.account_email || '')}
+                                    onChange={(e) => setContactDraft((prev) => ({
+                                      ...prev,
+                                      [profile.id]: {
+                                        email: e.target.value,
+                                        mobile: prev[profile.id]?.mobile ?? (contact?.mobile || profile.account_mobile || ''),
+                                      },
+                                    }))}
+                                    placeholder="Email tài khoản TikTok"
+                                    className="w-52 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-content placeholder:text-content-subtle focus:border-primary focus:outline-none"
+                                  />
+                                  <input
+                                    value={contactDraft[profile.id]?.mobile ?? (contact?.mobile || profile.account_mobile || '')}
+                                    onChange={(e) => setContactDraft((prev) => ({
+                                      ...prev,
+                                      [profile.id]: {
+                                        email: prev[profile.id]?.email ?? (contact?.email || profile.account_email || ''),
+                                        mobile: e.target.value,
+                                      },
+                                    }))}
+                                    placeholder="Số điện thoại"
+                                    className="w-40 rounded-lg border border-border bg-surface px-2 py-1 text-[11px] text-content placeholder:text-content-subtle focus:border-primary focus:outline-none"
+                                  />
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={contactSaving === profile.id}
+                                    onClick={() => void saveContact(profile)}
+                                  >
+                                    <Save weight="bold" className="h-3 w-3" />
+                                    {contactSaving === profile.id ? 'Đang lưu...' : 'Lưu'}
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           )}
                         </li>
