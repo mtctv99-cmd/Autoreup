@@ -21,6 +21,10 @@ logger = logging.getLogger(__name__)
 
 CAPTION_LIMIT = 2200
 CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 0
+# Facebook Reels ("Thước phim") refuses anything longer than 90 minutes. Checking
+# here fails the entry in a second instead of pushing gigabytes at the composer
+# only to have Facebook reject it at the end.
+REELS_MAX_DURATION_SECONDS = 90 * 60
 
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 BUSINESS_HOME_URL = "https://business.facebook.com/latest/home"
@@ -42,6 +46,23 @@ def _fb_login_wall(url: str) -> bool:
     """True when Facebook redirected the page to a login/checkpoint wall."""
     lowered = (url or "").lower()
     return any(marker in lowered for marker in ("/login", "login.php", "/checkpoint", "/recover", "/two_step_verification"))
+
+
+def _probe_duration_seconds(video_path: str) -> float | None:
+    """ffprobe duration of the video stream, or None when it cannot be read."""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", video_path],
+            capture_output=True, timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    try:
+        return float(out.stdout.decode("utf-8", "replace").strip())
+    except ValueError:
+        return None
 
 
 def _caption_text(metadata: dict[str, Any]) -> str:
@@ -78,6 +99,17 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         check_err = super().pre_check(video_path, metadata)
         if check_err:
             return check_err
+        duration = _probe_duration_seconds(video_path)
+        if duration and duration > REELS_MAX_DURATION_SECONDS:
+            return {
+                "ok": False,
+                "platform": self.platform,
+                "error_code": "DURATION_EXCEEDS_REELS_LIMIT",
+                "error": (
+                    "Video is %.0f min long; Facebook Reels accepts at most 90 min. "
+                    "Split it into parts before uploading." % (duration / 60)
+                ),
+            }
         page_name = str(metadata.get("page_name") or metadata.get("channel_name") or "").strip()
         if not page_name:
             return {
@@ -1478,7 +1510,9 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         return f"{BUSINESS_REELS_COMPOSER_URL}?ref=biz_web_home_create_reel&asset_id={target}&context_ref=HOME"
 
     def _media_ledger_path(self) -> Path:
-        return Path("data/upload_queue/.uploaded_media.json")
+        # Per profile, so a second page/profile never reads another one's history
+        # and a test with a temp profile path cannot poison the real ledger.
+        return Path(self.profile_path) / ".uploaded_media.json"
 
     def _media_key(self, video_path: Path) -> str:
         """Cheap content fingerprint: size + sha1 of the first 4 MiB.

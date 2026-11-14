@@ -30,8 +30,8 @@ def test_media_key_is_stable_and_content_sensitive(tmp_path: Path) -> None:
 
 
 def test_ledger_round_trip(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.chdir(tmp_path)
     stub = _Stub()
+    stub.profile_path = tmp_path / "profile"
     assert stub._media_key_uploaded("page-1", "key-1") is None
 
     result = {"ok": True, "url": "https://facebook.com/reel/1"}
@@ -39,4 +39,4 @@ def test_ledger_round_trip(tmp_path: Path, monkeypatch) -> None:
 
     assert stub._media_key_uploaded("page-1", "key-1") == result
     assert stub._media_key_uploaded("page-2", "key-1") is None
-    assert (tmp_path / "data" / "upload_queue" / ".uploaded_media.json").exists()
+    assert (stub.profile_path / ".uploaded_media.json").exists()
