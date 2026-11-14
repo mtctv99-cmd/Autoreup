@@ -1491,7 +1491,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self._page.goto(bs_check_url, timeout=20000, wait_until="domcontentloaded")
             time.sleep(2.5)
             self._dismiss_all_popups()
-            counts_bs = self._page.evaluate("""(args) => {
+            counts_bs = self._page.evaluate(r"""(args) => {
                 const { key, target_date, target_time } = args;
                 const rows = Array.from(document.querySelectorAll('table tr, [role="row"]'));
                 let captionHit = 0;
@@ -1686,7 +1686,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             if not key or not target_date_str or not target_time_str:
                 return None
 
-            counts = self._page.evaluate("""(args) => {
+            counts = self._page.evaluate(r"""(args) => {
                 const { key, target_date, target_time } = args;
                 const rows = Array.from(document.querySelectorAll('table tr, [role="row"]'));
                 let captionHit = 0;
