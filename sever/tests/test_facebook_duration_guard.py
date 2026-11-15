@@ -14,8 +14,9 @@ class _Stub:
         return None
 
 
-def test_limit_is_four_hours() -> None:
-    assert fb.FB_MAX_DURATION_SECONDS == 240 * 60
+def test_limit_matches_the_composer_init_upload_answer() -> None:
+    # init_upload returns {"min_length": 1, "max_length": 14460}
+    assert fb.FB_MAX_DURATION_SECONDS == 14460
 
 
 def test_probe_missing_file_returns_none(tmp_path) -> None:

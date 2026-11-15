@@ -21,11 +21,12 @@ logger = logging.getLogger(__name__)
 
 CAPTION_LIMIT = 2200
 CDP_SELENIUM_UPLOAD_THRESHOLD_BYTES = 0
-# Measured against the live Reels composer on 2026-11-14: 122 min and 240 min
-# upload and schedule fine, 360/480/613 min never leave 0% and the composer
-# stalls, so the ceiling is four hours. Failing fast here beats pushing
+# The composer's own init_upload response states the ceiling for the page:
+# {"min_length": 1, "max_length": 14460, "max_size": 28633115306}. max_length is
+# in seconds (241 min); a 240 min file uploads and schedules, 360/480/613 min
+# never leave 0% and Facebook sends zero bytes. Failing fast beats pushing
 # gigabytes at a composer that will silently sit at 0%.
-FB_MAX_DURATION_SECONDS = 240 * 60
+FB_MAX_DURATION_SECONDS = 14460
 
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 BUSINESS_HOME_URL = "https://business.facebook.com/latest/home"
