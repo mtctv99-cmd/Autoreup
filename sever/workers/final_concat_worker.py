@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from sever.config.static import get_scratch_dir, get_series_dir
 from sever.core.enums import StageState
@@ -148,6 +149,36 @@ class FinalConcatWorker(StageWorkerBase):
                     )
 
             if target_src and Path(target_src).exists():
+                sticker = await self._resolve_sticker_config(stage_input.job_id)
+                if sticker:
+                    tmp_sticker = str(Path(get_scratch_dir()) / f"sever-sticker-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
+                    ok = await self._ffmpeg.overlay_looping_gif(
+                        target_src,
+                        sticker["path"],
+                        tmp_sticker,
+                        height_ratio=sticker["height_ratio"],
+                        position=sticker["position"],
+                        margin=sticker["margin"],
+                    )
+                    if ok and Path(tmp_sticker).exists():
+                        try:
+                            Path(target_src).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        if target_src == tmp_concat:
+                            tmp_concat = None
+                        elif target_src == tmp_speed:
+                            tmp_speed = None
+                        target_src = tmp_sticker
+                    else:
+                        logger.warning("final_concat: sticker overlay failed for %s, keeping plain video", stage_input.job_id)
+                        try:
+                            Path(tmp_sticker).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+
+            if target_src and Path(target_src).exists():
+                # move trước khi tắt tên tạm: final output có thể trùng tên scratch
                 shutil.move(target_src, stage_input.output_path)
                 if target_src == tmp_speed:
                     tmp_speed = None
@@ -211,6 +242,34 @@ class FinalConcatWorker(StageWorkerBase):
         except Exception as e:
             logger.error("final_concat: failed to resolve final_speed for job %s: %s", job_id, e)
         return 1.05
+
+    async def _resolve_sticker_config(self, job_id: str) -> dict[str, Any] | None:
+        """GIF sticker cuối video: bật/tắt qua render profile, path tương đối repo."""
+        if not job_id:
+            return None
+        try:
+            job_data = await self._blackboard.get_job_fields(job_id)
+            profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
+            from sever.config.runtime_settings import get_render_config
+            profile = await get_render_config(str(profile_id))
+            cfg = profile.get("sticker") if isinstance(profile, dict) else None
+            if not isinstance(cfg, dict) or not cfg.get("enabled", False):
+                return None
+            raw_path = str(cfg.get("path") or "data/assets/sticker.gif")
+            path = Path(raw_path)
+            if not path.is_absolute():
+                path = Path.cwd() / path
+            if not path.is_file():
+                return None
+            return {
+                "path": str(path),
+                "height_ratio": float(cfg.get("height_ratio", 0.25)),
+                "position": str(cfg.get("position") or "top-left"),
+                "margin": int(cfg.get("margin", 0) or 0),
+            }
+        except Exception as e:
+            logger.warning("final_concat: sticker config unavailable for %s: %s", job_id, e)
+            return None
 
     async def _concat_short_film_series(self, stage_input: FinalConcatInput) -> str:
         episodes = await self._short_film_episode_jobs(stage_input.series_key)

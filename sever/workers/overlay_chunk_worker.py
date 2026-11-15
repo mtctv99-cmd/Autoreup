@@ -236,7 +236,9 @@ class OverlayChunkWorker(StageWorkerBase):
                         has_short_form = "tiktok" in platforms or "facebook" in platforms
                         if first_plat in ("tiktok", "facebook") or has_short_form:
                             render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
-                            render_config["target_aspect_ratio"] = "3:4"
+                            # Facebook giữ nguyên khung hình gốc (không reframe 3:4);
+                            # TikTok vẫn xuất 3:4 như trước.
+                            render_config["target_aspect_ratio"] = "3:4" if "tiktok" in platforms else "original"
                             render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}
                         elif first_plat == "youtube" or "youtube" in platforms:
                             render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.3

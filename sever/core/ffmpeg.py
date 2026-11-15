@@ -790,6 +790,87 @@ class FFmpegRunner:
             os.replace(tmp_output, output_path)
         return True
 
+    @staticmethod
+    def sticker_filter(
+        width: int, position: str, margin: int, key_color: str = "0xFFFFFF",
+        similarity: float = 0.30, blend: float = 0.10,
+    ) -> tuple[str, str]:
+        """Return ``(filter_complex, overlay_xy)`` for a looping GIF sticker.
+
+        The source GIF has no alpha channel (white background baked into
+        pixels), so the white is keyed out before scaling.
+        """
+        if position == "top-left":
+            xy = f"{margin}:{margin}"
+        elif position == "top-right":
+            xy = f"W-w-{margin}:{margin}"
+        elif position == "bottom-left":
+            xy = f"{margin}:H-h-{margin}"
+        elif position == "bottom-right":
+            xy = f"W-w-{margin}:H-h-{margin}"
+        else:
+            xy = f"W-w-{margin}:{margin}"
+        filt = (
+            f"[1:v]colorkey={key_color}:{similarity}:{blend},"
+            f"scale={width}:-2[sticker];"
+            f"[0:v][sticker]overlay={xy}:format=auto[vout]"
+        )
+        return filt, xy
+
+    async def overlay_looping_gif(
+        self,
+        input_path: str,
+        gif_path: str,
+        output_path: str,
+        *,
+        height_ratio: float = 0.25,
+        position: str = "top-left",
+        margin: int = 0,
+        key_color: str = "0xFFFFFF",
+        similarity: float = 0.30,
+        blend: float = 0.10,
+    ) -> bool:
+        """Overlay a GIF (looped for the whole video) and copy audio untouched."""
+        src_w, src_h = await self.get_dimensions(input_path)
+        if src_w <= 0 or src_h <= 0:
+            logger.error("overlay_looping_gif: cannot read dimensions of %s", input_path)
+            return False
+        width = int(round(src_h * float(height_ratio)))
+        width -= width % 2
+        if width < 2:
+            return False
+        filter_complex, _ = self.sticker_filter(
+            width, position, margin, key_color=key_color, similarity=similarity, blend=blend
+        )
+        encoder = self._hw_encoder()
+        duration = await self.get_duration(input_path)
+        tmp_output = f"{output_path}.part{Path(output_path).suffix}"
+        cmd = [
+            self.ffmpeg_path, "-y", "-i", input_path,
+            "-stream_loop", "-1", "-i", gif_path,
+            "-filter_complex", filter_complex,
+            "-map", "[vout]", "-map", "0:a?",
+            "-c:v", encoder, "-pix_fmt", "yuv420p", "-c:a", "copy",
+        ]
+        if duration > 0:
+            cmd.extend(["-t", f"{duration:.3f}"])
+        cmd.append(tmp_output)
+        timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
+        try:
+            await self._run_command(cmd, timeout=timeout)
+        except Exception as exc:
+            logger.error("overlay_looping_gif: ffmpeg failed for %s: %s", input_path, exc)
+            try:
+                Path(tmp_output).unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+        if not Path(tmp_output).exists() or Path(tmp_output).stat().st_size == 0:
+            logger.error("overlay_looping_gif: no output produced for %s", input_path)
+            return False
+        os.replace(tmp_output, output_path)
+        return True
+
     async def apply_video_speed(self, input_path: str, output_path: str, speed: float, start_time: float = 0.0) -> bool:
         """Apply speed factor to both video and audio (alias for apply_speed with different arg order)."""
         return await self.apply_speed(input_path, speed, output_path, start_time=start_time)

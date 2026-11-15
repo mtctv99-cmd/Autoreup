@@ -490,6 +490,22 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     # YouTube resumable uploads that failed mid-session may have
                     # created the video; retrying could publish a duplicate.
                     continue
+                if "refused the video file" in last_error:
+                    # Facebook named the reason; the same file will be refused
+                    # again, so park it instead of cycling every backoff window.
+                    if str(manifest.get("no_auto_retry") or "").lower() != "true":
+                        manifest["no_auto_retry"] = "true"
+                        try:
+                            (entry_dir / "manifest.json").write_text(
+                                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                            )
+                        except (OSError, ValueError):
+                            pass
+                        logger.info(
+                            "upload_queue: parked entry whose file Facebook refused — %s",
+                            entry_dir.name,
+                        )
+                    continue
                 auth_markers = (
                     "is not available or account is not logged in",
                     "not logged in",

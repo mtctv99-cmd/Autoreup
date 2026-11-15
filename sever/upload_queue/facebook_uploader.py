@@ -103,15 +103,15 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             return check_err
         duration = _probe_duration_seconds(video_path)
         if duration and duration > FB_MAX_DURATION_SECONDS:
-            return {
-                "ok": False,
-                "platform": self.platform,
-                "error_code": "DURATION_EXCEEDS_FACEBOOK_LIMIT",
-                "error": (
-                    "Video is %.0f min long; Facebook stops accepting past 240 min. "
-                    "Split it into parts first." % (duration / 60)
-                ),
-            }
+            # The page already carries multi-hour reels, and the composer does
+            # sometimes start such a file, so this is a warning for the log, not
+            # a refusal: let Facebook decide and park the entry only when it
+            # actually refuses.
+            self.logger.warning(
+                "facebook_uploader: video is %.0f min, above the composer's reported "
+                "max_length (%ds) — attempting anyway",
+                duration / 60, FB_MAX_DURATION_SECONDS,
+            )
         page_name = str(metadata.get("page_name") or metadata.get("channel_name") or "").strip()
         if not page_name:
             return {

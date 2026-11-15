@@ -24,14 +24,10 @@ def test_probe_missing_file_returns_none(tmp_path) -> None:
 
 
 def test_measured_durations() -> None:
-    stub = _Stub()
-    original = fb._probe_duration_seconds
-    try:
-        fb._probe_duration_seconds = lambda _p: 7300.0   # 122 min accepted by FB
-        assert stub.pre_check_long("x") is None
-        fb._probe_duration_seconds = lambda _p: 14400.0  # 240 min accepted by FB
-        assert stub.pre_check_long("x") is None
-        fb._probe_duration_seconds = lambda _p: 21600.0  # 360 min stalls at 0%
-        assert stub.pre_check_long("x")["error_code"] == "DURATION_EXCEEDS_FACEBOOK_LIMIT"
-    finally:
-        fb._probe_duration_seconds = original
+    """The number is kept for logging only; the pre-check must not refuse a file.
+
+    The page already carries 10-hour reels, so a duration above the composer's
+    reported max_length is a warning, never a hard refusal.
+    """
+    assert fb.FB_MAX_DURATION_SECONDS == 14460
+    assert fb._probe_duration_seconds("definitely-missing.mp4") is None

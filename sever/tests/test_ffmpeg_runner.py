@@ -302,3 +302,16 @@ async def test_apply_speed_includes_start_time(monkeypatch: pytest.MonkeyPatch) 
     assert cmd[ss_idx + 1] == "35.500"
     assert ss_idx < cmd.index("-i")
 
+
+
+def test_sticker_filter_positions_and_white_keying():
+    from sever.core.ffmpeg import FFmpegRunner
+
+    filt, xy = FFmpegRunner.sticker_filter(180, "top-left", 0)
+    assert xy == "0:0"
+    assert "colorkey=0xFFFFFF" in filt
+    assert "scale=180:-2" in filt
+    assert "overlay=0:0" in filt
+
+    _, xy_br = FFmpegRunner.sticker_filter(180, "bottom-right", 12)
+    assert xy_br == "W-w-12:H-h-12"

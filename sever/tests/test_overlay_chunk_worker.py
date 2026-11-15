@@ -409,3 +409,30 @@ async def test_missing_translation_skips_line_instead_of_failing_chunk(tmp_path:
 
     assert len(inp.segments) == 1
     assert inp.segments[0]["segment_index"] == 0
+
+@pytest.mark.asyncio
+async def test_overlay_chunk_facebook_keeps_original_frame(tmp_path, monkeypatch):
+    """Facebook dùng khung hình gốc, không reframe 3:4; TikTok vẫn 3:4."""
+    worker = _make_worker(tmp_path)
+    fake_video = tmp_path / "chunk_0.mp4"
+    fake_video.write_bytes(b"video")
+
+    async def fake_get_target(cid):
+        return {"id": cid, "platform": "facebook", "channel_name": "FB", "language": "vi", "zoom": None}
+
+    monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_target)
+    worker._blackboard.get_job_fields = AsyncMock(return_value={
+        "profile_id": "0",
+        "target_channels": json.dumps(["fb-channel-1"]),
+        "output_dir": str(tmp_path),
+    })
+    worker._blackboard.get_chunk_fields = AsyncMock(return_value={
+        "video_chunk_path": str(fake_video),
+        "duration_ms": "1000",
+    })
+    worker._blackboard.get_segment_fields = AsyncMock(return_value={})
+
+    inp = await worker.load_input({"job_id": "j1", "chunk_index": 0, "language": "vi"})
+    assert inp.render_config["target_aspect_ratio"] == "original"
+    assert inp.render_config["zoom"] == 1.0
+    assert inp.render_config["background_audio"]["volume"] == "-20dB"
