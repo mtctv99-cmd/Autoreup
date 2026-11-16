@@ -24,7 +24,10 @@ from sever.data.db import BrowserProfilesDB, get_db
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/youtube-oauth", tags=["YouTube OAuth"])
 _STATE_TTL_SECONDS = 600
+# `youtube` (full) is required to delete a video or read its claim/block state
+# through the API; upload+readonly alone answer 403 "insufficient scopes".
 _SCOPES = (
+    "https://www.googleapis.com/auth/youtube "
     "https://www.googleapis.com/auth/youtube.upload "
     "https://www.googleapis.com/auth/youtube.readonly "
     "openid email"
