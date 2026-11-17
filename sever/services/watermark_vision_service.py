@@ -180,15 +180,46 @@ class WatermarkVisionService:
 
         all_sub = [b for b_list in seg_boxes.values() for b in b_list]
         used_fallback = False
-        if all_sub:
-            obs_y = min(b["y"] for b in all_sub)
-            obs_bottom = max(b["y"] + b["h"] for b in all_sub)
-            obs_h = max(b["h"] for b in all_sub)
-            widths = sorted(b["w"] for b in all_sub)
+
+        # A single stray OCR box (a plaque, a sign, or scene text) must not drag
+        # the whole subtitle band away from the base box detected over the video.
+        # Sampling is sparse (``max_samples=16`` across a whole chunk), so one
+        # outlier can otherwise move every subtitle in the chunk and leave the
+        # real burned-in line un-erased. Cluster observations by vertical centre
+        # and prefer the dominant cluster; ties go to the base band.
+        geometry_sub = all_sub
+        if has_base and all_sub:
+            base_center = strip_y + strip_h / 2.0
+            tol = max(24.0, min(strip_h * 1.5, height * 0.08))
+            centers = sorted(b["y"] + b["h"] / 2.0 for b in all_sub)
+            seed = centers[len(centers) // 2]
+            near_seed = [
+                b for b in all_sub
+                if abs((b["y"] + b["h"] / 2.0) - seed) <= tol
+            ]
+            near_base = [
+                b for b in all_sub
+                if abs((b["y"] + b["h"] / 2.0) - base_center) <= tol
+            ]
+            geometry_sub = near_base if len(near_base) >= len(near_seed) else near_seed
+            if len(geometry_sub) < 2:
+                # One frame is not enough evidence to abandon the base band.
+                logger.info(
+                    "watermark vision: ignoring %d isolated subtitle box(es) "
+                    "far from base band y=%d..%d",
+                    len(all_sub), strip_y, strip_y + strip_h,
+                )
+                geometry_sub = []
+
+        if geometry_sub:
+            obs_y = min(b["y"] for b in geometry_sub)
+            obs_bottom = max(b["y"] + b["h"] for b in geometry_sub)
+            obs_h = max(b["h"] for b in geometry_sub)
+            widths = sorted(b["w"] for b in geometry_sub)
             obs_w = widths[-1]
             max_strip_h = int(height * 0.25)
-            obs_left = min(b["x"] for b in all_sub)
-            obs_right = max(b["x"] + b["w"] for b in all_sub)
+            obs_left = min(b["x"] for b in geometry_sub)
+            obs_right = max(b["x"] + b["w"] for b in geometry_sub)
             if has_base:
                 strip_y = max(0, min(strip_y, obs_y - padding_y))
                 strip_h = max(strip_h, obs_bottom - strip_y + padding_y)

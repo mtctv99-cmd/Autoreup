@@ -14,6 +14,8 @@ import numpy as np
 import pytest
 
 from sever.services.overlay_render_service import (
+    OverlayPlan,
+    OverlayPlanEntry,
     OverlayRenderService,
     _frames_complete,
     _glyph_mask_from_roi,
@@ -92,6 +94,71 @@ async def test_base_box_still_samples_and_follows_observed_offset(tmp_path: Path
     # The strip is expanded to cover the observed band.
     assert regions[0]["y"] <= 990
     assert regions[0]["y"] + regions[0]["h"] >= 1060
+
+
+@pytest.mark.asyncio
+async def test_one_outlier_box_does_not_move_the_subtitle_band(tmp_path: Path) -> None:
+    service = WatermarkVisionService(ffmpeg=_FakeFFmpeg())
+    extract, _ = _frame_extractor(tmp_path)
+    service._extract_frames = extract  # type: ignore[method-assign]
+    base_boxes = [_box(600, 950, 700, 60)]
+    outlier = _box(600, 360, 600, 90)  # plaque/sign in a different scene
+    service._detect_text_boxes = MagicMock(  # type: ignore[method-assign]
+        side_effect=[[*base_boxes]] * 5 + [[outlier]]
+    )
+
+    regions = await service.detect_segment_subtitles(
+        video_path="chunk.mp4",
+        segments=[
+            {"abs_start_ms": 1000, "abs_end_ms": 3000},
+            {"abs_start_ms": 4000, "abs_end_ms": 6000},
+        ],
+        base_box={"x": 600, "y": 950, "w": 700, "h": 60},
+        max_samples=8,
+    )
+
+    assert regions
+    # The one high OCR box must not pull the whole band up to y=360.
+    assert regions[0]["y"] >= 900
+    assert regions[0]["y"] + regions[0]["h"] <= 1100
+
+
+def test_ass_subtitle_uses_detected_box_centre_not_frame_centre(tmp_path: Path) -> None:
+    service = OverlayRenderService()
+    plan = OverlayPlan(
+        entries=[
+            OverlayPlanEntry(
+                segment_index=0,
+                abs_start_ms=0,
+                abs_end_ms=3000,
+                tts_path="unused.mp3",
+                tts_duration_ms=3000,
+                translated_text="Xin chào",
+                plan_start_ms=0,
+                plan_duration_ms=3000,
+            )
+        ],
+        total_duration_ms=3000,
+    )
+    config = {
+        "_source_w": 1280,
+        "_source_h": 720,
+        "subtitle": {
+            "font_size": 40,
+            "position": "bottom",
+            "alignment": "center",
+            "margin_l": 10,
+            "margin_r": 10,
+            "margin_v": 10,
+        },
+        "_subtitle_auto_box": {"x": 100, "y": 500, "w": 400, "h": 80},
+    }
+    output = tmp_path / "subtitle.ass"
+
+    assert service._build_ass_subtitle(plan, config, str(output)) is True
+    content = output.read_text(encoding="utf-8")
+    # The band centre is (300, 540), not the frame centre (640, 540).
+    assert "\\pos(300,540)" in content
 
 
 @pytest.mark.asyncio

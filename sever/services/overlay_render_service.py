@@ -810,10 +810,14 @@ class OverlayRenderService:
 
             auto_box = render_config.get("_subtitle_auto_box")
             sub_inside_box = False
+            box_x = 0
             box_y = 0
+            box_w = 0
             box_h = 0
             if isinstance(auto_box, dict) and not is_zoomed_or_cropped:
+                box_x = int(auto_box.get("x", 0))
                 box_y = int(auto_box.get("y", 0))
+                box_w = int(auto_box.get("w", auto_box.get("width", 0)))
                 box_h = int(auto_box.get("h", 0))
                 # Only use box if safely inside output canvas (not clipped by bottom margin)
                 safe_bottom_bound = play_res_y - int(margin_v * 0.8)
@@ -861,8 +865,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     y = round(y_base * scale_vertical)
                     dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
                 elif sub_inside_box:
-                    center_x = round(play_res_x / 2)
+                    # Use the detected band's own centre.  Forcing the frame
+                    # centre put subtitles under the wrong part of an off-centre
+                    # or letterboxed band.  Clamp to the safe text area so a
+                    # stale/wide box cannot push the line off the canvas.
+                    center_x = round(box_x + box_w / 2) if box_w > 0 else round(play_res_x / 2)
+                    center_x = max(margin_l, min(play_res_x - margin_r, center_x))
                     center_y = round(box_y + box_h / 2)
+                    min_center_y = margin_v + font_size // 2
+                    max_center_y = play_res_y - margin_v - font_size // 2
+                    center_y = max(min_center_y, min(max_center_y, center_y))
                     dialogue_text = (
                         f"{{\\an5\\pos({center_x},{center_y})"
                         f"\\fs{font_size}"
