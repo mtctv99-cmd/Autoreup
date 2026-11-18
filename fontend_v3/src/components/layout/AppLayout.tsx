@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Outlet, Link } from 'react-router-dom';
 import { Header } from './Header';
-import { getBrowserProfiles } from '../../lib/api';
+import { apiRequest, getBrowserProfiles } from '../../lib/api';
 import type { BrowserProfile } from '../../lib/types';
 
 function AppLayout() {
@@ -15,12 +15,31 @@ function AppLayout() {
         const list = Array.isArray(data)
           ? data
           : ((data as Record<string, unknown>)?.upload_profiles as BrowserProfile[]) || [];
+        // YouTube uploads use the Data API. A stale browser-login flag is not a
+        // real outage once the channel has an OAuth token — the identities page
+        // applies the same rule.
+        const connected = new Set<string>();
+        const youtube = list.filter(
+          (p: BrowserProfile) => p.platform?.toLowerCase() === 'youtube',
+        );
+        await Promise.all(youtube.map(async (p: BrowserProfile) => {
+          try {
+            const status = await apiRequest(
+              `/api/youtube-oauth/status/${encodeURIComponent(p.id)}`,
+            ) as { connected?: boolean };
+            if (status?.connected) connected.add(p.id);
+          } catch {
+            // No token / stale profile: keep the flag-based warning.
+          }
+        }));
         const failed = list.filter(
           (p: BrowserProfile) =>
-            p.login_required === true ||
-            p.cookies_valid === false ||
-            p.health === 'bad' ||
-            Boolean(p.last_auth_error)
+            !connected.has(p.id) && (
+              p.login_required === true ||
+              p.cookies_valid === false ||
+              p.health === 'bad' ||
+              Boolean(p.last_auth_error)
+            )
         );
         if (mounted) setAuthFailedProfiles(failed);
       } catch {
