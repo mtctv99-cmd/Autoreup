@@ -6,7 +6,10 @@ import ipaddress
 import json
 import os
 import logging
+import re
 import secrets
+
+import redis
 import time
 import urllib.error
 import urllib.parse
@@ -18,7 +21,7 @@ from cryptography.fernet import Fernet
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
-from sever.config.static import get_youtube_oauth_config
+from sever.config.static import get_redis_url, get_youtube_oauth_config
 from sever.data.db import BrowserProfilesDB, get_db
 
 logger = logging.getLogger(__name__)
@@ -149,6 +152,50 @@ def start_oauth(profile_id: str, request: Request):
     return {"authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(params)}
 
 
+@router.post("/start-channel")
+async def start_channel_oauth(request: Request):
+    """Connect a YouTube channel by Google OAuth, without a browser profile."""
+    if request.client is None or request.client.host not in {"127.0.0.1", "::1"}:
+        raise HTTPException(status_code=403, detail="YouTube OAuth setup is available only on the server desktop")
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=403, detail="Invalid OAuth request content type")
+    if _local_origin(request.headers.get("origin", "")) is None:
+        raise HTTPException(status_code=403, detail="Invalid OAuth request origin")
+    config = _oauth_config()
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    channel_id = str((body or {}).get("channel_id") or "").strip()
+    if channel_id and not re.fullmatch(r"UC[\w-]{20,}", channel_id):
+        raise HTTPException(status_code=400, detail="Invalid YouTube channel ID (expected UC...)")
+
+    redirect_uri = _redirect_uri(request, config)
+    state = secrets.token_urlsafe(32)
+    # The state row doubles as the channel-only marker; the callback creates the
+    # channel record once Google tells us which channel the account owns.
+    marker = "yt:oauth:" + state + ("|" + channel_id if channel_id else "")
+    with get_db() as conn:
+        conn.execute("DELETE FROM youtube_oauth_states WHERE expires_at < ?", (int(time.time()),))
+        conn.execute(
+            "INSERT INTO youtube_oauth_states (state, profile_id, expires_at, redirect_uri) VALUES (?, ?, ?, ?)",
+            (state, marker, int(time.time()) + _STATE_TTL_SECONDS, redirect_uri),
+        )
+        conn.commit()
+
+    params = {
+        "client_id": config["client_id"],
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": _SCOPES,
+        "access_type": "offline",
+        "prompt": "consent",
+        "include_granted_scopes": "true",
+        "state": state,
+    }
+    return {"authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(params)}
+
+
 @router.get("/callback", response_class=HTMLResponse)
 def oauth_callback(code: str = Query(default=""), state: str = Query(default=""), error: str = Query(default="")):
     if not state or len(state) > 256 or (not code and not error):
@@ -199,6 +246,73 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
     items = [item for item in (channel_data.get("items") or []) if item.get("id")]
     if not items:
         raise HTTPException(status_code=403, detail="Google account has no accessible YouTube channel")
+    state_profile = str(row["profile_id"] or "")
+    if state_profile.startswith("yt:oauth:"):
+        parts = state_profile.split("|", 1)
+        wanted = parts[1] if len(parts) > 1 else ""
+        if wanted:
+            channel = next((item for item in items if item["id"] == wanted), None)
+            if channel is None:
+                seen = ", ".join(f"{item['id']} ({(item.get('snippet') or {}).get('title', '')})" for item in items)
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"This account reaches {seen}; none is the requested channel {wanted}",
+                )
+        elif len(items) == 1:
+            channel = items[0]
+        else:
+            seen = ", ".join(f"{item['id']} ({(item.get('snippet') or {}).get('title', '')})" for item in items)
+            raise HTTPException(
+                status_code=403,
+                detail=f"This account reaches {seen}; reconnect with the channel_id you want",
+            )
+        profile_id = "yt-" + channel["id"]
+        display_name = (channel.get("snippet") or {}).get("title") or channel["id"]
+        BrowserProfilesDB.upsert(profile_id, display_name, "youtube", "oauth", {
+            "channel_ucid": channel["id"],
+            "channel_name": display_name,
+            "language": "vi",
+        })
+        cache = redis.from_url(get_redis_url(), decode_responses=True)
+        projection = {
+            "id": profile_id,
+            "name": display_name,
+            "platform": "youtube",
+            "type": "oauth",
+            "config": json.dumps({
+                "channel_ucid": channel["id"],
+                "channel_name": display_name,
+                "language": "vi",
+            }, ensure_ascii=False),
+        }
+        cache.hset(f"sv2:profiles:browser:{profile_id}", mapping=projection)
+        cache.sadd("sv2:profiles:browser:all", profile_id)
+        cache.hset(f"browser_profile:{profile_id}", mapping=projection)
+        cache.sadd("browser_profiles:all", profile_id)
+        channel_email = _account_email(access_token)
+        with get_db() as conn:
+            existing = conn.execute(
+                "SELECT refresh_token FROM youtube_oauth_tokens WHERE profile_id = ?", (profile_id,)
+            ).fetchone()
+            token = refresh_token or (existing["refresh_token"] if existing else None)
+            if not token:
+                raise HTTPException(status_code=400, detail="Google did not return a refresh token; revoke app access and reconnect")
+            encrypted = _fernet().encrypt(token.encode()).decode() if refresh_token else token
+            conn.execute(
+                "INSERT INTO youtube_oauth_tokens (profile_id, channel_id, channel_name, account_email, refresh_token, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET "
+                "channel_id = excluded.channel_id, channel_name = excluded.channel_name, "
+                "account_email = excluded.account_email, "
+                "refresh_token = excluded.refresh_token, updated_at = excluded.updated_at",
+                (profile_id, channel["id"], display_name, channel_email, encrypted,
+                 datetime.now(timezone.utc).isoformat()),
+            )
+            conn.commit()
+        return HTMLResponse(
+            f"<p>YouTube channel {display_name} connected. You can close this window.</p>"
+            "<script>window.close()</script>"
+        )
+
     profile_id = row["profile_id"]
     profile = BrowserProfilesDB.get(profile_id)
     if profile is None:

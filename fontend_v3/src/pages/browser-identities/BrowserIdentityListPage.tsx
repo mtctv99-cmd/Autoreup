@@ -57,6 +57,7 @@ function BrowserIdentityListPage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [oauthBusy, setOauthBusy] = useState<string | null>(null);
+  const [ytChannelBusy, setYtChannelBusy] = useState(false);
   const [oauthStatus, setOauthStatus] = useState<Record<string, { connected: boolean; channel_name?: string; account_email?: string }>>({});
   // The status endpoint is missing on servers whose API process predates the
   // OAuth routes; without this flag every channel would look "not connected".
@@ -153,6 +154,37 @@ function BrowserIdentityListPage() {
     } finally { setOauthBusy(null); }
   };
 
+  const connectYouTubeChannel = async () => {
+    const answer = window.prompt(
+      "ID kênh YouTube (UC...) — để trống nếu tài khoản Google chỉ có một kênh:", "",
+    );
+    if (answer === null) return;
+    const channelId = answer.trim();
+    if (channelId && !/^UC[\w-]{20,}$/.test(channelId)) {
+      setError("ID kênh không hợp lệ — phải bắt đầu bằng UC.");
+      return;
+    }
+    const popup = window.open("about:blank", "youtube-oauth", "popup,width=600,height=720");
+    setYtChannelBusy(true);
+    setError(null);
+    try {
+      const result = await apiRequest("/api/youtube-oauth/start-channel", {
+        method: "POST",
+        body: JSON.stringify({ channel_id: channelId }),
+      }) as { authorization_url: string };
+      if (!popup) window.location.assign(result.authorization_url);
+      else {
+        popup.location.href = result.authorization_url;
+        const timer = window.setInterval(() => {
+          if (popup.closed) { window.clearInterval(timer); void fetchProfiles(); }
+        }, 1000);
+      }
+    } catch (e) {
+      popup?.close();
+      setError(e instanceof Error ? e.message : "Không mở được kết nối YouTube");
+    } finally { setYtChannelBusy(false); }
+  };
+
   /* Add form */
   const [showAdd, setShowAdd] = useState(false);
   const [addName, setAddName] = useState("");
@@ -194,6 +226,10 @@ function BrowserIdentityListPage() {
 
   /* ── Add ── */
   const handleAdd = useCallback(async () => {
+    if (addPlatform === "youtube") {
+      setError("YouTube dùng nút + YouTube (Google OAuth), không tạo browser profile.");
+      return;
+    }
     if (!addName.trim()) return;
     setAddLoading(true);
     setError(null);
@@ -502,6 +538,15 @@ function BrowserIdentityListPage() {
           </Button>
           <Button
             size="sm"
+            variant={ytChannelBusy ? 'secondary' : 'primary'}
+            disabled={ytChannelBusy}
+            onClick={() => void connectYouTubeChannel()}
+          >
+            <Plus weight="bold" className="h-3.5 w-3.5" />
+            {ytChannelBusy ? 'Đang mở...' : 'YouTube'}
+          </Button>
+          <Button
+            size="sm"
             variant={openTool === 'facebook' ? 'primary' : 'secondary'}
             onClick={() => setOpenTool(openTool === 'facebook' ? null : 'facebook')}
           >
@@ -597,7 +642,6 @@ function BrowserIdentityListPage() {
                 <option value="">Select platform</option>
                 <option value="facebook">Facebook</option>
                 <option value="tiktok">TikTok</option>
-                <option value="youtube">YouTube</option>
                 <option value="bilibili">Bilibili</option>
               </select>
             </div>
@@ -794,6 +838,9 @@ function BrowserIdentityListPage() {
                     <span className="rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
                       {groupProfiles.length}
                     </span>
+                    {platformKey === 'youtube' && (
+                      <span className="text-[10px] text-content-subtle">Thêm bằng nút + YouTube (Google OAuth · Data API), không dùng browser profile</span>
+                    )}
                     {platformKey === 'youtube' && groupProfiles.some((p) => oauthChecked[p.id]) && (
                       <span className="ml-auto text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
                         {groupProfiles.filter((p) => oauthStatus[p.id]?.connected).length}/{groupProfiles.length} đã nối API
@@ -910,7 +957,7 @@ function BrowserIdentityListPage() {
                                 variant={isLost ? 'primary' : 'secondary'}
                                 size="sm"
                                 onClick={() => handleOpen(profile.id)}
-                                className={isLost ? 'bg-rose-600 text-white hover:bg-rose-700' : undefined}
+                                className={profile.type === 'oauth' ? 'hidden' : (isLost ? 'bg-rose-600 text-white hover:bg-rose-700' : undefined)}
                               >
                                 <ExternalLink weight="bold" className="h-3 w-3" />
                                 {isLost ? 'Đăng nhập lại' : 'Open'}
