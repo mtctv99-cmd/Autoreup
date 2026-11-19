@@ -840,6 +840,19 @@ def get_piper_voices_dir() -> str:
     return os.getenv("PIPER_VOICES_DIR", "").strip() or _PIPER_VOICES_DIR_DEFAULT
 
 
+def get_tiktok_min_video_seconds() -> float:
+    """Return the shortest render worth posting to TikTok (default 30s).
+
+    Shorter clips are skipped for TikTok targets only; YouTube/Facebook still
+    receive them. Override with SEVER_TIKTOK_MIN_VIDEO_SECONDS.
+    """
+    raw = _get_str_env("SEVER_TIKTOK_MIN_VIDEO_SECONDS", "30").strip()
+    try:
+        return max(0.0, float(raw))
+    except (ValueError, TypeError):
+        return 30.0
+
+
 def get_tiktok_max_video_seconds() -> float:
     """Return the maximum video duration allowed for TikTok uploads.
 

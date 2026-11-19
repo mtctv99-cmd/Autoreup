@@ -1063,3 +1063,11 @@ async def test_publish_worker_skips_unknown_target_but_keeps_valid_one(monkeypat
     assert [channel_id for channel_id, _ in resolved] == ["fb-page"]
     skipped = json.loads((await redis.hget(job_key("job-mixed"), "publish_skipped_channels")) or "[]")
     assert skipped == ["yt-default"]
+
+
+def test_tiktok_short_video_is_skipped() -> None:
+    from sever.workers.publish_worker import PublishWorker
+
+    assert PublishWorker._tiktok_skip_reason(12.0) == "too_short"
+    assert PublishWorker._tiktok_skip_reason(31.0) == ""
+    assert PublishWorker._tiktok_skip_reason(900.0) == "too_long"

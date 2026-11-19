@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, List
 
-from sever.config.static import get_tiktok_max_video_seconds
+from sever.config.static import get_tiktok_max_video_seconds, get_tiktok_min_video_seconds
 from sever.core.enums import JobStatus, StageState, TERMINAL_JOB_STATUSES
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import series_episodes_key
@@ -238,6 +238,7 @@ class PublishWorker(StageWorkerBase):
         targets = await self._resolved_targets(stage_input)
         if stage_input.content_type == "short_film":
             tiktok_targets, full_series_targets = self._split_short_film_targets(stage_input, targets)
+            tiktok_targets = await self._drop_short_tiktok_targets(stage_input, tiktok_targets)
             for channel_id, target in tiktok_targets:
                 published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
             if full_series_targets:
@@ -263,6 +264,14 @@ class PublishWorker(StageWorkerBase):
             if platform == "tiktok":
                 try:
                     dur = await self._ffmpeg.get_duration(stage_input.video_path)
+                    short_reason = self._tiktok_skip_reason(dur)
+                    if short_reason == "too_short":
+                        logger.warning(
+                            "publish_worker: skipping TikTok target %s for job %s — video duration %.1fs below TikTok minimum %.0fs",
+                            channel_id, stage_input.job_id, dur, get_tiktok_min_video_seconds(),
+                        )
+                        await self._record_skipped_target(stage_input.job_id, channel_id)
+                        continue
                     tiktok_limit = get_tiktok_max_video_seconds()
                     if dur > tiktok_limit:
                         logger.warning(
@@ -278,6 +287,38 @@ class PublishWorker(StageWorkerBase):
             published_dirs.append(await self._write_manifest_for_target(stage_input, channel_id, target))
 
         return PublishOutput(job_id=stage_input.job_id, published_dirs=published_dirs, language=stage_input.language)
+
+    @staticmethod
+    def _tiktok_skip_reason(duration: float) -> str:
+        """Return 'too_short' / 'too_long' / '' for a TikTok target."""
+        if duration > get_tiktok_max_video_seconds():
+            return "too_long"
+        if 0 < duration < get_tiktok_min_video_seconds():
+            return "too_short"
+        return ""
+
+    async def _drop_short_tiktok_targets(
+        self,
+        stage_input: PublishInput,
+        tiktok_targets: list[tuple[str, dict[str, Any]]],
+    ) -> list[tuple[str, dict[str, Any]]]:
+        if not tiktok_targets:
+            return []
+        try:
+            duration = await self._ffmpeg.get_duration(stage_input.video_path)
+        except Exception as exc:
+            logger.debug("publish_worker: duration probe error for %s: %s", stage_input.video_path, exc)
+            return tiktok_targets
+        if self._tiktok_skip_reason(duration) != "too_short":
+            return tiktok_targets
+        kept = []
+        for channel_id, _target in tiktok_targets:
+            logger.warning(
+                "publish_worker: skipping TikTok target %s for job %s — video duration %.1fs below TikTok minimum %.0fs",
+                channel_id, stage_input.job_id, duration, get_tiktok_min_video_seconds(),
+            )
+            await self._record_skipped_target(stage_input.job_id, channel_id)
+        return kept
 
     async def _record_skipped_target(self, job_id: str, channel_id: str) -> None:
         try:

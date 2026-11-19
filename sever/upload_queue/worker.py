@@ -63,10 +63,30 @@ _MIN_FREE_DISK_GB = 5.0
 # upload runs, so this value is only a safety net for a crashed worker.
 PROFILE_RESERVATION_TTL_SECONDS = 30 * 60
 _RESERVATION_REFRESH_SECONDS = 60
-# login_required is a pause until operator explicitly logs in.
-# Default 0 means NEVER auto-expire: once a profile loses auth, it stays paused
-# until the user logs in via UI or explicitly unlocks it, avoiding daily retry storms.
-LOGIN_REQUIRED_TTL_SECONDS = float(os.environ.get("SEVER_UPLOAD_LOGIN_TTL_SECONDS", "0"))
+# login_required is a pause for an operator to log back in. Default 24h:
+# after TTL the flag is cleared and auth-failed entries may retry once, so a
+# missed login never wedges a channel forever. Set env to 0 to restore the
+# old "park until operator unlocks" behaviour.
+LOGIN_REQUIRED_TTL_SECONDS = float(os.environ.get("SEVER_UPLOAD_LOGIN_TTL_SECONDS", str(24 * 3600)))
+# A post click may already have published even when no clear signal exists.
+# These errors must be parked, never auto-retried (duplicate-post risk).
+_AMBIGUOUS_UPLOAD_ERROR_MARKERS = (
+    "post button could not be clicked or confirmed",
+    "post outcome unconfirmed",
+    "ai verification did not confirm publication",
+    "ai verify is_done false",
+    "is_done=false",
+    "is_done = false",
+    "status=unknown",
+    "status unknown",
+    "scheduled publish completion could not be verified",
+)
+_RECONCILE_HINT = "reconcile manually"
+
+
+def _is_ambiguous_upload_error(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(marker in lowered for marker in _AMBIGUOUS_UPLOAD_ERROR_MARKERS)
 # A profile held by an orphan Chrome clears only when that browser is reaped;
 # retrying every scan cycle just spams the log and the browser. 60s doubling to
 # 15 minutes keeps an entry actionable inside the operator's patience window.
@@ -127,7 +147,7 @@ async def _tiktok_duration_exceeded(manifest: dict[str, Any]) -> tuple[bool, flo
     once from the video file. An unreadable file is treated as "not exceeded"
     so normal upload error handling still reports the real problem.
     """
-    from sever.config.static import get_tiktok_max_video_seconds
+    from sever.config.static import get_tiktok_max_video_seconds, get_tiktok_min_video_seconds
 
     limit = get_tiktok_max_video_seconds()
     raw = manifest.get("duration_sec") or manifest.get("duration")
@@ -173,12 +193,21 @@ def _resolve_facebook_profile_path(parent_id: str) -> str:
 async def default_upload_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
     platform = str(manifest.get("platform") or "").lower()
     if platform == "tiktok":
+        from sever.config.static import get_tiktok_max_video_seconds, get_tiktok_min_video_seconds
+
         exceeded, duration = await _tiktok_duration_exceeded(manifest)
         if exceeded:
-            from sever.config.static import get_tiktok_max_video_seconds
             reason = (
                 f"skipped: video duration {duration:.0f}s exceeds TikTok limit "
                 f"{get_tiktok_max_video_seconds():.0f}s"
+            )
+            logger.warning("upload_queue: %s for job %s", reason, manifest.get("job_id"))
+            return {"ok": True, "skipped": True, "platform": "tiktok", "reason": reason}
+        minimum = get_tiktok_min_video_seconds()
+        if 0 < duration < minimum:
+            reason = (
+                f"skipped: video duration {duration:.0f}s below TikTok minimum "
+                f"{minimum:.0f}s"
             )
             logger.warning("upload_queue: %s for job %s", reason, manifest.get("job_id"))
             return {"ok": True, "skipped": True, "platform": "tiktok", "reason": reason}
@@ -482,13 +511,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     # Exclude sinh tồn channel from auto-retry
                     continue
 
-                last_error = str(manifest.get("last_error") or manifest.get("upload_error") or "").lower()
-                if "facebook scheduled publish completion could not be verified" in last_error:
-                    # The post may already exist; require manual reconciliation before retry.
+                last_error_raw = str(manifest.get("last_error") or manifest.get("upload_error") or "")
+                last_error = last_error_raw.lower()
+                if str(manifest.get("no_auto_retry") or "").lower() == "true":
+                    # Operator or uploader parked this entry — never auto-retry.
                     continue
-                if "reconcile manually" in last_error:
-                    # YouTube resumable uploads that failed mid-session may have
-                    # created the video; retrying could publish a duplicate.
+                if _is_ambiguous_upload_error(last_error_raw) or _RECONCILE_HINT in last_error:
+                    # Post click may have succeeded; retrying risks a duplicate.
+                    # Flag legacy entries too so operators see why it is parked.
+                    self._park_ambiguous_failed_entry(entry_dir, manifest, last_error_raw)
                     continue
                 if "refused the video file" in last_error:
                     # Facebook named the reason; the same file will be refused
@@ -892,7 +923,27 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         return True
 
+    def _park_ambiguous_failed_entry(self, entry_dir: Path, manifest: dict[str, Any], error: str) -> None:
+        """Flag a failed entry as manual-only so Phase 1 never auto-retries it."""
+        manifest["no_auto_retry"] = "true"
+        manifest["status"] = "failed"
+        if _RECONCILE_HINT not in (error or "").lower():
+            manifest["last_error"] = f"{error} — {_RECONCILE_HINT} before retry"
+        try:
+            (entry_dir / "manifest.json").write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except (OSError, ValueError):
+            pass
+        logger.info("upload_queue: parked ambiguous post outcome — %s", entry_dir.name)
+
     def _recover_stale_uploading_entry(self, entry_dir: Path, manifest: dict[str, Any]) -> bool:
+        """Park a >2h uploading entry in failed/ instead of requeueing it.
+
+        A dead worker may have published the post already; a blind retry risks
+        a duplicate. Keep the manifest visible with no_auto_retry so an
+        operator reconciles manually.
+        """
         started_at = _parse_datetime(manifest.get("uploading_started_at"))
         if started_at is None:
             try:
@@ -902,25 +953,32 @@ class UploadQueueWorker(WorkerRuntimeBase):
             started_at = datetime.fromtimestamp(mtime, tz=timezone.utc)
         if datetime.now(tz=timezone.utc) - started_at < timedelta(seconds=STALE_UPLOADING_TIMEOUT_SECONDS):
             return False
-        manifest["last_error"] = "stale uploading recovered, requeued to pending"
+        reason = (
+            f"stale uploading (>{STALE_UPLOADING_TIMEOUT_SECONDS // 3600}h); "
+            f"post outcome unknown — {_RECONCILE_HINT} before retry"
+        )
+        manifest["no_auto_retry"] = "true"
+        manifest["status"] = "failed"
+        manifest["last_error"] = reason
         manifest.pop("uploading_started_at", None)
-        pending_dir = self._move_entry(entry_dir, "pending")
-        if pending_dir is None:
+        failed_dir = self._move_or_rename_conflict(entry_dir, "failed")
+        if failed_dir is None:
             return False
         try:
-            manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
+            parked = self._resolve_entry_manifest_video_path(failed_dir, self._read_manifest(failed_dir))
         except (json.JSONDecodeError, OSError):
-            logger.warning("upload_queue: pending manifest corrupted after move for %s", pending_dir.name)
-            self._move_entry(pending_dir, "failed")
+            logger.warning("upload_queue: failed manifest corrupted after stale park for %s", failed_dir.name)
             return False
-        manifest["status"] = "pending"
-        manifest["last_error"] = "stale uploading recovered, requeued to pending"
+        parked["no_auto_retry"] = "true"
+        parked["status"] = "failed"
+        parked["last_error"] = reason
         try:
-            retry_count = int(manifest.get("upload_retry_count", 0))
-        except (TypeError, ValueError):
-            retry_count = 0
-        manifest["upload_retry_count"] = str(retry_count + 1)
-        self._defer_recovered_entry(pending_dir, manifest, None)
+            (failed_dir / "manifest.json").write_text(
+                json.dumps(parked, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+        except (OSError, ValueError):
+            pass
+        logger.info("upload_queue: parked stale uploading entry — %s", failed_dir.name)
         return True
 
     def _defer_recovered_entry(
@@ -1078,6 +1136,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 channel_id,
                 normalized.get("login_required_at"),
             )
+            try:
+                await self._redis.hdel(key, "login_required", "login_required_at")
+            except Exception:
+                logger.debug("upload_queue: could not clear expired login flag for %s", channel_id)
             return True
         return False
 
@@ -1756,6 +1818,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     f"profile {cid} cần đăng nhập lại: {err_msg[:120]}",
                     title="Login required",
                 )
+        failed_manifest = self._read_manifest(final_dir)
+        failed_error = str(failed_manifest.get("last_error") or "")
+        if result.get("no_auto_retry") or _is_ambiguous_upload_error(failed_error):
+            # Uploader signalled an unconfirmed post (or the worker recognised
+            # an ambiguous error): persist the manual-only flag on the entry.
+            self._park_ambiguous_failed_entry(final_dir, failed_manifest, failed_error)
         await track("upload.failed", {
             "job_id": str(manifest.get("job_id") or ""),
             "platform": str(manifest.get("platform") or ""),
