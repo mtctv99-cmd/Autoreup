@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -40,6 +41,8 @@ logger = logging.getLogger(__name__)
 # Cấu hình mặc định
 DEFAULT_SCAN_INTERVAL = 1800  # 30 phút quét nguồn 1 lần
 DEFAULT_DRIP_INTERVAL = 28800 # 8 tiếng nhả 1 video (nhỏ giọt)
+STALE_RUNNING_MAX_AGE_SECONDS = 24 * 3600  # job hash biến mất quá 1 ngày -> reset item
+RECONCILE_INTERVAL_SECONDS = 600  # tự reconcile mỗi 10 phút
 
 
 def decode_watcher_video_item(raw_item: Any) -> dict[str, Any]:
@@ -96,6 +99,7 @@ class WatcherWorker(WorkerRuntimeBase):
         self._watcher_state = WatcherStateClient(redis)  # State authority cho Watcher
         self._source_service = BilibiliSourceService()
         self._cmd_handler = WatcherCommandHandler(self)
+        self._last_reconcile_at = 0.0
 
     @staticmethod
     def string_command_handlers() -> dict[str, str]:
@@ -152,6 +156,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 # 1. Nhỏ giọt (Drip-feed)
                 await self._drip_feed_all()
                 await self._drip_short_films_all()
+                await self._reconcile_stale_running_items()
 
                 # 2. Quét tìm video mới cho các nguồn đến hạn
                 await self._scan_expired_sources()
@@ -162,6 +167,63 @@ class WatcherWorker(WorkerRuntimeBase):
 
             # Kiểm tra mỗi 1 phút để đảm bảo tính thời gian thực
             await asyncio.sleep(60)
+
+    async def _reconcile_stale_running_items(self) -> None:
+        """Reset queue items whose job hash was pruned but status stayed running.
+
+        Chỉ xử lý item `running` có job_id mà Redis không còn job hash. Job còn
+        hash (kể cả failed/uploaded) không bị đụng vào để tránh upload trùng.
+        """
+        now_mono = time.monotonic()
+        if now_mono - self._last_reconcile_at < RECONCILE_INTERVAL_SECONDS:
+            return
+        self._last_reconcile_at = now_mono
+
+        now_wall = datetime.now(timezone.utc)
+        for sid_raw in await self._redis.smembers(playlist_sources_all()):
+            sid = sid_raw.decode() if isinstance(sid_raw, bytes) else str(sid_raw)
+            key = playlist_source_queue_key(sid)
+            raw_items = await self._redis.lrange(key, 0, -1)
+            if not raw_items:
+                continue
+
+            rewritten: list[str] = []
+            reset = 0
+            for raw in raw_items:
+                item = decode_watcher_video_item(raw)
+                status = str(item.get("watcher_status") or item.get("status") or "queued").strip().lower()
+                jid = str(item.get("job_id") or "").strip()
+                if status != "running" or not jid:
+                    rewritten.append(raw)
+                    continue
+                if await self._blackboard.get_job_fields(jid):
+                    rewritten.append(raw)
+                    continue
+
+                started = str(item.get("started_at") or "")
+                stale = True
+                if started:
+                    try:
+                        started_at = datetime.fromisoformat(started.replace("Z", "+00:00"))
+                        if started_at.tzinfo is None:
+                            started_at = started_at.replace(tzinfo=timezone.utc)
+                        stale = (now_wall - started_at).total_seconds() > STALE_RUNNING_MAX_AGE_SECONDS
+                    except ValueError:
+                        stale = True
+                if not stale:
+                    rewritten.append(raw)
+                    continue
+
+                item["watcher_status"] = "queued"
+                item["status"] = "queued"
+                for field in ("job_id", "id", "started_at", "block_reason", "last_error"):
+                    item.pop(field, None)
+                rewritten.append(encode_watcher_video_item(item))
+                reset += 1
+
+            if reset:
+                await self._watcher_state.rewrite_source_queue(sid, rewritten)
+                logger.warning("Watcher: reset %d stale running item(s) for %s", reset, sid)
 
     async def _scan_expired_sources(self) -> None:
         """Quét các nguồn đã quá hạn scan_interval.

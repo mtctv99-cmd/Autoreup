@@ -1288,3 +1288,32 @@ async def test_scan_source_surfaces_scraper_unavailable() -> None:
     # last_scan must stay untouched so the next cycle retries.
     assert b"last_scan" not in stored
     assert await redis.lrange(playlist_source_queue_key("playlist-1"), 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_reconcile_stale_running_item_without_job_hash() -> None:
+    from sever.core.keys import playlist_sources_all, playlist_source_key, playlist_source_queue_key
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    source_id = "playlist-stale"
+    await redis.sadd(playlist_sources_all(), source_id)
+    old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+    await redis.hset(playlist_source_key(source_id), mapping={"id": source_id})
+    await redis.rpush(
+        playlist_source_queue_key(source_id),
+        json.dumps({"identity": "BVOLD", "bvid": "BVOLD", "title": "Old",
+                    "watcher_status": "running", "job_id": "gone-job", "started_at": old}),
+        json.dumps({"identity": "BVFRESH", "bvid": "BVFRESH", "title": "Fresh",
+                    "watcher_status": "running", "job_id": "live-job", "started_at": datetime.now(timezone.utc).isoformat()}),
+    )
+    # The fresh item still has a job hash, so it must survive untouched.
+    await worker._blackboard.create_job_record("live-job", {"status": "running"})
+
+    await worker._reconcile_stale_running_items()
+
+    raw_items = list(redis._lists[playlist_source_queue_key(source_id)])
+    items = [json.loads(raw.decode() if isinstance(raw, bytes) else raw) for raw in raw_items]
+    assert len(items) == 2
+    assert items[0]["watcher_status"] == "queued" and "job_id" not in items[0]
+    assert items[1]["watcher_status"] == "running" and items[1]["job_id"] == "live-job"
