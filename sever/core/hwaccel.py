@@ -13,7 +13,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Tuple
 
-from sever.config.static import get_render_gpu
+from sever.config.static import get_max_nvenc_sessions, get_render_gpu
 
 logger = logging.getLogger(__name__)
 
@@ -83,8 +83,38 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
 
 
 def pick_best_nvenc_gpu(fallback: int = 1) -> int:
+    """Pick the first eligible GPU with a free NVENC slot (1 before 0).
+
+    The candidate list is already ordered GPU 1 then GPU 0. Without this check
+    every render pins GPU 1 even when its slot pool is full, so GPU 0 never
+    gets used.
+    """
     candidates = get_nvenc_candidate_gpus()
-    return candidates[0] if candidates else fallback
+    if not candidates:
+        return fallback
+    if len(candidates) == 1:
+        return candidates[0]
+    try:
+        import redis
+
+        client = redis.Redis(host='127.0.0.1', port=6379, decode_responses=True, socket_timeout=1.0)
+        max_slots = get_max_nvenc_sessions()
+        best_gpu, best_used = candidates[0], None
+        used_map = {}
+        for gpu in candidates:
+            pipe = client.pipeline(transaction=False)
+            for slot in range(1, max_slots + 1):
+                pipe.exists(f"ffmpeg_nvenc:slot:gpu{gpu}:{slot}")
+            used = sum(1 for hit in pipe.execute() if hit)
+            used_map[gpu] = used
+            # Least-loaded GPU; ties keep the candidate order (GPU 1 before 0).
+            if best_used is None or used < best_used:
+                best_gpu, best_used = gpu, used
+        logger.info("NVENC picker: candidates=%s used=%s picked=%s", candidates, used_map, best_gpu)
+        return best_gpu
+    except Exception:
+        pass
+    return candidates[0]
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,7 @@ from sever.config.static import (
     resolve_ffprobe_path,
 )
 from sever.core.exceptions import FFmpegError, FFmpegTimeoutError
-from sever.core.hwaccel import build_encode_flags, detect_hwaccel, get_nvenc_candidate_gpus, normalize_preset
+from sever.core.hwaccel import build_encode_flags, detect_hwaccel, get_nvenc_candidate_gpus, normalize_preset, pick_best_nvenc_gpu
 
 logger = logging.getLogger(__name__)
 
@@ -235,7 +235,7 @@ class FFmpegRunner:
             if not explicitly_pinned_gpu:
                 initial_candidates = get_nvenc_candidate_gpus()
                 if initial_candidates:
-                    target_gpu = initial_candidates[0]
+                    target_gpu = pick_best_nvenc_gpu()
                     cmd = self._set_or_insert_nvenc_gpu(cmd, target_gpu)
             if "-gpu" in cmd:
                 try:

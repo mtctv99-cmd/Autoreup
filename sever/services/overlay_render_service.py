@@ -780,8 +780,8 @@ class OverlayRenderService:
             # the old RenderService). Now that PlayRes follows the real frame, we
             # rescale those values from that 1920x1080 baseline so the rendered
             # glyph size and manual position stay identical to before — only the
-            # anamorphic distortion is removed. For 16:9 output both ratios equal
-            # output_scale/1080, so horizontal profiles render unchanged.
+            # anamorphic distortion is removed. For a 1080p frame both ratios are
+            # 1.0, so horizontal 1080p profiles render unchanged.
             # Rescale baseline 1080p authored values to canvas dimensions
             scale_horizontal = play_res_x / 1920.0
             scale_vertical = play_res_y / 1080.0
@@ -959,37 +959,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     @staticmethod
     def _target_dimensions(config: dict[str, Any]) -> tuple[int, int]:
-        # Always preserve source resolution & aspect ratio; only zoom & crop apply
+        # Keep the source frame. Aspect-ratio overrides are intentionally gone:
+        # every video is rendered in its native orientation.
         src_w = int(config.get("_source_w", 0))
         src_h = int(config.get("_source_h", 0))
-        target_ar = str(config.get("target_aspect_ratio") or config.get("aspect_ratio") or "").strip()
-
-        if target_ar in ("3:4", "3/4", "0.75"):
-            if src_w > 0 and src_h > 0:
-                aspect = src_w / src_h
-                if aspect <= 0.65:
-                    # Video dọc (9:16) -> crop 2 đầu (top/bottom) để thành 3:4
-                    target_w = src_w
-                    target_h = int(round(src_w * 4 / 3))
-                else:
-                    # Video ngang (16:9 / 4:3) -> đưa vào khung 3:4
-                    if src_w >= 1080:
-                        target_w = 1080
-                        target_h = 1440
-                    else:
-                        target_w = src_w
-                        target_h = int(round(src_w * 4 / 3))
-            else:
-                target_w, target_h = 1080, 1440
+        if src_w > 0 and src_h > 0:
+            target_w, target_h = src_w, src_h
         else:
-            if src_w > 0 and src_h > 0:
-                target_w, target_h = src_w, src_h
+            orientation = str(config.get("orientation", "horizontal")).lower()
+            if orientation == "vertical":
+                target_w, target_h = 1080, 1920
             else:
-                orientation = str(config.get("orientation", "horizontal")).lower()
-                if orientation == "vertical":
-                    target_w, target_h = 1080, 1920
-                else:
-                    target_w, target_h = 1920, 1080
+                target_w, target_h = 1920, 1080
         return target_w - target_w % 2, target_h - target_h % 2
 
     @staticmethod
@@ -1030,9 +1011,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         crop_w = config.get("crop_w")
         crop_h = config.get("crop_h")
-        target_ar = str(config.get("target_aspect_ratio") or config.get("aspect_ratio") or "").strip()
-        is_3_4 = target_ar in ("3:4", "3/4", "0.75")
-        src_aspect = (src_w / src_h) if (src_w > 0 and src_h > 0) else 1.777
 
         if crop_w not in (None, "") and crop_h not in (None, "") and int(crop_w) > 0 and int(crop_h) > 0:
             cw = int(crop_w)
@@ -1045,24 +1023,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             out_y = (by - cy) * sy
             out_w = bw * sx
             out_h = bh * sy
-        elif is_3_4 and src_aspect > 0.65:
-            # Horizontal 16:9 placed in center of 3:4 canvas with blurred background
-            s = target_w / float(src_w)
-            main_h = src_h * s
-            off_y = (target_h - main_h) / 2.0
-            out_x = bx * s
-            out_y = by * s + off_y
-            out_w = bw * s
-            out_h = bh * s
-        elif is_3_4 and src_aspect <= 0.65:
-            # Vertical 9:16 cropped 2 đầu (top/bottom) into 3:4 canvas
-            crop_y = (src_h - target_h) / 2.0
-            out_x = bx
-            out_y = by - crop_y
-            out_w = bw
-            out_h = bh
         else:
             zoom = float(config.get("zoom", 1.0)) or 1.0
+            # Mirror the filter chain: zoom <= 1.01 renders with a plain scale,
+            # so projecting the box through a sub-unity factor would drift.
+            if zoom <= 1.01:
+                zoom = 1.0
             scale_factor = max(target_w * zoom / src_w, target_h * zoom / src_h)
             scaled_w = src_w * scale_factor
             scaled_h = src_h * scale_factor
@@ -1237,11 +1203,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 plan, overlay_config, bg_audio_config, bg_enabled
             )
 
-            # Step 5: Build visual filter chain (blur source → zoom + flip + crop + logo)
+            # Step 5: Build visual filter chain (inpaint → zoom + flip + crop + logo)
             target_w, target_h = self._target_dimensions(render_config)
             zoom = float(render_config.get("zoom", 1.0))
             flip_enabled = bool(render_config.get("flip", False))
-            bg_blur = bool(render_config.get("background_blur", True))
             blur_regions = render_config.get("blur_regions", [])
 
             # Check if OpenCV Telea Inpainting should be applied to source video.
@@ -1293,11 +1258,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     vis_parts.append(f"{video_label_in}{','.join(delogo_filters)}[v_delogo]")
                     video_label_in = "[v_delogo]"
 
-            # Step 5b: Reframe (zoom + crop + flip), optionally with a blurred background fill.
+            # Step 5b: Keep the source frame. Only an explicit manual crop may
+            # narrow the visible area; no platform/aspect-ratio reframe is used.
             manual_crop = self._manual_crop_filter(render_config)
-            target_ar = str(render_config.get("target_aspect_ratio") or render_config.get("aspect_ratio") or "").strip()
-            is_3_4 = target_ar in ("3:4", "3/4", "0.75")
-            src_aspect = (src_w / src_h) if (src_w > 0 and src_h > 0) else 1.777
 
             if manual_crop:
                 vis_filters = [manual_crop]
@@ -1305,46 +1268,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     vis_filters.append("hflip")
                 vis_filters.append("setsar=1")
                 vis_parts.append(f"{video_label_in}{','.join(vis_filters)}{video_label_out}")
-            elif is_3_4 and src_aspect > 0.65:
-                # Video ngang (16:9 / 4:3) đưa vào khung 3:4: vừa vặn bề ngang ở giữa, phần dư trên/dưới tạo nền mờ (blurred bg)
-                main_w = target_w
-                main_h = int(round(target_w * src_h / src_w)) if src_w > 0 else int(round(target_w * 9 / 16))
-                main_h = main_h - (main_h % 2)
-                if zoom > 1.01:
-                    main_w = int(round(main_w * zoom))
-                    main_h = int(round(main_h * zoom))
-
-                main_filter_list = [f"scale={main_w}:{main_h}"]
-                if flip_enabled:
-                    main_filter_list.append("hflip")
-                main_filter = ",".join(main_filter_list)
-
-                bg_chain = (
-                    f"[reframe_bg]scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
-                    f"crop={target_w}:{target_h},boxblur=25:15"
-                )
-                if flip_enabled:
-                    bg_chain += ",hflip"
-
-                vis_parts.append(f"{video_label_in}split=2[reframe_main][reframe_bg]")
-                vis_parts.append(f"[reframe_main]{main_filter}[main_fill]")
-                vis_parts.append(f"{bg_chain}[bg]")
-                vis_parts.append(f"[bg][main_fill]overlay=(W-w)/2:(H-h)/2,setsar=1{video_label_out}")
-            elif is_3_4 and src_aspect <= 0.65:
-                # Video dọc (9:16) đưa vào khung 3:4: crop 2 đầu (top/bottom) để vừa khít 3:4
-                vis_filters = []
-                if zoom > 1.01:
-                    scale_w = int(max(target_w * zoom, 2))
-                    scale_h = int(max(src_h * (scale_w / max(src_w, 1)), 2))
-                    vis_filters.append(f"scale={scale_w}:{scale_h},crop={target_w}:{target_h}")
-                else:
-                    vis_filters.append(f"crop={target_w}:{target_h}")
-                if flip_enabled:
-                    vis_filters.append("hflip")
-                vis_filters.append("setsar=1")
-                vis_parts.append(f"{video_label_in}{','.join(vis_filters)}{video_label_out}")
             else:
-                # YouTube hoặc chuẩn ngang: giữ nguyên tỉ lệ, áp dụng zoom (mặc định 1.3 cho YouTube)
+                # Native orientation: scale only to the source dimensions, with
+                # the configured zoom applied symmetrically (no aspect change).
                 vis_filters = []
                 scale_w = int(max(target_w * zoom, 2))
                 scale_h = int(max(target_h * zoom, 2))
@@ -1403,7 +1329,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             audio_bitrate = str(encoder_conf.get("audio_bitrate") or "192k")
             fps = int(round(float(encoder_conf.get("fps") or 30)))
 
-            from sever.core.hwaccel import get_nvenc_candidate_gpus
+            from sever.core.hwaccel import get_nvenc_candidate_gpus, pick_best_nvenc_gpu
 
             hw = getattr(self._ffmpeg, "hwaccel", None) or HWAccelConfig.cpu()
             if hw.use_gpu and "nvenc" in hw.encoder:
@@ -1411,6 +1337,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 # attempt writes to a unique temporary path; only publish a
                 # verified output after encoding succeeds.
                 gpu_candidates = get_nvenc_candidate_gpus()
+                primary = pick_best_nvenc_gpu()
+                if primary in gpu_candidates:
+                    gpu_candidates = [primary] + [g for g in gpu_candidates if g != primary]
                 # Respect configured pins. An empty auto-selection can still use
                 # FFmpegRunner's CPU fallback policy; never bypass that policy.
                 encoders = [(hw, gpu) for gpu in gpu_candidates] or [(hw, None)]
@@ -1720,11 +1649,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # Primary: NVENC GPUs with sufficient VRAM (checked dynamically).
             # Secondary: libx264 ultrafast only if allowed by policy or no GPU available.
             from sever.config.static import get_allow_ffmpeg_cpu_fallback
-            from sever.core.hwaccel import _encoder_available, get_nvenc_candidate_gpus
+            from sever.core.hwaccel import _encoder_available, get_nvenc_candidate_gpus, pick_best_nvenc_gpu
             encoders_to_try: list[tuple[str, list[str], int | None]] = []
             if (self._ffmpeg.use_gpu and "nvenc" in self._ffmpeg.encoder) or _encoder_available(self._ffmpeg.ffmpeg_path, "h264_nvenc"):
                 encoder = "h264_nvenc"
-                for g in get_nvenc_candidate_gpus(fallback=1):
+                gpu_list = get_nvenc_candidate_gpus(fallback=1)
+                primary = pick_best_nvenc_gpu()
+                if primary in gpu_list:
+                    gpu_list = [primary] + [g for g in gpu_list if g != primary]
+                for g in gpu_list:
                     enc_flags = list(build_encode_flags(encoder, normalize_preset(encoder, "p4"), "18", gpu_index=g))
                     encoders_to_try.append((encoder, enc_flags, g))
 
