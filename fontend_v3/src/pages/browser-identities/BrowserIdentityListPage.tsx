@@ -155,15 +155,9 @@ function BrowserIdentityListPage() {
   };
 
   const connectYouTubeChannel = async () => {
-    const answer = window.prompt(
-      "ID kênh YouTube (UC...) — để trống nếu tài khoản Google chỉ có một kênh:", "",
-    );
-    if (answer === null) return;
-    const channelId = answer.trim();
-    if (channelId && !/^UC[\w-]{20,}$/.test(channelId)) {
-      setError("ID kênh không hợp lệ — phải bắt đầu bằng UC.");
-      return;
-    }
+    // No manual channel id: Google shows the account chooser, and when the
+    // account manages several channels the callback renders a channel picker.
+    const channelId = "";
     const popup = window.open("about:blank", "youtube-oauth", "popup,width=600,height=720");
     setYtChannelBusy(true);
     setError(null);

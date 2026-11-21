@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import ipaddress
 import json
 import os
@@ -261,10 +262,34 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
         elif len(items) == 1:
             channel = items[0]
         else:
-            seen = ", ".join(f"{item['id']} ({(item.get('snippet') or {}).get('title', '')})" for item in items)
-            raise HTTPException(
-                status_code=403,
-                detail=f"This account reaches {seen}; reconnect with the channel_id you want",
+            # Let the operator pick a channel in the browser instead of typing
+            # a UC id by hand. Keep the just-exchanged token briefly in Redis.
+            pending_key = f"youtube_oauth:pending:{state}"
+            pending = {
+                "refresh_token": refresh_token,
+                "access_token": access_token,
+                "email": _account_email(access_token),
+                "channels": [
+                    {"id": item["id"], "title": (item.get("snippet") or {}).get("title", "")}
+                    for item in items
+                ],
+            }
+            cache = redis.from_url(get_redis_url(), decode_responses=True)
+            cache.set(pending_key, json.dumps(pending, ensure_ascii=False), ex=_STATE_TTL_SECONDS)
+            buttons = "".join(
+                f'<li><a href="/api/youtube-oauth/select?state={urllib.parse.quote(state)}'
+                f'&channel_id={urllib.parse.quote(c["id"])}">'
+                f'{html.escape(c["title"] or c["id"])} <small>({html.escape(c["id"])})</small></a></li>'
+                for c in pending["channels"]
+            )
+            return HTMLResponse(
+                "<!doctype html><meta charset='utf-8'><title>Chọn kênh YouTube</title>"
+                "<style>body{font-family:sans-serif;max-width:640px;margin:3rem auto;padding:0 1rem}"
+                "li{margin:.6rem 0}a{display:block;padding:.7rem 1rem;border:1px solid #ddd;border-radius:8px;text-decoration:none}"
+                "a:hover{background:#f2f6ff}small{color:#666}</style>"
+                "<h2>Chọn kênh YouTube để kết nối</h2>"
+                "<p>Tài khoản Google này quản lý nhiều kênh. Bấm vào kênh bạn muốn thêm:</p>"
+                f"<ul>{buttons}</ul>"
             )
         profile_id = "yt-" + channel["id"]
         display_name = (channel.get("snippet") or {}).get("title") or channel["id"]
@@ -373,6 +398,69 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
 
     return HTMLResponse(
         "<p>YouTube channel connected. You can close this window and return to Settings.</p>"
+        "<script>window.close()</script>"
+    )
+
+
+@router.get("/select", response_class=HTMLResponse)
+def select_oauth_channel(state: str = Query(default=""), channel_id: str = Query(default="")):
+    """Finish an OAuth flow after the operator picked one of several channels."""
+    if not state or len(state) > 256 or not re.fullmatch(r"UC[\w-]{20,}", channel_id):
+        raise HTTPException(status_code=400, detail="Invalid channel selection")
+    pending_key = f"youtube_oauth:pending:{state}"
+    cache = redis.from_url(get_redis_url(), decode_responses=True)
+    raw = cache.get(pending_key)
+    if not raw:
+        raise HTTPException(status_code=400, detail="Channel selection expired; please connect again")
+    try:
+        pending = json.loads(raw)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid pending selection")
+    channel = next((c for c in pending.get("channels", []) if c.get("id") == channel_id), None)
+    if channel is None:
+        raise HTTPException(status_code=400, detail="Channel not available for this selection")
+
+    profile_id = "yt-" + channel_id
+    display_name = channel.get("title") or channel_id
+    BrowserProfilesDB.upsert(profile_id, display_name, "youtube", "oauth", {
+        "channel_ucid": channel_id,
+        "channel_name": display_name,
+        "language": "vi",
+    })
+    projection = {
+        "id": profile_id,
+        "name": display_name,
+        "platform": "youtube",
+        "type": "oauth",
+        "config": json.dumps({
+            "channel_ucid": channel_id,
+            "channel_name": display_name,
+            "language": "vi",
+        }, ensure_ascii=False),
+    }
+    cache.hset(f"sv2:profiles:browser:{profile_id}", mapping=projection)
+    cache.sadd("sv2:profiles:browser:all", profile_id)
+    cache.hset(f"browser_profile:{profile_id}", mapping=projection)
+    cache.sadd("browser_profiles:all", profile_id)
+
+    refresh_token = pending.get("refresh_token")
+    if not refresh_token:
+        raise HTTPException(status_code=400, detail="Google did not return a refresh token; revoke app access and reconnect")
+    encrypted = _fernet().encrypt(refresh_token.encode()).decode()
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO youtube_oauth_tokens (profile_id, channel_id, channel_name, account_email, refresh_token, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(profile_id) DO UPDATE SET "
+            "channel_id = excluded.channel_id, channel_name = excluded.channel_name, "
+            "account_email = excluded.account_email, "
+            "refresh_token = excluded.refresh_token, updated_at = excluded.updated_at",
+            (profile_id, channel_id, display_name, pending.get("email") or "",
+             encrypted, datetime.now(timezone.utc).isoformat()),
+        )
+        conn.commit()
+    cache.delete(pending_key)
+    return HTMLResponse(
+        f"<p>YouTube channel {html.escape(display_name)} connected. You can close this window.</p>"
         "<script>window.close()</script>"
     )
 
