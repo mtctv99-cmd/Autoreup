@@ -1077,7 +1077,7 @@ async def list_browser_profiles(type: Optional[str] = None) -> dict:
         pass
 
     profiles = sorted(profiles, key=lambda profile: profile.get("name", ""))
-    upload_profiles = [profile for profile in profiles if profile.get("type") == "upload"]
+    upload_profiles = [profile for profile in profiles if profile.get("type") in ("upload", "oauth")]
     system_profiles = [profile for profile in profiles if profile.get("type") == "system"]
     return _envelope(data={"upload_profiles": upload_profiles, "system_profiles": system_profiles})
 
@@ -1172,10 +1172,31 @@ async def delete_browser_profile(
             from sever.api.app import get_redis
 
             redis = await get_redis()
-        await redis.delete(browser_profile_key(profile_id))
+        await redis.delete(
+            browser_profile_key(profile_id),
+            f"{browser_profile_key(profile_id)}:reserved_by",
+            f"sv2:browser:keep_alive:{profile_id}",
+        )
         await redis.srem(browser_profiles_all_key(), profile_id)
+        # Best-effort sweep of channel-scoped keys in the upload_queue namespace
+        # (reservations may be created by external uploaders too).
+        async for key in redis.scan_iter(match=f"sv2:upload_queue:{profile_id}:*"):
+            await redis.delete(key.decode() if isinstance(key, bytes) else str(key))
     except Exception as exc:
         logger.warning("delete_browser_profile: redis cleanup failed for %s: %s", profile_id, exc)
+
+    # Drop the channel's upload queue too: pending manifests for a deleted
+    # profile would otherwise be retried forever, and their browser profile
+    # path no longer exists.
+    try:
+        from sever.config.static import get_data_dir
+
+        queue_base = (get_data_dir() / "upload_queue").resolve()
+        channel_queue_dir = (queue_base / profile_id).resolve()
+        if profile_id not in (".", "..") and channel_queue_dir.parent == queue_base:
+            shutil.rmtree(channel_queue_dir, ignore_errors=True)
+    except Exception as exc:
+        logger.warning("delete_browser_profile: upload_queue cleanup failed for %s: %s", profile_id, exc)
 
     profile_path = str((profile.get("config") or {}).get("profile_path") or f"data/browser_profiles/{profile_id}")
     if os.path.isdir(profile_path):
