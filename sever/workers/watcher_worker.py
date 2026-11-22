@@ -512,7 +512,8 @@ class WatcherWorker(WorkerRuntimeBase):
         try:
             from sever.data.db import BrowserProfilesDB
 
-            return {str(p["id"]) for p in BrowserProfilesDB.list(type_filter="upload")}
+            profiles = BrowserProfilesDB.list(type_filter="upload") + BrowserProfilesDB.list(type_filter="oauth")
+            return {str(p["id"]) for p in profiles}
         except Exception:
             return set()
 
