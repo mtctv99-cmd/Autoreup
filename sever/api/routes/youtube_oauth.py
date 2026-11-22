@@ -259,11 +259,9 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
                     status_code=403,
                     detail=f"This account reaches {seen}; none is the requested channel {wanted}",
                 )
-        elif len(items) == 1:
-            channel = items[0]
         else:
-            # Let the operator pick a channel in the browser instead of typing
-            # a UC id by hand. Keep the just-exchanged token briefly in Redis.
+            # Always show the picker so the operator confirms which channel is
+            # added, even when Google reports exactly one. Keep the token briefly.
             pending_key = f"youtube_oauth:pending:{state}"
             pending = {
                 "refresh_token": refresh_token,
@@ -288,7 +286,7 @@ def oauth_callback(code: str = Query(default=""), state: str = Query(default="")
                 "li{margin:.6rem 0}a{display:block;padding:.7rem 1rem;border:1px solid #ddd;border-radius:8px;text-decoration:none}"
                 "a:hover{background:#f2f6ff}small{color:#666}</style>"
                 "<h2>Chọn kênh YouTube để kết nối</h2>"
-                "<p>Tài khoản Google này quản lý nhiều kênh. Bấm vào kênh bạn muốn thêm:</p>"
+                f"<p>Tài khoản Google này trả về {len(items)} kênh. Bấm vào kênh bạn muốn thêm:</p>"
                 f"<ul>{buttons}</ul>"
             )
         profile_id = "yt-" + channel["id"]
