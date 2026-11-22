@@ -110,7 +110,7 @@ class BilibiliSourceService:
             ctx["type"] = "playlist"
 
         # 3. Detect User Space (mid) - Giữ lại mid để metadata nhưng không coi là playlist
-        mid_match = re.search(r"space\.bilibili\.com/(\d+)", clean_url or url)
+        mid_match = re.search(r"space\.bilibili\.com/(?:[a-z]{2}/)?(\d+)", clean_url or url)
         if mid_match:
             ctx["mid"] = mid_match.group(1)
 
@@ -377,7 +377,7 @@ class BilibiliSourceService:
         ctx = await self.resolve_source_context(url)
 
         # Space list pages do not expose INITIAL_STATE; query the public API.
-        if re.search(r"space\.bilibili\.com/\d+/lists/", url or "") and ctx.get("sid") and ctx.get("mid"):
+        if re.search(r"space\.bilibili\.com/(?:[a-z]{2}/)?\d+/lists(?:/|\?|$)", url or "") and ctx.get("sid") and ctx.get("mid"):
             space_videos = await self._get_space_list_videos(ctx["mid"], ctx["sid"])
             if space_videos:
                 return space_videos
