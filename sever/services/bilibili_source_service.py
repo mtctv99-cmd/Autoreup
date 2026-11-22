@@ -298,6 +298,75 @@ class BilibiliSourceService:
             logger.warning("Tier 1 pagelist API failed for %s: %s", bvid, e)
         return videos
 
+    async def _get_space_list_videos(self, mid: str, sid: str) -> List[Dict]:
+        """Fetch episodes from a Bilibili space list (season or series)."""
+        season_url = "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list"
+        series_url = "https://api.bilibili.com/x/polymer/web-space/series_archives_list"
+        is_season = True
+        async with httpx.AsyncClient(headers=self.headers, timeout=15) as client:
+            for attempt in range(2):
+                endpoint = season_url if is_season else series_url
+                id_key = "season_id" if is_season else "series_id"
+                videos: List[Dict] = []
+                page_num = 1
+                page_size = 30
+                total = None
+                while page_num <= 50:
+                    params = {
+                        "mid": mid,
+                        id_key: sid,
+                        "page_num": page_num,
+                        "page_size": page_size,
+                        "sort_reverse": "false",
+                    }
+                    try:
+                        resp = await client.get(endpoint, params=params)
+                    except Exception as exc:
+                        logger.warning("Bilibili space list API request failed: %s", exc)
+                        break
+                    if resp.status_code == 429:
+                        await self._rate_limiter.wait_on_429(attempt)
+                        continue
+                    if resp.status_code != 200:
+                        break
+                    payload = resp.json()
+                    if payload.get("code") != 0:
+                        logger.info(
+                            "Bilibili %s list %s unavailable: %s",
+                            "season" if is_season else "series", sid, payload.get("message"),
+                        )
+                        break
+                    data = payload.get("data") or {}
+                    archives = data.get("archives") or []
+                    page = data.get("page") or {}
+                    total = int(page.get("total") or 0) or None
+                    series_title = (data.get("meta") or {}).get("title") or ""
+                    for arc in archives:
+                        bvid = arc.get("bvid")
+                        if not bvid:
+                            continue
+                        videos.append({
+                            "bvid": bvid,
+                            "title": arc.get("title") or "",
+                            "series_title": series_title,
+                            "url": f"https://www.bilibili.com/video/{bvid}",
+                            "episode": len(videos) + 1,
+                            "identity": bvid,
+                            "duration": int(arc.get("duration") or 0),
+                            "thumbnail": arc.get("pic") or "",
+                        })
+                    if not archives or (total is not None and len(videos) >= total) or len(archives) < page_size:
+                        break
+                    page_num += 1
+                if videos:
+                    logger.info("Bilibili space list %s: found %d episodes", sid, len(videos))
+                    return videos
+                if is_season:
+                    is_season = False
+                    continue
+                break
+        return []
+
     async def discover_videos(self, url: str) -> List[Dict]:
         """
         Quy trình khám phá video theo chiến lược Tier:
@@ -306,6 +375,12 @@ class BilibiliSourceService:
         - Tier 2: Browser Scraper fallback
         """
         ctx = await self.resolve_source_context(url)
+
+        # Space list pages do not expose INITIAL_STATE; query the public API.
+        if re.search(r"space\.bilibili\.com/\d+/lists/", url or "") and ctx.get("sid") and ctx.get("mid"):
+            space_videos = await self._get_space_list_videos(ctx["mid"], ctx["sid"])
+            if space_videos:
+                return space_videos
 
         # --- TIER 0: HTML INITIAL_STATE (Nhanh nhất, không bị block) ---
         videos = await self.get_videos_from_html(url)
