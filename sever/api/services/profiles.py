@@ -83,6 +83,7 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     flattened.update(
         {
             "channel_name": channel_name,
+            "channel_ucid": profile.get("channel_ucid") or config.get("channel_ucid") or "",
             "profile_path": profile_path,
             "path": profile_path,
             "upload_window": upload_window if isinstance(upload_window, dict) else {},

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import shutil
 from datetime import datetime, timezone
@@ -9,6 +8,7 @@ from typing import Any
 
 from sever.api.services.profiles import upload_target_from_browser_profile
 from sever.data.db import BrowserProfilesDB
+from sever.services.publish_service import find_manifest_dir, write_manifest_file
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +73,11 @@ def _write_to_drop_folder(manifest: dict[str, Any], channel_id: str) -> str:
     if not job_id:
         raise ValueError("publish manifest requires job_id")
 
+    existing = find_manifest_dir(base_dir, channel_id, job_id, artifact_kind)
+    if existing is not None:
+        logger.info("publish_bridge: reusing existing manifest for %s/%s (%s)", channel_id, job_id, existing)
+        return str(existing)
+
     source_video = Path(str(manifest.get("video_path") or ""))
     if not source_video.exists():
         raise FileNotFoundError(f"Publish video file not found: {source_video}")
@@ -92,14 +97,21 @@ def _write_to_drop_folder(manifest: dict[str, Any], channel_id: str) -> str:
     payload.setdefault("status", "pending")
     payload.pop("upload_queue_base", None)
 
-    with (job_dir / "manifest.json").open("w", encoding="utf-8") as file:
-        json.dump(payload, file, ensure_ascii=False, indent=2)
+    try:
+        write_manifest_file(job_dir, payload)
+    except FileExistsError:
+        existing = find_manifest_dir(base_dir, channel_id, job_id, artifact_kind)
+        if existing is None:
+            raise
+        if existing != job_dir:
+            shutil.rmtree(job_dir, ignore_errors=True)
+        return str(existing)
     return str(job_dir)
 
 
 def _browser_profile_upload_target(channel_id: str) -> dict[str, Any] | None:
     profile = BrowserProfilesDB.get(channel_id)
-    if not profile or profile.get("type") != "upload":
+    if not profile or profile.get("type") not in ("upload", "oauth"):
         return None
     target = upload_target_from_browser_profile(profile)
     if not target.get("platform"):
