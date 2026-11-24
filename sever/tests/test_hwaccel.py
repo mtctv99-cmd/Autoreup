@@ -160,7 +160,21 @@ def test_pick_best_nvenc_gpu_dynamic_selection(monkeypatch: pytest.MonkeyPatch) 
     mock_run = MagicMock(return_value=subprocess.CompletedProcess([], 0, stdout=fake_output, stderr=""))
     monkeypatch.setattr(subprocess, "run", mock_run)
 
-    # GPU 1 should be selected because encoder util is lower (10 < 50)
+    class FakePipeline:
+        def exists(self, *args):
+            return self
+
+        def execute(self):
+            return [0] * 6
+
+    class FakeRedis:
+        def pipeline(self, transaction=False):
+            return FakePipeline()
+
+    import redis
+    monkeypatch.setattr(redis, "Redis", lambda *args, **kwargs: FakeRedis())
+
+    # With equal NVENC slots, GPU 1 wins on lower encoder util (10 < 50).
     assert pick_best_nvenc_gpu() == 1
 
     # NVENC prefers GPU 1 and excludes GPU 0 when TTS/Xorg leave under 2GB free.
@@ -179,3 +193,36 @@ def test_pick_best_nvenc_gpu_dynamic_selection(monkeypatch: pytest.MonkeyPatch) 
     assert cfg.resolve_gpu_index() == 1
 
 
+
+
+def test_pick_best_nvenc_gpu_prefers_gpu0_on_equal_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import MagicMock
+    import subprocess
+
+    from sever.core.hwaccel import get_nvenc_candidate_gpus, pick_best_nvenc_gpu
+
+    monkeypatch.setenv("SEVER_RENDER_GPU", "auto")
+    fake_output = "0, 6000, 0\n1, 4000, 0\n"
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        MagicMock(return_value=subprocess.CompletedProcess([], 0, stdout=fake_output, stderr="")),
+    )
+
+    class FakePipeline:
+        def exists(self, *args):
+            return self
+
+        def execute(self):
+            return [0] * 6
+
+    class FakeRedis:
+        def pipeline(self, transaction=False):
+            return FakePipeline()
+
+    import redis
+
+    monkeypatch.setattr(redis, "Redis", lambda *args, **kwargs: FakeRedis())
+
+    assert get_nvenc_candidate_gpus() == [0, 1]
+    assert pick_best_nvenc_gpu() == 0

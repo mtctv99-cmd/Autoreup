@@ -316,3 +316,32 @@ def test_sticker_filter_positions_and_white_keying():
 
     _, xy_br = FFmpegRunner.sticker_filter(180, "bottom-right", 12)
     assert xy_br == "W-w-12:H-h-12"
+
+
+@pytest.mark.asyncio
+async def test_ffmpeg_runner_long_job_keeps_nvenc_slot_lease(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = _runner_with(HWAccelConfig.for_encoder("h264_nvenc"))
+    captured: dict[str, int] = {}
+
+    async def fake_acquire(*, ttl: int, max_wait: float, gpu_index: int | None = None):
+        captured["ttl"] = ttl
+        return (1, "token")
+
+    async def fake_release(slot_id, token, gpu_index=None):
+        return None
+
+    async def fake_execute(cmd, timeout=None, stall_timeout=None, **kwargs):
+        return b"", b""
+
+    monkeypatch.setattr(runner, "_acquire_nvenc_slot", fake_acquire)
+    monkeypatch.setattr(runner, "_release_nvenc_slot", fake_release)
+    monkeypatch.setattr(runner, "_execute_subprocess", fake_execute)
+    monkeypatch.setattr("sever.core.ffmpeg.get_nvenc_candidate_gpus", lambda **kwargs: [0])
+    monkeypatch.setattr("sever.core.ffmpeg.pick_best_nvenc_gpu", lambda: 0)
+
+    await runner._run_command(
+        ["ffmpeg", "-i", "in.mp4", "-c:v", "h264_nvenc", "out.mp4"],
+        timeout=7200,
+    )
+
+    assert captured["ttl"] >= 7200

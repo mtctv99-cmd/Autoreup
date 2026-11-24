@@ -153,7 +153,11 @@ class FinalConcatWorker(StageWorkerBase):
                 if sticker:
                     tmp_sticker = str(Path(get_scratch_dir()) / f"sever-sticker-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
                     if sticker["mode"] == "sprite_trucks":
-                        out_w, out_h = await self._ffmpeg.get_dimensions(target_src)
+                        try:
+                            dims = await self._ffmpeg.get_dimensions(target_src)
+                            out_w, out_h = int(dims[0]), int(dims[1])
+                        except (TypeError, ValueError, IndexError):
+                            out_w, out_h = 0, 0
                         if out_w > 0 and out_h > 0:
                             scaled_font = max(16, round(int(sticker.get("font_size", 32)) * out_h / 1080.0))
                             sprite_height = max(18, round(scaled_font * float(sticker.get("sprite_height_font_ratio", 1.88))))

@@ -70,7 +70,10 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
             if c[0] not in (exclude or set())
             and ((c[0] == 0 and c[1] >= 2000.0) or (c[0] == 1 and c[1] >= 1200.0))
         ]
-        eligible.sort(key=lambda c: (0 if c[0] == 1 else 1, c[2], -c[1]))
+        # Prefer the GPU with the lowest encoder load, then the most free
+        # VRAM. Ties go to GPU 0 (x16 on this host), so a busy or narrow-link
+        # GPU 1 does not keep attracting new sessions.
+        eligible.sort(key=lambda c: (c[2], -c[1], 0 if c[0] == 0 else 1))
         res = [c[0] for c in eligible]
         if not res and fallback is not None and (not exclude or fallback not in exclude):
             return [fallback]
@@ -83,11 +86,11 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
 
 
 def pick_best_nvenc_gpu(fallback: int = 1) -> int:
-    """Pick the first eligible GPU with a free NVENC slot (1 before 0).
+    """Pick the least-loaded eligible NVENC GPU.
 
-    The candidate list is already ordered GPU 1 then GPU 0. Without this check
-    every render pins GPU 1 even when its slot pool is full, so GPU 0 never
-    gets used.
+    The candidate list is already ordered by encoder load and free VRAM;
+    ties keep that order (GPU 0 first). Without the slot check every render
+    pins one GPU even when its slot pool is full.
     """
     candidates = get_nvenc_candidate_gpus()
     if not candidates:
@@ -107,7 +110,7 @@ def pick_best_nvenc_gpu(fallback: int = 1) -> int:
                 pipe.exists(f"ffmpeg_nvenc:slot:gpu{gpu}:{slot}")
             used = sum(1 for hit in pipe.execute() if hit)
             used_map[gpu] = used
-            # Least-loaded GPU; ties keep the candidate order (GPU 1 before 0).
+            # Least-loaded GPU; ties keep the candidate order.
             if best_used is None or used < best_used:
                 best_gpu, best_used = gpu, used
         logger.info("NVENC picker: candidates=%s used=%s picked=%s", candidates, used_map, best_gpu)

@@ -75,7 +75,7 @@ class FFmpegRunner:
         token = f"{my_pid}:{uuid.uuid4().hex}"
         start_time = time.time()
         gpu_prefix = f"gpu{gpu_index}:" if gpu_index is not None else ""
-        safe_ttl = min(1800, max(60, ttl))
+        safe_ttl = min(12 * 3600, max(60, ttl))
 
         while time.time() - start_time < max_wait:
             for slot_id in range(1, max_slots + 1):
@@ -242,7 +242,10 @@ class FFmpegRunner:
                     target_gpu = int(cmd[cmd.index("-gpu") + 1])
                 except (ValueError, IndexError):
                     pass
-            ttl = min(1800, int(timeout or _FFMPEG_MAX_TIMEOUT))
+            # Keep the slot for the whole encode. A long speed/sticker job
+            # outlives a 30-minute lease; expiring it made the picker think
+            # the GPU was free and over-subscribe it.
+            ttl = max(1800, int(timeout or _FFMPEG_MAX_TIMEOUT))
             # Wait up to 45s for slot so worker yields to GPU queue rather than instantly dropping to CPU
             slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=45.0, gpu_index=target_gpu)
             if slot_id is None and token is None:
