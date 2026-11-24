@@ -26,7 +26,7 @@ from typing import Optional
 from sever.adapters import DownloadAdapter
 from sever.config.dynamic import get_worker_bilibili_profile_override
 from sever.config.runtime_settings import get_bilibili_tier_config
-from sever.config.static import get_backpressure_chunk_threshold
+from sever.config.static import get_backpressure_chunk_threshold, get_download_speed
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.data.db import BilibiliAccountDB
@@ -181,8 +181,8 @@ class DownloadWorker(StageWorkerBase):
         )
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
-        """Luôn giảm tốc video tải về xuống 0.9x làm baseline cho STT và TTS, cắt intro nếu có cấu hình."""
-        speed = 0.9
+        """Slow downloaded video to the configured baseline (default 0.85) for STT/TTS headroom."""
+        speed = get_download_speed()
         source = Path(video_path)
         intro_trim_seconds = 0.0
         if job_id:

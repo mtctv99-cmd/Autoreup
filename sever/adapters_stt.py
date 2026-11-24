@@ -496,7 +496,8 @@ class STTAdapter:
     # 600ms (was 250) keeps the fragment/char/duration guards but stops the
     # recogniser's sub-word pieces from becoming separate TTS lines.
     _MERGE_MAX_GAP_MS = 600
-    _MERGE_TARGET_SECONDS = 4.0
+    _MERGE_TARGET_SECONDS = 4.5
+    _MERGE_MIN_SECONDS = 1.2
     _MERGE_MAX_CHARS = 24
     _MERGE_SHORT_DURATION = 0.8
     _MERGE_SHORT_CHARS = 3
@@ -619,7 +620,9 @@ class STTAdapter:
         if len(segments) < 2:
             return segments
 
-        no_merge_punctuation = frozenset("。！？.!?，,；;：:、")
+        # Strong sentence stops stay hard; comma-like marks are soft boundaries
+        # so a 80-300ms fragment never becomes its own TTS line.
+        hard_punctuation = frozenset("。！？.!?")
         merged: List[Dict[str, Any]] = [dict(segments[0])]
         for seg in segments[1:]:
             prev = merged[-1]
@@ -629,7 +632,7 @@ class STTAdapter:
             combined_chars = len(prev_text) + len(seg_text)
             combined_secs = float(seg.get("end", 0.0)) - float(prev.get("start", 0.0))
 
-            if prev_text and prev_text[-1] in no_merge_punctuation:
+            if prev_text and prev_text[-1] in hard_punctuation:
                 merged.append(dict(seg))
                 continue
 
@@ -642,10 +645,12 @@ class STTAdapter:
                 or len(seg_text) <= self._MERGE_SHORT_CHARS
             )
 
+            prev_too_short = float(prev.get("duration") or 0.0) < self._MERGE_MIN_SECONDS
+            seg_too_short = float(seg.get("duration") or 0.0) < self._MERGE_MIN_SECONDS
             if (
                 prev_text
                 and seg_text
-                and (prev_is_fragment or seg_is_fragment)
+                and (prev_is_fragment or seg_is_fragment or prev_too_short or seg_too_short)
                 and 0.0 <= gap_ms <= self._merge_gap_limit_ms()
                 and combined_chars <= self._MERGE_MAX_CHARS
                 and combined_secs <= self._MERGE_TARGET_SECONDS

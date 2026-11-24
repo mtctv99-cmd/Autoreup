@@ -330,15 +330,17 @@ def test_stt_adapter_merges_fragmented_short_segments() -> None:
     assert segments[0]["end"] == 28.44
 
 
-def test_stt_adapter_merge_does_not_merge_across_comma() -> None:
+def test_stt_adapter_merge_allows_short_fragment_after_comma() -> None:
     adapter = STTAdapter()
 
-    # Segment ending with ， must NOT merge with next fragment
+    # Comma is a soft boundary: a 240ms fragment must merge so TTS never
+    # receives a standalone sub-second line.
     segments = adapter._merge_fragmented_segments(
         [_frag("犯我莫北者，", 26.82, 28.06), _frag("杀", 28.20, 28.44)]
     )
 
-    assert len(segments) == 2
+    assert len(segments) == 1
+    assert segments[0]["text"] == "犯我莫北者，杀"
 
 
 def test_stt_adapter_merge_respects_large_silence_gap() -> None:

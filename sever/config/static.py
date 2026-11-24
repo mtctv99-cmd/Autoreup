@@ -114,6 +114,12 @@ def _get_positive_float_env(name: str, default: float) -> float:
     return value
 
 
+def get_download_speed() -> float:
+    """Baseline slowdown after download; leaves room for Vietnamese TTS."""
+    value = _get_positive_float_env("SEVER_DOWNLOAD_SPEED", 0.85)
+    return min(1.0, max(0.5, value))
+
+
 settings = SimpleNamespace(
     REDIS_HOST=os.getenv("REDIS_HOST", _DEFAULT_REDIS_HOST),
     REDIS_PORT=_get_positive_int_env("REDIS_PORT", _DEFAULT_REDIS_PORT),
