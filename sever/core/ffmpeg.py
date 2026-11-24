@@ -898,6 +898,85 @@ class FFmpegRunner:
         os.replace(tmp_output, output_path)
         return True
 
+    @staticmethod
+    def sprite_trucks_filter(
+        count: int = 4,
+        sprite_height: int = 56,
+        spacing_seconds: float = 4.0,
+        travel_seconds: float = 6.0,
+    ) -> str:
+        """Four sprite copies traverse the full width, spaced by seconds."""
+        count = max(1, int(count))
+        height = max(2, int(sprite_height) - (int(sprite_height) % 2))
+        spacing = max(0.1, float(spacing_seconds))
+        travel = max(0.5, float(travel_seconds))
+        split_labels = "".join(f"[s{i}]" for i in range(count))
+        chain = (
+            f"[1:v]scale=-2:{height}:flags=lanczos,format=rgba,"
+            f"split={count}{split_labels};"
+        )
+        prev = "[0:v]"
+        for i in range(count):
+            start = i * spacing
+            x_expr = (
+                f"if(lt(t,{start:.3f}),-w,"
+                f"-w+(W+w)*(t-{start:.3f})/{travel:.3f})"
+            )
+            out = "[vout]" if i == count - 1 else f"[o{i}]"
+            chain += (
+                f"{prev}[s{i}]overlay=x='{x_expr}':y=H-h:"
+                f"enable='gte(t,{start:.3f})':eval=frame{out};"
+            )
+            prev = out
+        return chain.rstrip(";")
+
+    async def overlay_sprite_trucks(
+        self,
+        input_path: str,
+        sprite_path: str,
+        output_path: str,
+        *,
+        count: int = 4,
+        sprite_height: int = 56,
+        spacing_seconds: float = 4.0,
+        travel_seconds: float = 6.0,
+    ) -> bool:
+        """Overlay repeated truck sprites across the full frame bottom."""
+        duration = await self.get_duration(input_path)
+        filter_complex = self.sprite_trucks_filter(
+            count=count,
+            sprite_height=sprite_height,
+            spacing_seconds=spacing_seconds,
+            travel_seconds=travel_seconds,
+        )
+        encoder = self._hw_encoder()
+        tmp_output = f"{output_path}.part{Path(output_path).suffix}"
+        cmd = [
+            self.ffmpeg_path, "-y", "-i", input_path,
+            "-loop", "1", "-framerate", "30", "-i", sprite_path,
+            "-filter_complex", filter_complex,
+            "-map", "[vout]", "-map", "0:a?",
+            "-c:v", encoder, "-pix_fmt", "yuv420p", "-c:a", "copy",
+        ]
+        if duration > 0:
+            cmd.extend(["-t", f"{duration:.3f}"])
+        cmd.append(tmp_output)
+        timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
+        try:
+            await self._run_command(cmd, timeout=timeout)
+        except Exception as exc:
+            logger.error("overlay_sprite_trucks: ffmpeg failed for %s: %s", input_path, exc)
+            try:
+                Path(tmp_output).unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+        if not Path(tmp_output).exists() or Path(tmp_output).stat().st_size == 0:
+            logger.error("overlay_sprite_trucks: no output produced for %s", input_path)
+            return False
+        os.replace(tmp_output, output_path)
+        return True
+
     async def overlay_looping_gif(
         self,
         input_path: str,

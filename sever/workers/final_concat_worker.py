@@ -152,7 +152,23 @@ class FinalConcatWorker(StageWorkerBase):
                 sticker = await self._resolve_sticker_config(stage_input.job_id)
                 if sticker:
                     tmp_sticker = str(Path(get_scratch_dir()) / f"sever-sticker-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
-                    if sticker["mode"] == "full_frame":
+                    if sticker["mode"] == "sprite_trucks":
+                        out_w, out_h = await self._ffmpeg.get_dimensions(target_src)
+                        if out_w > 0 and out_h > 0:
+                            scaled_font = max(16, round(int(sticker.get("font_size", 32)) * out_h / 1080.0))
+                            sprite_height = max(18, round(scaled_font * float(sticker.get("sprite_height_font_ratio", 1.88))))
+                        else:
+                            sprite_height = max(18, round(float(out_h or 720) * 0.055))
+                        ok = await self._ffmpeg.overlay_sprite_trucks(
+                            target_src,
+                            sticker["path"],
+                            tmp_sticker,
+                            count=int(sticker.get("count", 4)),
+                            sprite_height=sprite_height,
+                            spacing_seconds=float(sticker.get("spacing_seconds", 4.0)),
+                            travel_seconds=float(sticker.get("travel_seconds", 6.0)),
+                        )
+                    elif sticker["mode"] == "full_frame":
                         ok = await self._ffmpeg.overlay_full_frame_chroma(
                             target_src,
                             sticker["path"],
@@ -270,7 +286,9 @@ class FinalConcatWorker(StageWorkerBase):
                 return None
             mode = str(cfg.get("mode") or "corner").lower()
             default_path = (
-                "data/assets/xe_rac_green.mp4" if mode == "full_frame" else "data/assets/sticker.gif"
+                "data/assets/truck_sprite.png" if mode == "sprite_trucks"
+                else "data/assets/xe_rac_green.mp4" if mode == "full_frame"
+                else "data/assets/sticker.gif"
             )
             raw_path = str(cfg.get("path") or default_path)
             path = Path(raw_path)
@@ -285,7 +303,16 @@ class FinalConcatWorker(StageWorkerBase):
                 "position": str(cfg.get("position") or "top-left"),
                 "margin": int(cfg.get("margin", 0) or 0),
             }
-            if mode == "full_frame":
+            if mode == "sprite_trucks":
+                subtitle_cfg = profile.get("subtitle") if isinstance(profile.get("subtitle"), dict) else {}
+                result.update({
+                    "count": int(cfg.get("sprite_count", 4)),
+                    "spacing_seconds": float(cfg.get("sprite_spacing_seconds", 4.0)),
+                    "travel_seconds": float(cfg.get("sprite_travel_seconds", 6.0)),
+                    "sprite_height_font_ratio": float(cfg.get("sprite_height_font_ratio", 1.88)),
+                    "font_size": int(subtitle_cfg.get("font_size", 32) or 32),
+                })
+            elif mode == "full_frame":
                 result.update({
                     "width_ratio": float(cfg.get("width_ratio", 0.8)),
                     "full_frame_position": str(cfg.get("full_frame_position") or "bottom"),
