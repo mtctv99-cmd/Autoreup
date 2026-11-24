@@ -18,6 +18,12 @@ def _worker(redis: _FakeRedis) -> WatcherWorker:
     return worker
 
 
+@pytest.fixture(autouse=True)
+def _ignore_real_browser_profiles(monkeypatch):
+    # Unit tests use synthetic channel ids; do not consult the production DB.
+    monkeypatch.setattr(WatcherWorker, "_known_upload_channel_ids", staticmethod(lambda: set()))
+
+
 def test_watcher_string_command_handlers_are_explicit() -> None:
     assert set(WatcherWorker.string_command_handlers()) == {"SCAN", "DRIP"}
 

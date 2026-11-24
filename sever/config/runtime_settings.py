@@ -103,12 +103,10 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
             "interp": "tetrahedral",
         },
     },
-    "output_scale": 480,
     "zoom": 1.0,
     "flip": False,
     "remove_sub": True,
     "remove_watermark": True,
-    "background_blur": True,
     "blur_regions": [],
     "logo": {
         "enabled": True,
@@ -119,12 +117,16 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
         "margin_h": 0,
         "margin_v": 0,
     },
-    # GIF sticker ở final_concat: lặp suốt video, sát góc trên phải.
+    # Sticker ở final_concat: mặc định phông xanh full-frame, xe chạy ngang sát đáy.
     "sticker": {
         "enabled": True,
-        "path": "data/assets/sticker.gif",
-        "position": "top-right",
-        "height_ratio": 0.25,
+        "mode": "full_frame",
+        "path": "data/assets/xe_rac_green_4x.mp4",
+        "full_frame_position": "bottom",
+        "width_ratio": 1.0,
+        "key_color": "0x00FF00",
+        "similarity": 0.12,
+        "blend": 0.06,
         "margin": 0,
     },
     "lip_sync": {"enabled": False},

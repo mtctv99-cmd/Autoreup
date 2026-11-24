@@ -1,4 +1,4 @@
-"""Standalone YouTube resumable upload prototype; never invoked by the queue.
+"""YouTube resumable uploads with persistent state for the upload queue.
 
 Use one state DB per upload in an owner-only POSIX directory. The session URL is
 a bearer credential. Never delete, rename, copy, or replace live state or lock
@@ -66,6 +66,28 @@ def _quota_exhausted(body) -> bool:
         ))
     except TypeError:
         return False
+
+
+def _init_error(code, body):
+    # Only report known reason codes; Google response text may contain secrets.
+    known = {
+        "uploadLimitExceeded", "quotaExceeded", "rateLimitExceeded",
+        "userRateLimitExceeded", "forbidden", "youtubeSignupRequired",
+        "badRequest", "invalidMetadata", "invalidTitle", "invalidDescription",
+        "invalidTags", "invalidScheduledPublishingTime",
+        "insufficientPermissions", "authError", "backendError", "serviceUnavailable",
+    }
+    try:
+        data = json.loads(body)
+        reasons = [item.get("reason") for item in data.get("error", {}).get("errors", [])
+                   if isinstance(item, dict)]
+        reason = next((item for item in reasons if item in known), None)
+    except (ValueError, TypeError, AttributeError):
+        reason = None
+    if _quota_exhausted(body):
+        return f"quotaExceeded: YouTube API daily quota exhausted (HTTP {code}); reconcile manually"
+    detail = f", reason={reason}" if reason else ""
+    return f"Session creation outcome unknown (HTTP {code}{detail}); reconcile manually"
 
 
 def _json(data):
@@ -171,7 +193,7 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
             raise UploadError("Video changed during upload; reconcile manually")
 
     check_file()
-    identity = {"path": str(path), "size": size, "sha256": digest,
+    identity = {"size": size, "sha256": digest,
                 "channel_id": channel_id, "title": title, "description": description,
                 "publish_at": schedule, "privacy": expected_privacy, "tags": list(tags or [])}
 
@@ -187,8 +209,20 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
             db.execute("CREATE TABLE IF NOT EXISTS upload (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
             row = db.execute("SELECT data FROM upload WHERE id = 1").fetchone()
             state = json.loads(row[0]) if row else None
-            if state and state["identity"] != identity:
-                raise UploadError("Upload state does not match file or metadata; reconcile manually")
+
+            def save():
+                db.execute("INSERT OR REPLACE INTO upload (id, data) VALUES (1, ?)", (json.dumps(state),))
+                db.commit()
+
+            if state:
+                stored_identity = dict(state.get("identity") or {})
+                stored_identity.pop("path", None)  # old states keyed by volatile queue path
+                if stored_identity != identity:
+                    raise UploadError("Upload state does not match file or metadata; reconcile manually")
+                if "path" in (state.get("identity") or {}):
+                    state["identity"] = identity
+                    save()
+
             def check_schedule():
                 if publish_at is not None and publish_at.astimezone(timezone.utc) <= datetime.now(timezone.utc) + SCHEDULE_BUFFER:
                     raise UploadError("publish_at must be in the future with 15-minute safety buffer; reconcile manually")
@@ -196,17 +230,13 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
             if not state or state["phase"] != "complete":
                 check_schedule()
 
-            def save():
-                db.execute("INSERT OR REPLACE INTO upload (id, data) VALUES (1, ?)", (json.dumps(state),))
-                db.commit()
-
+            init_attempts = 0
             if state and state["phase"] == "initiating":
-                # The session URL was never stored, so no byte reached YouTube
-                # and no video exists. A retry that died mid-initiation must not
-                # park the entry forever: drop the state and initiate again
-                # (a duplicate session is harmless, a duplicate video is not).
-                db.execute("DELETE FROM upload WHERE id = 1")
-                db.commit()
+                init_attempts = int(state.get("init_attempts") or 0) + 1
+                if init_attempts > 3:
+                    raise UploadError("Session creation outcome unknown after 3 attempts; reconcile manually")
+                # No bytes were PUT before Location was stored; a lost response
+                # can only leave an empty orphan session, so re-init is safe.
                 state = None
             form = urllib.parse.urlencode({"client_id": client_id, "client_secret": client_secret,
                                           "refresh_token": refresh_token, "grant_type": "refresh_token"}).encode()
@@ -223,7 +253,7 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
             if not state:
                 check_schedule()
                 check_file()
-                state = {"identity": identity, "phase": "initiating", "offset": 0}
+                state = {"identity": identity, "phase": "initiating", "offset": 0, "init_attempts": init_attempts}
                 save()  # Must precede POST: even a lost response may have created a session.
                 snippet = {"title": title, "description": description}
                 if tags:
@@ -233,11 +263,12 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                                        else {"privacyStatus": expected_privacy})}
                 headers = {**auth, "Content-Type": "application/json; charset=UTF-8",
                            "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/*"}
-                code, headers, init_body = request("POST", INIT, headers, json.dumps(metadata).encode())
+                try:
+                    code, headers, init_body = request("POST", INIT, headers, json.dumps(metadata).encode())
+                except (OSError, TimeoutError) as exc:
+                    raise UploadError("Session creation outcome unknown; reconcile manually") from exc
                 if code not in (200, 201):
-                    if _quota_exhausted(init_body):
-                        raise UploadError("quotaExceeded: YouTube API daily quota exhausted")
-                    raise UploadError("Session creation outcome unknown; reconcile manually")
+                    raise UploadError(_init_error(code, init_body))
                 state["session_url"] = _session_url(_header(headers, "Location"))
                 state["phase"] = "uploading"
                 save()

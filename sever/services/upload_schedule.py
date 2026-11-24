@@ -239,7 +239,7 @@ def compact_channel_pending(
     channel_id: str,
     now_utc: datetime | None = None,
     *,
-    min_lead_minutes: int = 20,
+    min_lead_minutes: int = 30,
     search_days: int = 60,
 ) -> int:
     """Auto-compact and defragment pending schedule slots for a channel.
@@ -265,6 +265,7 @@ def compact_channel_pending(
             continue
         if m.get("upload_immediately") is True:
             continue
+        next_attempt = _to_utc_instant(m.get("next_attempt_at"))
         pending_items.append((p, m))
 
     if not pending_items:
@@ -300,7 +301,32 @@ def compact_channel_pending(
     latest_locked_ep: dict[str, dict[int, datetime]] = {}
     day_counts: dict[Any, int] = {}
 
-    for st in ("done", "uploading"):
+    def _lock_slot(m: dict[str, Any]) -> None:
+        sched = m.get("scheduled_time")
+        if not sched:
+            return
+        instant = _to_utc_instant(sched)
+        if instant is None:
+            return
+        slot_dt = instant.astimezone(tz)
+        if slot_dt < min_slot_time:
+            return
+        locked_slots.add(slot_dt)
+        d = slot_dt.date()
+        day_counts[d] = day_counts.get(d, 0) + 1
+
+        skey = str(m.get("series_key") or "")
+        ep_val = m.get("episode_number")
+        try:
+            ep_int = int(ep_val) if ep_val is not None and int(ep_val) > 0 else None
+        except (TypeError, ValueError):
+            ep_int = None
+        if ep_int is None:
+            ep_int = extract_episode_from_title(m.get("title") or "")
+        if skey and ep_int is not None:
+            latest_locked_ep.setdefault(skey, {})[ep_int] = slot_dt
+
+    for st in ("done", "uploading", "failed"):
         sdir = channel_dir / st
         if not sdir.exists():
             continue
@@ -309,28 +335,16 @@ def compact_channel_pending(
                 m = json.loads(p.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
-            sched = m.get("scheduled_time")
-            if not sched:
-                continue
-            instant = _to_utc_instant(sched)
-            if instant is None:
-                continue
-            slot_dt = instant.astimezone(tz)
-            if slot_dt >= min_slot_time:
-                locked_slots.add(slot_dt)
-                d = slot_dt.date()
-                day_counts[d] = day_counts.get(d, 0) + 1
+            _lock_slot(m)
 
-                skey = str(m.get("series_key") or "")
-                ep_val = m.get("episode_number")
-                try:
-                    ep_int = int(ep_val) if ep_val is not None and int(ep_val) > 0 else None
-                except (TypeError, ValueError):
-                    ep_int = None
-                if ep_int is None:
-                    ep_int = extract_episode_from_title(m.get("title") or "")
-                if skey and ep_int is not None:
-                    latest_locked_ep.setdefault(skey, {})[ep_int] = slot_dt
+    kept_pending: list[tuple[Path, dict[str, Any]]] = []
+    for p, m in pending_items:
+        next_attempt = _to_utc_instant(m.get("next_attempt_at"))
+        if next_attempt and next_attempt > now:
+            _lock_slot(m)
+        else:
+            kept_pending.append((p, m))
+    pending_items = kept_pending
 
     def _item_key(item: tuple[Path, dict[str, Any]]):
         _, m = item

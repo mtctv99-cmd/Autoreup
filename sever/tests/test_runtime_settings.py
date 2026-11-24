@@ -369,7 +369,8 @@ async def test_render_profile_merges_web_default_overrides(monkeypatch: pytest.M
     # Untouched keys still come from the hardcoded base
     assert cfg["subtitle"]["font_family"] == "Arial"
     assert cfg["workflow"] == {"mode": "tts_dubbed"}
-    assert cfg["output_scale"] == 480
+    assert "output_scale" not in cfg
+    assert "background_blur" not in cfg
 
 
 @pytest.mark.asyncio

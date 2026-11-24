@@ -197,32 +197,86 @@ def _safe_to_restore(profile_dir: Path) -> bool:
 
 def backup_cookie_db_if_valid(cookie_db: Path, backup_db: Path, platform: str) -> bool:
     """Consistently snapshot a valid, quiesced Chrome cookie DB."""
-    if cookies_wal_active(cookie_db.parent.parent) or not _is_cookie_db_valid(cookie_db, platform):
+    profile_dir = cookie_db.parent.parent
+    from sever.services.browser_broker import Liveness
+
+    if (
+        cookies_wal_active(profile_dir)
+        or _profile_owner(profile_dir) is not Liveness.DEAD
+        or not _is_cookie_db_valid(cookie_db, platform)
+    ):
         return False
     backup_db.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp_name = tempfile.mkstemp(prefix=f".{backup_db.name}.", dir=backup_db.parent)
-    os.close(fd)
-    temp_db = Path(temp_name)
+    temp_db = None
+    lock = None
     try:
+        # ponytail: coordinates cooperating backup writers only; use a shared
+        # profile lease if browser launches and restores also need exclusion.
+        lock = sqlite3.connect(backup_db.parent / ".cookie_backup.lock", timeout=0)
+        lock.execute("BEGIN EXCLUSIVE")
+        before = cookie_db.stat()
+        fd, temp_name = tempfile.mkstemp(prefix=f".{backup_db.name}.", dir=backup_db.parent)
+        os.close(fd)
+        temp_db = Path(temp_name)
         source = sqlite3.connect(f"file:{cookie_db}?mode=ro", uri=True)
-        destination = sqlite3.connect(temp_db)
         try:
-            source.backup(destination)
+            destination = sqlite3.connect(temp_db)
+            try:
+                source.backup(destination)
+            finally:
+                destination.close()
         finally:
-            destination.close()
             source.close()
-        if not _is_cookie_db_valid(temp_db, platform):
+        after = cookie_db.stat()
+        if (
+            (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns)
+            or cookies_wal_active(profile_dir)
+            or _profile_owner(profile_dir) is not Liveness.DEAD
+            or not _is_cookie_db_valid(temp_db, platform)
+        ):
             return False
         os.replace(temp_db, backup_db)
         return True
     except (OSError, sqlite3.Error):
-        logger.exception("Failed creating cookie backup %s", backup_db)
+        logger.debug("Failed creating cookie backup %s", backup_db, exc_info=True)
         return False
     finally:
-        try:
-            temp_db.unlink(missing_ok=True)
-        except OSError:
-            pass
+        if lock is not None:
+            lock.close()
+        if temp_db is not None:
+            try:
+                temp_db.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def restore_cookie_db_atomic(backup_db: Path, cookie_db: Path) -> bool:
+    """Replace ``cookie_db`` with ``backup_db`` via a same-dir temp copy + os.replace.
+
+    Caller must already have cleared the owner/WAL and missing/torn guards;
+    this helper never decides whether a restore is safe. Copying to a temp
+    file in the destination dir keeps the rename on one filesystem, so a
+    reader either sees the old DB or the complete new one — never a partial
+    cookie store. Neither cookie values nor backup contents are logged.
+    """
+    temp_db = None
+    try:
+        cookie_db.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(prefix=f".{cookie_db.name}.", dir=cookie_db.parent)
+        os.close(fd)
+        temp_db = Path(temp_name)
+        shutil.copy2(backup_db, temp_db)
+        os.replace(temp_db, cookie_db)
+        return True
+    except OSError as exc:
+        logger.warning("cookie restore failed for %s: %s", cookie_db, exc)
+        return False
+    finally:
+        if temp_db is not None:
+            try:
+                temp_db.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _is_backup_too_old(bak: Path, max_age_seconds: float = 86400 * 30) -> bool:
@@ -245,7 +299,12 @@ def _is_backup_too_old(bak: Path, max_age_seconds: float = 86400 * 30) -> bool:
     return False
 
 
-def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | None = None) -> bool:
+def tiktok_browser_profile_has_session(
+    profile_path: str,
+    devtools_port: int | None = None,
+    *,
+    allow_restore: bool = False,
+) -> bool:
     """Return True when the profile carries an unexpired TikTok ``sessionid``.
 
     Used as a cheap pre-check before launching the uploader browser. It must
@@ -258,8 +317,10 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
     The DevTools fast path is still tried first when *devtools_port* is set so
     callers that already have a live browser can confirm the session via
     Network.getCookies; on failure we fall back to the on-disk presence check.
-    If the active ``Cookies`` file lost the session but ``Cookies.last_valid.bak``
-    or ``Cookies.Cookies.bak`` has an unexpired session, it auto-restores from backup.
+    Read-only by default: an upload-readiness check must not write to the
+    profile. Only a caller passing ``allow_restore=True`` may attempt a restore,
+    and even then only into a missing/torn (<1024-byte) active DB with a dead
+    owner and no hot WAL.
     """
     if devtools_port is not None and _read_tiktok_session_from_devtools(devtools_port):
         return True
@@ -286,9 +347,18 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
                 pass
         return True
 
-    if not cookies_replace_allowed(Path(profile_path)):
+    if not allow_restore:
+        # Read-only caller (external upload readiness, upload pre-check): never
+        # mutate the profile. A stale backup copied over an intact DB resurrects
+        # sessions the platform already rejected.
+        logger.debug("tiktok_browser_profile_has_session: read-only check for %s", profile_path)
+        return False
+
+    # require_torn adds the missing/<1024-byte rule on top of the owner/WAL
+    # guard, so an intact active DB is never overwritten by a backup.
+    if not cookies_replace_allowed(Path(profile_path), require_torn=True):
         logger.info(
-            "browser_profile_sessions: refusing backup restore for %s — browser live/unknown or WAL hot",
+            "browser_profile_sessions: refusing backup restore for %s — browser live/unknown, WAL hot, or DB intact",
             profile_path,
         )
         return False
@@ -297,24 +367,18 @@ def tiktok_browser_profile_has_session(profile_path: str, devtools_port: int | N
         return False
 
     if _is_cookie_db_valid(backup_db, "tiktok"):
-        try:
-            shutil.copy2(backup_db, cookie_db)
-            logger.info("tiktok_browser_profile_has_session: auto-restored %s from backup", cookie_db)
+        if restore_cookie_db_atomic(backup_db, cookie_db):
+            logger.info("tiktok_browser_profile_has_session: restored %s from backup", cookie_db.name)
             return True
-        except Exception as exc:
-            logger.warning("tiktok_browser_profile_has_session: failed to restore backup %s: %s", backup_db, exc)
 
     if _is_backup_too_old(legacy_bak):
         return False
 
     if _is_cookie_db_valid(legacy_bak, "tiktok"):
-        try:
-            shutil.copy2(legacy_bak, cookie_db)
-            shutil.copy2(legacy_bak, backup_db)
-            logger.info("tiktok_browser_profile_has_session: auto-restored %s from legacy backup", cookie_db)
+        if restore_cookie_db_atomic(legacy_bak, cookie_db):
+            restore_cookie_db_atomic(legacy_bak, backup_db)
+            logger.info("tiktok_browser_profile_has_session: restored %s from legacy backup", cookie_db.name)
             return True
-        except Exception as exc:
-            logger.warning("tiktok_browser_profile_has_session: failed to restore legacy backup %s: %s", legacy_bak, exc)
 
     logger.debug("tiktok_browser_profile_has_session: no valid session in Cookies or backups for %s", profile_path)
     return False
@@ -822,7 +886,8 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     profile_id,
                 )
                 return False
-            shutil.copy2(backup_db, cookie_db)
+            if not restore_cookie_db_atomic(backup_db, cookie_db):
+                return False
             logger.info("refresh_profile_session: restored %s session from valid backup for %s", platform_key, profile_id)
             return True
 
@@ -916,7 +981,7 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     elif not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
                         try:
                             if not cookie_db.exists() or cookie_db.stat().st_size < 1024:
-                                shutil.copy2(backup_db, cookie_db)
+                                restore_cookie_db_atomic(backup_db, cookie_db)
                                 logger.info("refresh_profile_session: rolled back %s from valid backup after failed refresh", cookie_db)
                             else:
                                 logger.info("refresh_profile_session: active DB exists but rejected by server; manual login required for %s", profile_id)
@@ -925,8 +990,8 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
                     elif not _is_backup_too_old(legacy_bak, 86400 * 30) and _is_cookie_db_valid(legacy_bak, platform):
                         try:
                             if not cookie_db.exists() or cookie_db.stat().st_size < 1024:
-                                shutil.copy2(legacy_bak, cookie_db)
-                                shutil.copy2(legacy_bak, backup_db)
+                                restore_cookie_db_atomic(legacy_bak, cookie_db)
+                                restore_cookie_db_atomic(legacy_bak, backup_db)
                                 logger.info("refresh_profile_session: recovered %s from legacy backup after failed refresh", cookie_db)
                             else:
                                 logger.info("refresh_profile_session: active DB exists but rejected by server; manual login required for %s", profile_id)
@@ -952,17 +1017,11 @@ async def refresh_profile_session(platform: str, profile_id: str, profile_path: 
             )
             return False
         if not _is_backup_too_old(backup_db, 86400 * 30) and _is_cookie_db_valid(backup_db, platform):
-            try:
-                shutil.copy2(backup_db, cookie_db)
-                logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
-            except Exception:
-                pass
+            restore_cookie_db_atomic(backup_db, cookie_db)
+            logger.info("refresh_profile_session: rolled back %s from valid backup after exception", cookie_db)
         elif not _is_backup_too_old(legacy_bak, 86400 * 30) and _is_cookie_db_valid(legacy_bak, platform):
-            try:
-                shutil.copy2(legacy_bak, cookie_db)
-                logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)
-            except Exception:
-                pass
+            restore_cookie_db_atomic(legacy_bak, cookie_db)
+            logger.info("refresh_profile_session: recovered %s from legacy backup after exception", cookie_db)
         return False
 
 
@@ -970,16 +1029,16 @@ async def refresh_tiktok_profile_session(profile_id: str, profile_path: str | No
     return await refresh_profile_session("tiktok", profile_id, profile_path)
 
 
-async def refresh_all_browser_profiles() -> dict[str, bool]:
-    """Scan all browser profiles in DB (TikTok, YouTube, Facebook) and refresh their sessions."""
+def _browser_profile_rows() -> list[tuple[str, str, str, dict]]:
+    """Return (id, platform, name, config) for every login profile, skipping FB pages."""
     import sqlite3
 
     from sever.data.db import _DB_PATH as db_path
     if not Path(db_path).exists():
-        logger.warning("refresh_all_browser_profiles: DB not found at %s", db_path)
-        return {}
+        logger.warning("browser profile scan: DB not found at %s", db_path)
+        return []
 
-    profiles: list[tuple[str, str, str]] = []
+    profiles: list[tuple[str, str, str, dict]] = []
     try:
         conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
         try:
@@ -989,21 +1048,66 @@ async def refresh_all_browser_profiles() -> dict[str, bool]:
                 if not platform:
                     continue
                 try:
-                    cfg = json.loads(r[3] or "{}") if r[3] else {}
+                    parsed = json.loads(r[3] or "{}") if r[3] else {}
+                    cfg = parsed if isinstance(parsed, dict) else {}
                 except Exception:
                     cfg = {}
                 if platform.lower() == "facebook" and cfg.get("facebook_role") == "page":
                     continue
-                profiles.append((pid, platform, name))
+                profiles.append((pid, platform, name, cfg))
         finally:
             conn.close()
     except Exception as exc:
-        logger.warning("refresh_all_browser_profiles: DB read error: %s", exc)
-        return {}
+        logger.warning("browser profile scan: DB read error: %s", exc)
+        return []
+    return profiles
 
+def _resolve_contained_profile_dir(pid: str, cfg: dict) -> Path | None:
+    """Resolve profile dir inside data/browser_profiles (blocks traversal/symlink escape)."""
+    roots = [Path("data/browser_profiles"), Path(__file__).resolve().parents[2] / "data" / "browser_profiles"]
+    raw = str(cfg.get("profile_path") or cfg.get("path") or f"data/browser_profiles/{pid}").strip()
+    for base in roots:
+        if not base.exists():
+            continue
+        base_real = base.resolve()
+        cand = Path(raw) if Path(raw).is_absolute() else (base.parent.parent / raw if base != roots[0] else Path(raw))
+        if not cand.exists():
+            continue
+        cand_real = cand.resolve()
+        if base_real in cand_real.parents:
+            return cand_real
+    return None
+
+def backup_all_browser_profiles() -> dict[str, bool]:
+    """Snapshot valid cookie DBs without launching any browser.
+
+    Refreshes backup file mtime inside the 30-day restore window; does not
+    renew server-side session expiry.
+    """
+    results: dict[str, bool] = {}
+    for pid, platform, _, cfg in _browser_profile_rows():
+        pdir = _resolve_contained_profile_dir(pid, cfg)
+        if pdir is None:
+            continue
+        cookie_db = pdir / "Default" / "Cookies"
+        backup_db = pdir / "Default" / "Cookies.last_valid.bak"
+        try:
+            results[f"{platform}:{pid}"] = backup_cookie_db_if_valid(cookie_db, backup_db, platform)
+        except Exception as exc:
+            logger.warning("backup_all_browser_profiles: %s (%s) failed: %s", pid, platform, exc)
+            results[f"{platform}:{pid}"] = False
+    return results
+
+async def refresh_all_browser_profiles() -> dict[str, bool]:
+    """Scan all browser profiles in DB (TikTok, YouTube, Facebook) and refresh their sessions."""
     results = {}
-    for pid, platform, _ in profiles:
-        results[f"{platform}:{pid}"] = await refresh_profile_session(platform, pid)
+    for pid, platform, _, cfg in _browser_profile_rows():
+        # The configured profile_path is authoritative: refreshing the default
+        # data/browser_profiles/<id> would renew a different (or missing) dir.
+        pdir = _resolve_contained_profile_dir(pid, cfg)
+        results[f"{platform}:{pid}"] = await refresh_profile_session(
+            platform, pid, str(pdir) if pdir is not None else None
+        )
     return results
 
 

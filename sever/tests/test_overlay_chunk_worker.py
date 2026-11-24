@@ -108,7 +108,7 @@ def _make_worker(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_overlay_chunk_applies_youtube_default_zoom_1_3_and_mute(tmp_path, monkeypatch):
+async def test_overlay_chunk_keeps_youtube_native_frame_and_audio_policy(tmp_path, monkeypatch):
     worker = _make_worker(tmp_path)
     fake_video = tmp_path / "chunk_0.mp4"
     fake_video.write_bytes(b"video")
@@ -119,7 +119,7 @@ async def test_overlay_chunk_applies_youtube_default_zoom_1_3_and_mute(tmp_path,
             "platform": "youtube",
             "channel_name": "YT Channel",
             "language": "vi",
-            "zoom": None,  # unset -> should default to 1.3
+            "zoom": None,  # unset -> base render config zoom 1.0
         }
 
     monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_target)
@@ -136,15 +136,15 @@ async def test_overlay_chunk_applies_youtube_default_zoom_1_3_and_mute(tmp_path,
     worker._blackboard.get_segment_fields = AsyncMock(return_value={})
 
     inp = await worker.load_input({"job_id": "j1", "chunk_index": 0, "language": "vi"})
-    assert inp.render_config["zoom"] == 1.3
-    assert inp.render_config["target_aspect_ratio"] == "16:9"
+    assert inp.render_config["zoom"] == 1.0
+    assert inp.render_config["target_aspect_ratio"] == "original"
     assert inp.render_config["background_audio"]["enabled"] is False
     assert inp.render_config["background_audio"]["volume"] == "0"
     assert inp.render_config["flip"] is True
 
 
 @pytest.mark.asyncio
-async def test_overlay_chunk_applies_tiktok_3_4_ratio_and_audio(tmp_path, monkeypatch):
+async def test_overlay_chunk_keeps_tiktok_native_frame_and_audio(tmp_path, monkeypatch):
     worker = _make_worker(tmp_path)
     fake_video = tmp_path / "chunk_0.mp4"
     fake_video.write_bytes(b"video")
@@ -173,31 +173,24 @@ async def test_overlay_chunk_applies_tiktok_3_4_ratio_and_audio(tmp_path, monkey
 
     inp = await worker.load_input({"job_id": "j1", "chunk_index": 0, "language": "vi"})
     assert inp.render_config["zoom"] == 1.0
-    assert inp.render_config["target_aspect_ratio"] == "3:4"
+    assert inp.render_config["target_aspect_ratio"] == "original"
     assert inp.render_config["background_audio"]["enabled"] is True
     assert inp.render_config["background_audio"]["volume"] == "-20dB"
     assert inp.render_config["flip"] is False
 
 
-def test_target_dimensions_3_4_framing():
+def test_target_dimensions_keep_native_frame():
     from sever.services.overlay_render_service import OverlayRenderService
 
-    # 1. Vertical 9:16 (1080x1920) -> crops top/bottom to 3:4 (1080x1440)
+    # Aspect-ratio overrides are ignored: every source keeps its native frame.
     config_vert = {"_source_w": 1080, "_source_h": 1920, "target_aspect_ratio": "3:4"}
-    w, h = OverlayRenderService._target_dimensions(config_vert)
-    assert (w, h) == (1080, 1440)
-    assert w / h == 0.75  # 3:4
+    assert OverlayRenderService._target_dimensions(config_vert) == (1080, 1920)
 
-    # 2. Horizontal 16:9 (852x480) -> 3:4 canvas (852x1136)
     config_horiz = {"_source_w": 852, "_source_h": 480, "target_aspect_ratio": "3:4"}
-    w, h = OverlayRenderService._target_dimensions(config_horiz)
-    assert (w, h) == (852, 1136)
-    assert round(w / h, 2) == 0.75  # 3:4
+    assert OverlayRenderService._target_dimensions(config_horiz) == (852, 480)
 
-    # 3. YouTube (16:9) -> preserves source 852x480
     config_yt = {"_source_w": 852, "_source_h": 480, "target_aspect_ratio": "16:9"}
-    w, h = OverlayRenderService._target_dimensions(config_yt)
-    assert (w, h) == (852, 480)
+    assert OverlayRenderService._target_dimensions(config_yt) == (852, 480)
 
 
 @pytest.mark.asyncio

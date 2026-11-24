@@ -206,6 +206,9 @@ class OverlayChunkWorker(StageWorkerBase):
 
         render_profile_id = job_data.get("render_profile_id") or "0"
         render_config = await get_render_config(str(render_profile_id))
+        # Keep every video in its native frame. Platform policies below may
+        # change zoom/flip/audio, but must never switch the output to 3:4/16:9.
+        render_config["target_aspect_ratio"] = "original"
 
         # Check override zoom & remove_sub from target_channels
         raw_targets = job_data.get("target_channels", "")
@@ -225,28 +228,27 @@ class OverlayChunkWorker(StageWorkerBase):
                         lang_targets = [t for t in target_objs if str(t.get("language") or "vi").lower() == language.lower()]
                         first_target = lang_targets[0] if lang_targets else target_objs[0]
 
-                        # Platform resolution & policies:
-                        # - YouTube: default zoom 1.3 (unless overridden), 16:9 aspect ratio, original audio muted (volume=0)
-                        # - TikTok & Facebook: target aspect ratio 3:4 (9:16 vertical cropped top/bottom, 16:9 horizontal centered with blurred background),
-                        #   zoom 1.0 default, original background audio at -20dB
+                        # Aspect ratio stays "original" for every platform, but
+                        # audio and flip remain platform policy decisions.
                         check_targets = lang_targets if lang_targets else target_objs
                         platforms = {str(t.get("platform") or "").lower() for t in check_targets}
                         first_plat = str(first_target.get("platform") or "").lower()
 
                         target_zoom = first_target.get("zoom")
                         has_short_form = "tiktok" in platforms or "facebook" in platforms
+                        if target_zoom is not None:
+                            render_config["zoom"] = float(target_zoom)
+                        elif first_plat in ("tiktok", "facebook") or has_short_form:
+                            render_config.setdefault("zoom", 1.0)
+                        elif first_plat == "youtube" or "youtube" in platforms:
+                            render_config.setdefault("zoom", 1.3)
+                        else:
+                            render_config.setdefault("zoom", 1.0)
+
                         if first_plat in ("tiktok", "facebook") or has_short_form:
-                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
-                            # Facebook giữ nguyên khung hình gốc (không reframe 3:4);
-                            # TikTok vẫn xuất 3:4 như trước.
-                            render_config["target_aspect_ratio"] = "3:4" if "tiktok" in platforms else "original"
                             render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}
                         elif first_plat == "youtube" or "youtube" in platforms:
-                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.3
-                            render_config["target_aspect_ratio"] = "16:9"
                             render_config["background_audio"] = {"enabled": False, "volume": "0"}
-                        else:
-                            render_config["zoom"] = float(target_zoom) if target_zoom is not None else 1.0
 
                         if first_target.get("remove_sub") is not None:
                             render_config["remove_sub"] = bool(first_target["remove_sub"])
@@ -263,7 +265,7 @@ class OverlayChunkWorker(StageWorkerBase):
                         else:
                             # YouTube flips (chống bản quyền), các platform còn lại (TikTok, Facebook, v.v.) không lật
                             is_yt = first_plat == "youtube" or ("youtube" in platforms and not has_short_form)
-                            render_config["flip"] = True if is_yt else False
+                            render_config["flip"] = is_yt
             except Exception:
                 pass
 
@@ -297,7 +299,7 @@ class OverlayChunkWorker(StageWorkerBase):
     async def validate_preconditions(self, stage_input: OverlayChunkInput) -> None:
         if not stage_input.segments:
             logger.info(
-                "overlay_chunk: no TTS segments for job %s chunk %d; will render passthrough with reframe",
+                "overlay_chunk: no TTS segments for job %s chunk %d; will render passthrough in the native frame",
                 stage_input.job_id,
                 stage_input.chunk_index,
             )
@@ -309,7 +311,7 @@ class OverlayChunkWorker(StageWorkerBase):
         temp_output_path = str(output_path.with_name(f".{output_path.stem}.{uuid.uuid4().hex}.tmp{output_path.suffix}"))
         if not stage_input.segments:
             logger.info(
-                "overlay_chunk: no TTS segments for job %s chunk %d; rendering passthrough with reframe",
+                "overlay_chunk: no TTS segments for job %s chunk %d; rendering passthrough in the native frame",
                 stage_input.job_id, stage_input.chunk_index,
             )
         render_config = await self._prepare_dynamic_subtitle_regions(stage_input)

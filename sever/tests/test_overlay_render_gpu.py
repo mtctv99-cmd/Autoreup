@@ -13,6 +13,7 @@ def _service(monkeypatch, candidates: list[int], run_command: AsyncMock):
     from sever.core import hwaccel
 
     monkeypatch.setattr(hwaccel, "get_nvenc_candidate_gpus", lambda: candidates)
+    monkeypatch.setattr(hwaccel, "pick_best_nvenc_gpu", lambda: candidates[0] if candidates else 1)
     runner = SimpleNamespace(
         hwaccel=HWAccelConfig.for_encoder("h264_nvenc"),
         ffmpeg_path="ffmpeg",

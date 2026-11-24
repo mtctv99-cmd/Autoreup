@@ -817,6 +817,87 @@ class FFmpegRunner:
         )
         return filt, xy
 
+    @staticmethod
+    def full_frame_chroma_filter(
+        target_w: int,
+        target_h: int,
+        position: str = "bottom",
+        margin: int = 0,
+        key_color: str = "0x00FF00",
+        similarity: float = 0.12,
+        blend: float = 0.06,
+    ) -> str:
+        """Fit a chroma source inside the frame, key it, overlay across the frame."""
+        if position == "top":
+            xy = f"(W-w)/2:{margin}"
+        elif position == "center":
+            xy = f"(W-w)/2:(H-h)/2"
+        elif position == "top-right":
+            xy = f"W-w-{margin}:{margin}"
+        elif position == "bottom-right":
+            xy = f"W-w-{margin}:H-h-{margin}"
+        else:
+            xy = f"(W-w)/2:H-h-{margin}"
+        return (
+            f"[1:v]scale={target_w}:{target_h}:force_original_aspect_ratio=decrease:flags=lanczos,"
+            f"chromakey={key_color}:{similarity}:{blend},format=rgba[sticker];"
+            f"[0:v][sticker]overlay={xy}:format=auto[vout]"
+        )
+
+    async def overlay_full_frame_chroma(
+        self,
+        input_path: str,
+        video_path: str,
+        output_path: str,
+        *,
+        width_ratio: float = 0.8,
+        position: str = "bottom",
+        margin: int = 0,
+        key_color: str = "0x00FF00",
+        similarity: float = 0.12,
+        blend: float = 0.06,
+    ) -> bool:
+        """Overlay a looping chroma video across the whole frame, keeping audio."""
+        src_w, src_h = await self.get_dimensions(input_path)
+        if src_w <= 0 or src_h <= 0:
+            logger.error("overlay_full_frame_chroma: cannot read dimensions of %s", input_path)
+            return False
+        ratio = max(0.05, min(float(width_ratio), 1.0))
+        target_w = max(2, int(src_w * ratio))
+        target_h = max(2, int(src_h * ratio))
+        filter_complex = self.full_frame_chroma_filter(
+            target_w, target_h, position, margin,
+            key_color=key_color, similarity=similarity, blend=blend,
+        )
+        encoder = self._hw_encoder()
+        duration = await self.get_duration(input_path)
+        tmp_output = f"{output_path}.part{Path(output_path).suffix}"
+        cmd = [
+            self.ffmpeg_path, "-y", "-i", input_path,
+            "-stream_loop", "-1", "-i", video_path,
+            "-filter_complex", filter_complex,
+            "-map", "[vout]", "-map", "0:a?",
+            "-c:v", encoder, "-pix_fmt", "yuv420p", "-c:a", "copy",
+        ]
+        if duration > 0:
+            cmd.extend(["-t", f"{duration:.3f}"])
+        cmd.append(tmp_output)
+        timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
+        try:
+            await self._run_command(cmd, timeout=timeout)
+        except Exception as exc:
+            logger.error("overlay_full_frame_chroma: ffmpeg failed for %s: %s", input_path, exc)
+            try:
+                Path(tmp_output).unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+        if not Path(tmp_output).exists() or Path(tmp_output).stat().st_size == 0:
+            logger.error("overlay_full_frame_chroma: no output produced for %s", input_path)
+            return False
+        os.replace(tmp_output, output_path)
+        return True
+
     async def overlay_looping_gif(
         self,
         input_path: str,

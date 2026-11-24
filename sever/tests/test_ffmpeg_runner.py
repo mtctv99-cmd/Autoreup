@@ -54,6 +54,7 @@ async def test_ffmpeg_runner_retries_other_eligible_gpu_before_cpu(monkeypatch: 
     monkeypatch.setattr(runner, "_release_nvenc_slot", fake_release)
     monkeypatch.setattr(runner, "_execute_subprocess", fake_execute)
     monkeypatch.setattr("sever.core.ffmpeg.get_nvenc_candidate_gpus", lambda **kwargs: [1])
+    monkeypatch.setattr("sever.core.ffmpeg.pick_best_nvenc_gpu", lambda: 1)
 
     result = await runner._run_command(["ffmpeg", "-i", "in.mp4", "-c:v", "h264_nvenc", "out.mp4"])
 

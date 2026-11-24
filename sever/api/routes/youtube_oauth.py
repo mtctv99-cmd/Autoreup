@@ -5,7 +5,6 @@ import hashlib
 import html
 import ipaddress
 import json
-import os
 import logging
 import re
 import secrets
@@ -22,7 +21,7 @@ from cryptography.fernet import Fernet
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 
-from sever.config.static import get_redis_url, get_youtube_oauth_config
+from sever.config.static import get_redis_url, get_youtube_oauth_config, get_youtube_oauth_public_callback
 from sever.data.db import BrowserProfilesDB, get_db
 
 logger = logging.getLogger(__name__)
@@ -111,7 +110,7 @@ def _redirect_uri(request: Request, config: dict[str, str]) -> str:
     (see the Windows startup tunnel). ``SEVER_YT_OAUTH_PUBLIC_CALLBACK`` is the
     escape hatch for a public host once it is registered too.
     """
-    public_callback = os.environ.get("SEVER_YT_OAUTH_PUBLIC_CALLBACK", "").strip()
+    public_callback = get_youtube_oauth_public_callback().strip()
     return public_callback or config["redirect_uri"]
 
 

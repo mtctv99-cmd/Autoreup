@@ -67,3 +67,44 @@ if KEYS[4] and KEYS[4] ~= '' then
 end
 return 1
 """
+
+# quota:reserve v1 — check both ceilings and charge in one atomic step, so
+# concurrent uploads cannot spend the last slice twice.
+#   KEYS[1]   = quota hash key
+#   ARGV[1]   = channel/profile id
+#   ARGV[2]   = project-wide per-day upload limit
+#   ARGV[3]   = per-channel cap
+#   ARGV[4]   = read units to charge
+#   ARGV[5]   = key TTL seconds
+# Returns 1 when charged, 0 when denied.
+LUA_QUOTA_RESERVE = """
+-- quota:reserve v1
+local exhausted = redis.call('HGET', KEYS[1], 'exhausted')
+if exhausted and exhausted ~= '0' and exhausted ~= '' then return 0 end
+local total = tonumber(redis.call('HGET', KEYS[1], 'uploads') or '0')
+if total >= tonumber(ARGV[2]) then return 0 end
+local channel_field = 'ch:' .. ARGV[1]
+local used = tonumber(redis.call('HGET', KEYS[1], channel_field) or '0')
+if used >= tonumber(ARGV[3]) then return 0 end
+redis.call('HINCRBY', KEYS[1], 'uploads', 1)
+redis.call('HINCRBY', KEYS[1], channel_field, 1)
+redis.call('HINCRBY', KEYS[1], 'units', tonumber(ARGV[4]))
+redis.call('EXPIRE', KEYS[1], tonumber(ARGV[5]))
+return 1
+"""
+
+# quota:release v1 — refund a failed upload, never below zero.
+#   KEYS[1]   = quota hash key
+#   ARGV[1]   = channel/profile id
+#   ARGV[2]   = read units to refund
+LUA_QUOTA_RELEASE = """
+-- quota:release v1
+local function refund(field, amount)
+    local current = tonumber(redis.call('HGET', KEYS[1], field) or '0')
+    redis.call('HSET', KEYS[1], field, math.max(0, current - amount))
+end
+refund('uploads', 1)
+refund('ch:' .. ARGV[1], 1)
+refund('units', tonumber(ARGV[2]))
+return 1
+"""

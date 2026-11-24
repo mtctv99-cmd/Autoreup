@@ -29,6 +29,29 @@ class FakeRedis:
     async def expire(self, key, seconds):
         return True
 
+    async def eval(self, script, numkeys, *args):
+        key, profile_id = args[0], args[1]
+        bucket = self.data.setdefault(key, {})
+        if "quota:reserve v1" in script:
+            per_day, cap, units = int(args[2]), int(args[3]), int(args[4])
+            if bucket.get("exhausted") not in (None, "", "0"):
+                return 0
+            if int(bucket.get("uploads", 0)) >= per_day:
+                return 0
+            field = "ch:" + profile_id
+            if int(bucket.get(field, 0)) >= cap:
+                return 0
+            bucket["uploads"] = int(bucket.get("uploads", 0)) + 1
+            bucket[field] = int(bucket.get(field, 0)) + 1
+            bucket["units"] = int(bucket.get("units", 0)) + units
+            return 1
+        if "quota:release v1" in script:
+            units = int(args[2])
+            for field, amount in (("uploads", 1), ("ch:" + profile_id, 1), ("units", units)):
+                bucket[field] = max(0, int(bucket.get(field, 0)) - amount)
+            return 1
+        raise AssertionError("unexpected Lua script")
+
 
 DAY = datetime(2026, 11, 13, 5, tzinfo=timezone.utc)
 

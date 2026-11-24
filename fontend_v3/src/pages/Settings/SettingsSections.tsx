@@ -673,12 +673,10 @@ interface RenderOverlay {
 }
 
 interface RenderConfig {
-  output_scale: number;
   zoom: number;
   flip: boolean;
   remove_sub: boolean;
   remove_watermark: boolean;
-  background_blur: boolean;
   final_speed: number;
   render_engine: string;
   workflow: { mode: string };
@@ -694,12 +692,10 @@ interface RenderConfig {
 // Mirrors _DEFAULT_RENDER_CONFIG in sever/config/runtime_settings.py for the
 // fields editable here. Untouched keys are always re-merged on the backend.
 const RENDER_CONFIG_DEFAULTS: RenderConfig = {
-  output_scale: 480,
   zoom: 1.0,
   flip: false,
   remove_sub: true,
   remove_watermark: true,
-  background_blur: true,
   final_speed: 1.0,
   render_engine: "legacy_concat",
   workflow: { mode: "tts_dubbed" },
@@ -1031,16 +1027,13 @@ function DefaultConfigSection() {
         {/* Video */}
         <RcSectionHeader title="Video" />
         <RcGrid>
-          <RcNumber label="Output Scale (px)" value={rc.output_scale} step={10} onChange={(v) => patchTop("output_scale", v)} />
           <RcNumber label="Zoom" value={rc.zoom} step={0.05} onChange={(v) => patchTop("zoom", v)} />
           <RcNumber label="Final Speed" value={rc.final_speed} step={0.05} onChange={(v) => patchTop("final_speed", v)} />
-          <RcSelect label="Render Engine" value={rc.render_engine} options={["legacy_concat"]} onChange={(v) => patchTop("render_engine", v)} />
         </RcGrid>
         <RcBools>
           <RcBool label="Flip Video" checked={rc.flip} onChange={(v) => patchTop("flip", v)} />
           <RcBool label="Remove Original Subtitle" checked={rc.remove_sub} onChange={(v) => patchTop("remove_sub", v)} />
           <RcBool label="Remove Watermark / Logo" checked={rc.remove_watermark} onChange={(v) => patchTop("remove_watermark", v)} />
-          <RcBool label="Background Blur" checked={rc.background_blur} onChange={(v) => patchTop("background_blur", v)} />
         </RcBools>
 
         {/* Workflow */}
@@ -1051,11 +1044,6 @@ function DefaultConfigSection() {
             value={rc.workflow.mode}
             options={["tts_dubbed", "subtitle_only"]}
             onChange={(v) => patchNested("workflow", "mode", v)}
-          />
-          <RcBool
-            label="Lip Sync"
-            checked={rc.lip_sync.enabled}
-            onChange={(v) => patchNested("lip_sync", "enabled", v)}
           />
         </RcGrid>
 
@@ -1069,7 +1057,6 @@ function DefaultConfigSection() {
           <RcText label="Outline Color" value={rc.subtitle.outline_color} onChange={(v) => patchNested("subtitle", "outline_color", v)} />
           <RcText label="Back Color" value={rc.subtitle.back_color} onChange={(v) => patchNested("subtitle", "back_color", v)} />
           <RcNumber label="Outline Width" value={rc.subtitle.outline_width} onChange={(v) => patchNested("subtitle", "outline_width", v)} />
-          <RcNumber label="Shadow" value={rc.subtitle.shadow} onChange={(v) => patchNested("subtitle", "shadow", v)} />
           <RcSelect label="Position" value={rc.subtitle.position} options={["bottom", "top"]} onChange={(v) => patchNested("subtitle", "position", v)} />
           <RcSelect label="Alignment" value={rc.subtitle.alignment} options={["center", "left", "right"]} onChange={(v) => patchNested("subtitle", "alignment", v)} />
           <RcNumber label="Margin V" value={rc.subtitle.margin_v} onChange={(v) => patchNested("subtitle", "margin_v", v)} />
@@ -1078,7 +1065,6 @@ function DefaultConfigSection() {
         </RcGrid>
         <RcBools>
           <RcBool label="Bold" checked={rc.subtitle.bold} onChange={(v) => patchNested("subtitle", "bold", v)} />
-          <RcBool label="Italic" checked={rc.subtitle.italic} onChange={(v) => patchNested("subtitle", "italic", v)} />
         </RcBools>
 
         {/* Audio */}
@@ -1101,15 +1087,10 @@ function DefaultConfigSection() {
           <RcText label="Audio Bitrate" value={rc.encoder.audio_bitrate} onChange={(v) => patchNested("encoder", "audio_bitrate", v)} />
           <RcNumber label="FPS" value={rc.encoder.fps} onChange={(v) => patchNested("encoder", "fps", v)} />
         </RcGrid>
-        <RcBools>
-          <RcBool label="Use GPU" checked={rc.encoder.use_gpu} onChange={(v) => patchNested("encoder", "use_gpu", v)} />
-        </RcBools>
-
         {/* Logo */}
         <RcSectionHeader title="Logo Watermark" />
         <RcGrid>
           <RcText label="Path" value={rc.logo.path} onChange={(v) => patchNested("logo", "path", v)} />
-          <RcNumber label="Scale" value={rc.logo.scale} step={0.05} onChange={(v) => patchNested("logo", "scale", v)} />
           <RcNumber label="Opacity" value={rc.logo.opacity} step={0.05} onChange={(v) => patchNested("logo", "opacity", v)} />
           <RcSelect label="Position" value={rc.logo.position} options={["top-right", "top-left", "bottom-right", "bottom-left"]} onChange={(v) => patchNested("logo", "position", v)} />
           <RcNumber label="Margin H" value={rc.logo.margin_h} onChange={(v) => patchNested("logo", "margin_h", v)} />
@@ -1118,14 +1099,6 @@ function DefaultConfigSection() {
         <RcBools>
           <RcBool label="Logo Enabled" checked={rc.logo.enabled} onChange={(v) => patchNested("logo", "enabled", v)} />
         </RcBools>
-
-        {/* Sync / Speed limits */}
-        <RcSectionHeader title="Speed Sync Limits" />
-        <RcGrid>
-          <RcNumber label="Pre-slow Ratio" value={rc.sync.pre_slow_ratio} step={0.01} onChange={(v) => patchNested("sync", "pre_slow_ratio", v)} />
-          <RcNumber label="Max Additional Speed" value={rc.sync.max_additional_speed} step={0.05} onChange={(v) => patchNested("sync", "max_additional_speed", v)} />
-          <RcNumber label="Min Additional Speed" value={rc.sync.min_additional_speed} step={0.05} onChange={(v) => patchNested("sync", "min_additional_speed", v)} />
-        </RcGrid>
 
         {/* Overlay */}
         <RcSectionHeader title="Overlay" />

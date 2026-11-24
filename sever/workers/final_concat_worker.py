@@ -152,14 +152,27 @@ class FinalConcatWorker(StageWorkerBase):
                 sticker = await self._resolve_sticker_config(stage_input.job_id)
                 if sticker:
                     tmp_sticker = str(Path(get_scratch_dir()) / f"sever-sticker-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
-                    ok = await self._ffmpeg.overlay_looping_gif(
-                        target_src,
-                        sticker["path"],
-                        tmp_sticker,
-                        height_ratio=sticker["height_ratio"],
-                        position=sticker["position"],
-                        margin=sticker["margin"],
-                    )
+                    if sticker["mode"] == "full_frame":
+                        ok = await self._ffmpeg.overlay_full_frame_chroma(
+                            target_src,
+                            sticker["path"],
+                            tmp_sticker,
+                            width_ratio=sticker["width_ratio"],
+                            position=sticker["full_frame_position"],
+                            margin=sticker["margin"],
+                            key_color=sticker["key_color"],
+                            similarity=sticker["similarity"],
+                            blend=sticker["blend"],
+                        )
+                    else:
+                        ok = await self._ffmpeg.overlay_looping_gif(
+                            target_src,
+                            sticker["path"],
+                            tmp_sticker,
+                            height_ratio=sticker["height_ratio"],
+                            position=sticker["position"],
+                            margin=sticker["margin"],
+                        )
                     if ok and Path(tmp_sticker).exists():
                         try:
                             Path(target_src).unlink(missing_ok=True)
@@ -255,18 +268,32 @@ class FinalConcatWorker(StageWorkerBase):
             cfg = profile.get("sticker") if isinstance(profile, dict) else None
             if not isinstance(cfg, dict) or not cfg.get("enabled", False):
                 return None
-            raw_path = str(cfg.get("path") or "data/assets/sticker.gif")
+            mode = str(cfg.get("mode") or "corner").lower()
+            default_path = (
+                "data/assets/xe_rac_green.mp4" if mode == "full_frame" else "data/assets/sticker.gif"
+            )
+            raw_path = str(cfg.get("path") or default_path)
             path = Path(raw_path)
             if not path.is_absolute():
                 path = Path.cwd() / path
             if not path.is_file():
                 return None
-            return {
+            result = {
+                "mode": mode,
                 "path": str(path),
                 "height_ratio": float(cfg.get("height_ratio", 0.25)),
                 "position": str(cfg.get("position") or "top-left"),
                 "margin": int(cfg.get("margin", 0) or 0),
             }
+            if mode == "full_frame":
+                result.update({
+                    "width_ratio": float(cfg.get("width_ratio", 0.8)),
+                    "full_frame_position": str(cfg.get("full_frame_position") or "bottom"),
+                    "key_color": str(cfg.get("key_color") or "0x00FF00"),
+                    "similarity": float(cfg.get("similarity", 0.12)),
+                    "blend": float(cfg.get("blend", 0.06)),
+                })
+            return result
         except Exception as e:
             logger.warning("final_concat: sticker config unavailable for %s: %s", job_id, e)
             return None

@@ -181,10 +181,9 @@ def move_upload_queue_entry(channel_id: str, job_id: str, target_status: str, ba
         manifest_path = target_dir / "manifest.json"
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            if "next_attempt_at" in manifest or "profile_busy_count" in manifest:
-                manifest.pop("next_attempt_at", None)
-                manifest.pop("profile_busy_count", None)
-                manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            for key in ("next_attempt_at", "profile_busy_count", "no_auto_retry", "last_error", "move_conflict"):
+                manifest.pop(key, None)
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         except (OSError, json.JSONDecodeError):
             pass
     return {**entry, "queue_status": target_status, "queue_dir": str(target_dir)}

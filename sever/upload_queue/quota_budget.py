@@ -13,6 +13,8 @@ import math
 import os
 from datetime import datetime, timedelta, timezone
 
+from sever.core.lua_scripts import LUA_QUOTA_RELEASE, LUA_QUOTA_RESERVE
+
 # Google's console does NOT meter uploads in the "Queries per day" counter
 # (10 uploads used 98 units), so only the read calls are counted here.
 UNITS_READ = 2  # videos.list + channels.list per upload
@@ -103,33 +105,34 @@ async def can_upload(redis, profile_id: str, channels: int, now: datetime | None
 
 
 async def reserve(redis, profile_id: str, channels: int, now: datetime | None = None) -> bool:
-    """Charge one upload before the network call; caller releases on failure."""
-    allowed, _ = await can_upload(redis, profile_id, channels=channels, now=now)
-    if not allowed:
-        return False
-    key = _key(now)
+    """Charge one upload before the network call; caller releases on failure.
+
+    The ceiling check and the increments run inside one Lua script: two
+    channels racing for the last allowance cannot both succeed.
+    """
+    per_day = uploads_per_day()
+    cap = channel_cap_uploads(channels, per_day)
     try:
-        await redis.hincrby(key, "uploads", 1)
-        await redis.hincrby(key, "ch:" + profile_id, 1)
-        await redis.hincrby(key, "units", UNITS_READ)
-        await redis.expire(key, _KEY_TTL_SECONDS)
+        charged = await redis.eval(
+            LUA_QUOTA_RESERVE,
+            1,
+            _key(now),
+            profile_id,
+            str(per_day),
+            str(cap),
+            str(UNITS_READ),
+            str(_KEY_TTL_SECONDS),
+        )
     except Exception:
         # Redis trouble must not stop uploads: Google still enforces the limit.
         return True
-    return True
+    return bool(charged)
 
 
 async def release(redis, profile_id: str, now: datetime | None = None) -> None:
-    """Give back a reservation whose upload never happened."""
-    key = _key(now)
+    """Give back a reservation whose upload never happened (atomic, floor 0)."""
     try:
-        for field, amount in (
-            ("uploads", 1),
-            ("ch:" + profile_id, 1),
-            ("units", UNITS_READ),
-        ):
-            current = await _hget_int(redis, field, now)
-            await redis.hset(key, field, max(0, current - amount))
+        await redis.eval(LUA_QUOTA_RELEASE, 1, _key(now), profile_id, str(UNITS_READ))
     except Exception:
         return
 

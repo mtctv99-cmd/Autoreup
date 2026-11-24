@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import socket
 import tempfile
 import time
@@ -14,6 +15,27 @@ from sever.config.static import get_browser_headless_mode, get_upload_agent_enab
 from sever.upload_queue.base_agent import BaseAgentUploader, dedup_key
 
 logger = logging.getLogger(__name__)
+
+# Worker parks failed entries whose last_error contains "reconcile manually":
+# retrying an unconfirmed post can publish a duplicate.
+RECONCILE_HINT = "reconcile manually"
+_NO_AUTO_RETRY_HINT = "set no_auto_retry=true to park this entry"
+_CONFIRMED_STATUSES = {"PUBLISHED", "SCHEDULED"}
+
+
+def _normalize_time(value: str) -> str:
+    match = re.match(r"^\s*(\d{1,2}):(\d{2})", str(value or ""))
+    if not match:
+        return ""
+    return f"{int(match.group(1)):02d}:{match.group(2)}"
+
+
+def _schedule_values_match(final_date: str, final_time: str, target_date: str, target_time: str) -> bool:
+    return str(final_date or "").strip() == target_date and _normalize_time(final_time) == target_time
+
+
+class _PostOutcomeUnconfirmed(RuntimeError):
+    """Post click happened (or may have) but no clear success signal exists."""
 
 
 def _find_free_port() -> int:
@@ -64,6 +86,7 @@ class TikTokManifestUploader(BaseAgentUploader):
             )
             return check_err
 
+        post_click_attempted = False
         try:
             caption = str(metadata.get("caption") or metadata.get("title") or "").strip()
 
@@ -198,7 +221,9 @@ class TikTokManifestUploader(BaseAgentUploader):
                     heal_callback=self._dismiss_popup_by_text,
                 )
 
-            # Step 6: Click Post & Confirm
+            # Step 6: Click Post & Confirm. From here on a failure is ambiguous:
+            # the post may already exist, so never allow silent auto-retry.
+            post_click_attempted = True
             self.execute_step(
                 6 if scheduled_time else 5,
                 "click_post",
@@ -210,12 +235,28 @@ class TikTokManifestUploader(BaseAgentUploader):
             )
 
             # AI Gate 3: Final confirmation
-            if self.page:
-                page_text = self._page_body_text()
-                current_url = getattr(self.page, "url", "")
-                done_check = self.ai_verify_upload_done(page_text=page_text, current_url=current_url)
-                self.logger.info("AI Sentinel TikTok final verification: is_done=%s, status=%s",
-                                 done_check.get("is_done"), done_check.get("status"))
+            if not self.page:
+                raise _PostOutcomeUnconfirmed("browser page closed before final verification")
+            page_text = self._page_body_text()
+            current_url = getattr(self.page, "url", "")
+            done_check = self.ai_verify_upload_done(page_text=page_text, current_url=current_url)
+            is_done = done_check.get("is_done") is True
+            status = str(done_check.get("status") or "").strip().upper()
+            self.logger.info("AI Sentinel TikTok final verification: is_done=%s, status=%s", is_done, status or "unknown")
+            if status == "FAILED":
+                raise _PostOutcomeUnconfirmed(f"AI verification reported status={status}")
+            if not (is_done and status in _CONFIRMED_STATUSES):
+                # TikTok AI gate has no deterministic detector and answers
+                # is_done=False/PROCESSING even for a successful post. Keep the
+                # normal flow only while the page still shows a post-click
+                # confirmation; otherwise park instead of risking a duplicate.
+                # ponytail: no TikTok detector added in ai_sentinel; upgrade
+                # when Gate 3 gains real deterministic TikTok signals.
+                if not self._confirm_post_started_or_done():
+                    raise _PostOutcomeUnconfirmed(
+                        f"AI verification did not confirm publication "
+                        f"(is_done={is_done}, status={status or 'unknown'})"
+                    )
 
             is_scheduled = bool(scheduled_time)
             return {
@@ -231,6 +272,8 @@ class TikTokManifestUploader(BaseAgentUploader):
             self.logger.error("TikTok upload failed: %s", exc, exc_info=True)
             ui_err = self._scrape_ui_error_text()
             last_failed_step = self.step_history[-1]["name"] if self.step_history else "unknown"
+            if post_click_attempted:
+                return self._unconfirmed_post_result(str(exc), ui_err)
             self.write_failure_report(
                 failed_step=last_failed_step,
                 error_code="UPLOAD_STEP_FAILED",
@@ -247,6 +290,31 @@ class TikTokManifestUploader(BaseAgentUploader):
             }
         finally:
             self._close_page()
+
+    def _unconfirmed_post_result(self, reason: str, ui_error: str | None) -> dict[str, Any]:
+        """Fail closed: worker parks entries carrying the reconcile marker."""
+        message = (
+            f"TikTok post outcome unconfirmed: {reason}; {RECONCILE_HINT}; {_NO_AUTO_RETRY_HINT}"
+        )
+        self.write_failure_report(
+            failed_step="click_post",
+            error_code="POST_OUTCOME_UNCONFIRMED",
+            ui_error_text=ui_error or reason,
+            suggested_fix=(
+                "Open TikTok Studio content list and confirm whether the video is published "
+                f"or scheduled before retrying; {_NO_AUTO_RETRY_HINT}."
+            ),
+        )
+        return {
+            "ok": False,
+            "platform": "tiktok",
+            "status": "failed",
+            "error": message,
+            "error_code": "POST_OUTCOME_UNCONFIRMED",
+            "no_auto_retry": True,
+            "ui_error": ui_error,
+            "timestamp": datetime.now().isoformat(),
+        }
 
     def _take_screenshot(self, target_path: Path) -> bool:
         if self.page is None:
@@ -840,8 +908,11 @@ class TikTokManifestUploader(BaseAgentUploader):
         final_time = (self.page.run_js("""return document.querySelector('.scheduled-picker input[value*=":"]')?.value || '';""") or "").strip()
         self.logger.info("tiktok_uploader: schedule configured: date=%s, time=%s (target: date=%s, time=%s)", final_date, final_time, str_date, str_time)
 
-        if final_date != str_date:
-            self.logger.error("tiktok_uploader: schedule date verification failed! Current='%s', Expected='%s'", final_date, str_date)
+        if not _schedule_values_match(final_date, final_time, str_date, str_time):
+            self.logger.error(
+                "tiktok_uploader: schedule verification failed! Current='%s %s', Expected='%s %s'",
+                final_date, final_time, str_date, str_time,
+            )
             return False
 
         return True

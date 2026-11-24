@@ -807,6 +807,11 @@ def get_youtube_oauth_config() -> dict[str, str]:
     }
 
 
+def get_youtube_oauth_public_callback() -> str:
+    """Optional registered public callback URL for desktop-to-server OAuth."""
+    return _get_str_env("SEVER_YT_OAUTH_PUBLIC_CALLBACK", "")
+
+
 def get_allow_tts_silent_fallback() -> bool:
     """Return whether TTS worker should generate 0.5s silent fallback audio on failure."""
     raw = os.getenv("ALLOW_TTS_SILENT_FALLBACK", "false").strip().lower()

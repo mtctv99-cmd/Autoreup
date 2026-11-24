@@ -185,6 +185,7 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         self._periodic_task = asyncio.create_task(self._periodic_session_refresh_loop())
         self._reaper_task = asyncio.create_task(self._periodic_reaper_loop())
         self._broker_task = asyncio.create_task(self._periodic_broker_reconcile_loop())
+        self._cookie_backup_task = asyncio.create_task(self._periodic_cookie_backup_loop())
         while self._running:
             try:
                 item = await self.redis.blpop(browser_controller_commands_key(), timeout=1)
@@ -272,6 +273,55 @@ class BrowserControllerWorker(WorkerRuntimeBase):
             # Sleep 12 hours (43200 seconds)
             await asyncio.sleep(12 * 3600)
 
+    async def _periodic_cookie_backup_loop(self) -> None:
+        """Snapshot valid cookie DBs every 12h without launching a browser.
+
+        Keeps ``Cookies.last_valid.bak`` inside the 30-day restore window even
+        for profiles that get no uploads, so a later logout still has a
+        restorable snapshot. Never opens Chromium — no login notifications.
+        """
+        from sever.services.browser_profile_sessions import backup_all_browser_profiles
+        await asyncio.sleep(60)
+        while self._running:
+            try:
+                sweep = asyncio.create_task(asyncio.to_thread(backup_all_browser_profiles))
+                try:
+                    results = await asyncio.shield(sweep)
+                except asyncio.CancelledError:
+                    await sweep  # A cancelled to_thread keeps running; wait before shutdown.
+                    raise
+                backed_up = sum(1 for ok in results.values() if ok)
+                logger.info(
+                    "browser_controller: cookie backup sweep done: %d/%d profiles refreshed",
+                    backed_up, len(results),
+                )
+            except Exception as exc:
+                logger.warning("browser_controller: cookie backup sweep failed: %s", exc)
+            await asyncio.sleep(12 * 3600)
+
+    def _profile_dir(self, profile_id: str, profile_path: str = "") -> Path:
+        """Resolve the dir the browser actually launched with.
+
+        ``profile_path`` is the value the controller itself wrote to Redis on
+        open/reserve. Using it keeps backup/reaper on that dir instead of the
+        default ``data/browser_profiles/<id>`` layout.
+        """
+        root_fn = getattr(self._manager, "_browser_profiles_root", None)
+        root = root_fn() if callable(root_fn) else Path("data/browser_profiles").resolve()
+        fallback = root / profile_id
+        if not profile_path:
+            return fallback
+        try:
+            cand = Path(profile_path)
+            if not cand.is_absolute():
+                cand = Path.cwd() / cand
+            real = cand.resolve()
+            if root.resolve() in real.parents:
+                return real
+        except OSError:
+            pass
+        return fallback
+
     async def _periodic_reaper_loop(self) -> None:
         """Poll tracked Chrome processes every 3s, reap dead processes, and sync Redis states."""
         while self._running:
@@ -292,7 +342,9 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                         # Auto-backup cookies upon browser exit if valid and quiesced
                         try:
                             from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
-                            pdir = Path(f"data/browser_profiles/{profile_id}")
+                            state = await self.redis.hgetall(key)
+                            raw_path = self._decode((state or {}).get(b"profile_path", ""))
+                            pdir = self._profile_dir(profile_id, raw_path)
                             cdb = pdir / "Default" / "Cookies"
                             bdb = pdir / "Default" / "Cookies.last_valid.bak"
                             if any(backup_cookie_db_if_valid(cdb, bdb, platform) for platform in ("youtube", "tiktok", "facebook")):
@@ -352,6 +404,13 @@ class BrowserControllerWorker(WorkerRuntimeBase):
 
     async def stop(self) -> None:
         await super().stop()
+        if hasattr(self, "_cookie_backup_task") and self._cookie_backup_task is not None:
+            self._cookie_backup_task.cancel()
+            try:
+                await self._cookie_backup_task
+            except asyncio.CancelledError:
+                pass
+            self._cookie_backup_task = None
         if hasattr(self, "_broker_task") and self._broker_task is not None:
             self._broker_task.cancel()
             try:
@@ -618,6 +677,7 @@ class BrowserControllerWorker(WorkerRuntimeBase):
 
     async def _handle_close(self, profile_id: str) -> None:
         # Resolve a page id to the login identity that actually owns the dir.
+        owner_path = ""
         try:
             state = await self.redis.hgetall(browser_profile_key(profile_id))
             owner_path = self._decode((state or {}).get(b"profile_path", ""))
@@ -652,9 +712,10 @@ class BrowserControllerWorker(WorkerRuntimeBase):
                 root_fn = getattr(self._manager, "_browser_profiles_root", None)
                 root = root_fn() if callable(root_fn) else Path("data/browser_profiles").resolve()
                 probe = browser_broker.scan_owned_processes(root).get(profile_id)
-                if probe is not None and browser_broker.profile_liveness(root / profile_id, probe) is browser_broker.Liveness.LIVE:
+                profile_dir = self._profile_dir(profile_id, owner_path)
+                if probe is not None and browser_broker.profile_liveness(profile_dir, probe) is browser_broker.Liveness.LIVE:
                     if browser_broker.stop_process(probe.pid) is browser_broker.Liveness.DEAD:
-                        browser_broker.cleanup_stale_locks(root / profile_id)
+                        browser_broker.cleanup_stale_locks(profile_dir)
                         logger.info("browser_controller: closed orphan browser %s (pid=%s)", profile_id, probe.pid)
 
         if self._leases:
@@ -669,7 +730,7 @@ class BrowserControllerWorker(WorkerRuntimeBase):
         # (Cookies-wal OR Cookies-journal) means a writer may be mid-write.
         try:
             from sever.services.browser_profile_sessions import backup_cookie_db_if_valid
-            profile_dir = Path("data/browser_profiles") / profile_id
+            profile_dir = self._profile_dir(profile_id, owner_path)
             cookie_db = profile_dir / "Default" / "Cookies"
             backup_db = profile_dir / "Default" / "Cookies.last_valid.bak"
             if any(backup_cookie_db_if_valid(cookie_db, backup_db, platform) for platform in ("youtube", "tiktok", "facebook")):

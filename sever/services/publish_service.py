@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import errno
 import json
 import logging
+import os
 import shutil
 import subprocess
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, List, Optional
 
+from sever.api.services.upload_queue import _rename_entry_no_replace
 from sever.services.upload_schedule import (
     _allowed_weekdays,
     _schedule_timezone,
@@ -17,6 +21,58 @@ from sever.services.upload_schedule import (
 )
 
 logger = logging.getLogger(__name__)
+
+QUEUE_STATUSES = ("pending", "uploading", "done", "failed", "cancelled")
+
+
+def find_manifest_dir(
+    base_dir: str | Path,
+    channel_id: str,
+    job_id: str,
+    artifact_kind: str = "",
+) -> Path | None:
+    """Return the existing manifest dir for this identity, in any queue status.
+
+    Identity is (job_id, channel_id, artifact_kind), read from manifest.json —
+    not from the folder name. A duplicate must be recognised even after the
+    worker moved the entry to uploading/failed/done/cancelled.
+    """
+    channel_root = Path(base_dir) / channel_id
+    for status in QUEUE_STATUSES:
+        for manifest_path in sorted((channel_root / status).glob("*/manifest.json")):
+            try:
+                payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if str(payload.get("job_id") or "") != job_id:
+                continue
+            if str(payload.get("channel_id") or "") != str(channel_id):
+                continue
+            if str(payload.get("artifact_kind") or "") != artifact_kind:
+                continue
+            return manifest_path.parent
+    return None
+
+
+def write_manifest_file(job_dir: Path, manifest: dict[str, Any]) -> None:
+    """Write manifest.json via temp+NOREPLACE rename; raise FileExistsError on race."""
+    fd, temp_name = tempfile.mkstemp(prefix=".manifest-", suffix=".json", dir=str(job_dir))
+    temp_path = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, ensure_ascii=False, indent=2)
+        target = job_dir / "manifest.json"
+        try:
+            _rename_entry_no_replace(temp_path, target)
+        except OSError as exc:
+            # POSIX without renameat2: hard link is still create-only/atomic.
+            if exc.errno not in (errno.ENOTSUP, errno.EOPNOTSUPP):
+                raise
+            os.link(temp_path, target)
+            temp_path.unlink()
+    except BaseException:
+        temp_path.unlink(missing_ok=True)
+        raise
 
 
 def _count_audio_streams(video_path: Path | str) -> int:
@@ -119,12 +175,13 @@ class PublishService:
             )
 
         target_name = f"{job_id}_{artifact_kind}" if artifact_kind else job_id
-        done_dir = self.base_dir / channel_id / "done"
-        if done_dir.exists():
-            for existing_done in done_dir.glob(f"{target_name}*"):
-                if existing_done.is_dir():
-                    logger.info("publish_service: job %s already uploaded in %s, skipping duplicate manifest", target_name, existing_done)
-                    return str(existing_done)
+        existing = find_manifest_dir(self.base_dir, channel_id, job_id, artifact_kind)
+        if existing is not None:
+            logger.info(
+                "publish_service: manifest for job %s channel %s kind=%r already exists in %s, skipping duplicate",
+                job_id, channel_id, artifact_kind, existing,
+            )
+            return str(existing)
 
         channel_dir = self.base_dir / channel_id / "pending"
         job_dir = channel_dir / target_name
@@ -181,9 +238,20 @@ class PublishService:
                 "language": language or "vi",
             }
 
-            manifest_path = job_dir / "manifest.json"
-            with open(manifest_path, "w", encoding="utf-8") as f:
-                json.dump(manifest, f, ensure_ascii=False, indent=2)
+            try:
+                write_manifest_file(job_dir, manifest)
+            except FileExistsError:
+                # A concurrent writer won the same (job_id, channel_id, kind).
+                existing = find_manifest_dir(self.base_dir, channel_id, job_id, artifact_kind)
+                if existing is None:
+                    raise
+                if existing != job_dir:
+                    shutil.rmtree(job_dir, ignore_errors=True)
+                logger.info(
+                    "publish_service: lost race for job %s channel %s kind=%r, reusing %s",
+                    job_id, channel_id, artifact_kind, existing,
+                )
+                return str(existing)
         except Exception:
             shutil.rmtree(job_dir, ignore_errors=True)
             raise

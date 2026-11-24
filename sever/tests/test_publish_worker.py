@@ -783,7 +783,7 @@ def test_publish_service_assigns_next_default_upload_slot(tmp_path: Path) -> Non
     video_path = tmp_path / "final.mp4"
     video_path.write_bytes(b"final")
     service = PublishService(upload_queue_base=str(tmp_path / "upload_queue"))
-    now = datetime(2026, 5, 7, 9, 30, tzinfo=timezone.utc)
+    now = datetime(2026, 5, 7, 9, 20, tzinfo=timezone.utc)
 
     job_dir = Path(
         service.write_manifest(
