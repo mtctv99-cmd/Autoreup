@@ -1,0 +1,216 @@
+"""Reconcile TTS/overlay work that was popped or lost across worker restarts.
+
+The normal TTS worker marks a segment DONE only after writing its audio file.
+A crash between the file write and the state write leaves ``tts_state`` pending
+while ``audio_path`` exists; the recovery scanner intentionally skips segments
+with existing audio, so those segments never re-enter ``queue:tts`` and the
+chunk never reaches ``queue:overlay_chunk``.
+
+This module heals that state gap idempotently:
+- mark pending segments whose audio file + duration already exist as DONE;
+- re-emit missing TTS items from persisted translations (reusing the existing
+  ``recovery_executor._reemit_missing_tts_segments`` helper);
+- enqueue overlay chunks whose per-language readiness is already satisfied.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+from typing import Any, Iterable
+
+import redis.asyncio as aioredis
+
+from sever.core.blackboard import BlackboardClient
+from sever.core.enums import StageState
+from sever.core.stage_readiness import check_stage_readiness
+from sever.recovery import recovery_executor
+
+logger = logging.getLogger(__name__)
+
+_RECONCILE_LOCK_PREFIX = "recovery:tts_gap:"
+_RECONCILE_LOCK_TTL_SECONDS = 300
+
+
+def _target_languages(job: dict[str, str]) -> list[str]:
+    try:
+        parsed = json.loads(job.get("target_languages") or '["vi"]')
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return ["vi"]
+    if not isinstance(parsed, list) or not parsed:
+        return ["vi"]
+    return [str(lang) for lang in dict.fromkeys(parsed) if lang]
+
+
+def _suffix(lang: str, base: str) -> str:
+    return base if lang == "vi" else f"{base}:{lang}"
+
+
+def _chunk_index(key: str) -> int | None:
+    parts = key.split(":")
+    if len(parts) != 4 or parts[0] != "job" or parts[2] != "chunk":
+        return None
+    try:
+        return int(parts[3])
+    except (TypeError, ValueError):
+        return None
+
+
+async def _mark_audio_ready_segments_done(
+    blackboard: BlackboardClient,
+    job_id: str,
+    languages: Iterable[str],
+) -> int:
+    """Set tts_state=done for pending segments whose audio file already exists."""
+    marked = 0
+    for lang in languages:
+        state_field = _suffix(lang, "tts_state")
+        audio_field = _suffix(lang, "audio_path")
+        duration_field = _suffix(lang, "tts_duration_ms")
+        async for key in blackboard.redis_client.scan_iter(
+            match=f"job:{job_id}:chunk:*:segment:*", count=1000
+        ):
+            segment_key = key.decode() if isinstance(key, bytes) else str(key)
+            segment = await blackboard.redis_client.hgetall(segment_key)
+            if not segment:
+                continue
+            state = segment.get(state_field)
+            if state in (StageState.DONE.value, StageState.RUNNING.value):
+                continue
+            audio_path = str(segment.get(audio_field) or "")
+            if not audio_path or not os.path.exists(audio_path):
+                continue
+            try:
+                duration = float(segment.get(duration_field) or 0.0)
+            except (TypeError, ValueError):
+                duration = 0.0
+            if duration <= 0:
+                continue
+            parts = segment_key.split(":")
+            if len(parts) != 6:
+                continue
+            try:
+                chunk_index, segment_index = int(parts[3]), int(parts[5])
+            except (TypeError, ValueError):
+                continue
+            await blackboard.set_segment_fields(
+                job_id,
+                chunk_index,
+                segment_index,
+                {
+                    state_field: StageState.DONE.value,
+                    "queue_state": "none",
+                },
+            )
+            marked += 1
+    return marked
+
+
+async def _enqueue_ready_overlay_chunks(
+    blackboard: BlackboardClient,
+    job_id: str,
+    languages: Iterable[str],
+) -> int:
+    """Enqueue chunks whose per-language overlay readiness already passes."""
+    pushed = 0
+    for lang in languages:
+        overlay_stage = "overlay_chunk" if lang == "vi" else f"overlay_chunk:{lang}"
+        state_field = _suffix(lang, "overlay_chunk_state")
+        async for raw_key in blackboard.redis_client.scan_iter(
+            match=f"job:{job_id}:chunk:*", count=1000
+        ):
+            key = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
+            chunk_index = _chunk_index(key)
+            if chunk_index is None:
+                continue
+            chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
+            if not chunk:
+                continue
+            if chunk.get(state_field) == StageState.DONE.value:
+                continue
+            readiness = await check_stage_readiness(
+                blackboard, job_id, overlay_stage, chunk_index=chunk_index
+            )
+            if not readiness.ready:
+                continue
+            await blackboard.set_chunk_fields(
+                job_id,
+                chunk_index,
+                {state_field: StageState.RETRY_SCHEDULED.value},
+            )
+            await blackboard.enqueue_stage_item(
+                "overlay_chunk",
+                {
+                    "job_id": job_id,
+                    "chunk_index": chunk_index,
+                    "item_id": f"job:{job_id}:chunk:{chunk_index}:{lang}",
+                    "language": lang,
+                },
+            )
+            pushed += 1
+    return pushed
+
+
+async def reconcile_job(
+    blackboard: BlackboardClient,
+    job_id: str,
+) -> dict[str, int]:
+    job = await blackboard.get_job_fields(job_id)
+    if not job:
+        return {"marked": 0, "tts_emitted": 0, "overlay_pushed": 0}
+    languages = _target_languages(job)
+    marked = await _mark_audio_ready_segments_done(blackboard, job_id, languages)
+    emitted = await recovery_executor._reemit_missing_tts_segments(
+        blackboard.redis_client, blackboard, job_id
+    )
+    pushed = await _enqueue_ready_overlay_chunks(blackboard, job_id, languages)
+    if marked or emitted or pushed:
+        logger.info(
+            "tts gap reconcile job=%s marked_audio_done=%d tts_emitted=%d overlay_pushed=%d",
+            job_id, marked, emitted, pushed,
+        )
+    return {"marked": marked, "tts_emitted": emitted, "overlay_pushed": pushed}
+
+
+async def reconcile_active_jobs(
+    redis: aioredis.Redis,
+    blackboard: BlackboardClient,
+    *,
+    max_jobs: int = 2,
+) -> dict[str, int]:
+    """Run one bounded reconciliation pass over active jobs.
+
+    A five-minute per-job lock prevents the recovery loop from rescanning a job
+    every 30 seconds while its thousands of TTS items are still being consumed.
+    """
+    active = await blackboard.get_active_job_ids()
+    totals = {"jobs": 0, "marked": 0, "tts_emitted": 0, "overlay_pushed": 0}
+    for raw_job_id in sorted(active):
+        if totals["jobs"] >= max_jobs:
+            break
+        job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
+        lock_key = _RECONCILE_LOCK_PREFIX + job_id
+        acquired = await redis.set(
+            lock_key, "1", nx=True, ex=_RECONCILE_LOCK_TTL_SECONDS
+        )
+        if not acquired:
+            continue
+        job = await blackboard.get_job_fields(job_id)
+        if not job:
+            continue
+        # Only jobs with unfinished TTS/overlay work are candidates. Terminal
+        # jobs are left to the normal history/cleanup path.
+        if str(job.get("status") or "").lower() in {
+            "uploaded", "completed", "failed", "cancelled", "ready_for_upload"
+        }:
+            continue
+        tts_state = str(job.get("tts_state") or "").lower()
+        overlay_state = str(job.get("overlay_chunk_state") or "").lower()
+        if tts_state not in {"pending", "running", "retry_scheduled", "none", ""} and overlay_state not in {"pending", "running", "retry_scheduled", "none", ""}:
+            continue
+        result = await reconcile_job(blackboard, job_id)
+        totals["jobs"] += 1
+        for key in ("marked", "tts_emitted", "overlay_pushed"):
+            totals[key] += result[key]
+    return totals

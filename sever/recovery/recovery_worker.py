@@ -290,6 +290,16 @@ class RecoveryWorker(WorkerRuntimeBase):
                     logger.warning("RecoveryWorker: series reconcile timed out after %.0fs", self._candidate_timeout)
                 except Exception as exc:
                     logger.warning("RecoveryWorker: reconcile series stalls failed: %s", exc)
+
+                try:
+                    await asyncio.wait_for(
+                        self._reconcile_tts_gaps(),
+                        timeout=300.0,
+                    )
+                except asyncio.TimeoutError:
+                    logger.warning("RecoveryWorker: tts/overlay gap reconcile timed out after 300s")
+                except Exception as exc:
+                    logger.warning("RecoveryWorker: tts/overlay gap reconcile failed: %s", exc)
             except Exception as exc:  # noqa: BLE001
                 logger.error(
                     "RecoveryWorker: scan cycle error -- %s", exc, exc_info=True
@@ -314,6 +324,20 @@ class RecoveryWorker(WorkerRuntimeBase):
             counters["terminal_failure"] += 1
         elif decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
             counters["cleanup_stale_queue"] += 1
+
+    async def _reconcile_tts_gaps(self) -> None:
+        """Heal TTS/overlay items lost between a restart and their worker pop."""
+        from sever.recovery.tts_gap_reconciler import reconcile_active_jobs
+
+        totals = await reconcile_active_jobs(
+            self._redis, self._blackboard, max_jobs=2
+        )
+        if totals.get("jobs"):
+            logger.info(
+                "RecoveryWorker tts-gap reconcile: jobs=%d marked=%d tts_emitted=%d overlay_pushed=%d",
+                totals["jobs"], totals["marked"],
+                totals["tts_emitted"], totals["overlay_pushed"],
+            )
 
     async def _reconcile_series_stalls(self) -> None:
         """Scan active series indexes for finished downstream episodes blocked by dead upstream episodes."""
