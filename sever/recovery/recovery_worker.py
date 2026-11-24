@@ -334,9 +334,9 @@ class RecoveryWorker(WorkerRuntimeBase):
         )
         if totals.get("jobs"):
             logger.info(
-                "RecoveryWorker tts-gap reconcile: jobs=%d marked=%d tts_emitted=%d overlay_pushed=%d",
+                "RecoveryWorker tts-gap reconcile: jobs=%d marked=%d tts_emitted=%d overlay_pushed=%d watermark_pushed=%d",
                 totals["jobs"], totals["marked"],
-                totals["tts_emitted"], totals["overlay_pushed"],
+                totals["tts_emitted"], totals["overlay_pushed"], totals["watermark_pushed"],
             )
 
     async def _reconcile_series_stalls(self) -> None:

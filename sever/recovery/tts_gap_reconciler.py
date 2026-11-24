@@ -26,6 +26,7 @@ from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
 from sever.core.stage_readiness import check_stage_readiness
 from sever.recovery import recovery_executor
+from sever.recovery.candidate_builder import queue_contains_item
 
 logger = logging.getLogger(__name__)
 
@@ -152,25 +153,57 @@ async def _enqueue_ready_overlay_chunks(
     return pushed
 
 
+async def _enqueue_ready_watermark(
+    blackboard: BlackboardClient,
+    job_id: str,
+    job: dict[str, str],
+) -> int:
+    """Requeue watermark when its state was lost but its inputs are ready."""
+    if job.get("watermark_state") == StageState.DONE.value:
+        return 0
+    if job.get("watermark_state") == StageState.RUNNING.value:
+        return 0
+    if await queue_contains_item(blackboard.redis_client, "watermark", job_id):
+        return 0
+    if await blackboard.is_inflight_valid("watermark", job_id):
+        return 0
+    readiness = await check_stage_readiness(blackboard, job_id, "watermark")
+    if not readiness.ready:
+        return 0
+    await blackboard.set_job_fields(
+        job_id, {"watermark_state": StageState.RETRY_SCHEDULED.value}
+    )
+    await blackboard.enqueue_stage_item(
+        "watermark", {"job_id": job_id, "item_id": job_id}
+    )
+    return 1
+
+
 async def reconcile_job(
     blackboard: BlackboardClient,
     job_id: str,
 ) -> dict[str, int]:
     job = await blackboard.get_job_fields(job_id)
     if not job:
-        return {"marked": 0, "tts_emitted": 0, "overlay_pushed": 0}
+        return {"marked": 0, "tts_emitted": 0, "overlay_pushed": 0, "watermark_pushed": 0}
     languages = _target_languages(job)
+    watermark_pushed = await _enqueue_ready_watermark(blackboard, job_id, job)
     marked = await _mark_audio_ready_segments_done(blackboard, job_id, languages)
     emitted = await recovery_executor._reemit_missing_tts_segments(
         blackboard.redis_client, blackboard, job_id
     )
     pushed = await _enqueue_ready_overlay_chunks(blackboard, job_id, languages)
-    if marked or emitted or pushed:
+    if marked or emitted or pushed or watermark_pushed:
         logger.info(
-            "tts gap reconcile job=%s marked_audio_done=%d tts_emitted=%d overlay_pushed=%d",
-            job_id, marked, emitted, pushed,
+            "tts gap reconcile job=%s marked_audio_done=%d tts_emitted=%d overlay_pushed=%d watermark_pushed=%d",
+            job_id, marked, emitted, pushed, watermark_pushed,
         )
-    return {"marked": marked, "tts_emitted": emitted, "overlay_pushed": pushed}
+    return {
+        "marked": marked,
+        "tts_emitted": emitted,
+        "overlay_pushed": pushed,
+        "watermark_pushed": watermark_pushed,
+    }
 
 
 async def reconcile_active_jobs(
@@ -185,7 +218,13 @@ async def reconcile_active_jobs(
     every 30 seconds while its thousands of TTS items are still being consumed.
     """
     active = await blackboard.get_active_job_ids()
-    totals = {"jobs": 0, "marked": 0, "tts_emitted": 0, "overlay_pushed": 0}
+    totals = {
+        "jobs": 0,
+        "marked": 0,
+        "tts_emitted": 0,
+        "overlay_pushed": 0,
+        "watermark_pushed": 0,
+    }
     for raw_job_id in sorted(active):
         if totals["jobs"] >= max_jobs:
             break
@@ -211,6 +250,6 @@ async def reconcile_active_jobs(
             continue
         result = await reconcile_job(blackboard, job_id)
         totals["jobs"] += 1
-        for key in ("marked", "tts_emitted", "overlay_pushed"):
+        for key in ("marked", "tts_emitted", "overlay_pushed", "watermark_pushed"):
             totals[key] += result[key]
     return totals
