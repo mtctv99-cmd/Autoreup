@@ -120,6 +120,11 @@ def get_download_speed() -> float:
     return min(1.0, max(0.5, value))
 
 
+def get_subtitle_sample_cap() -> int:
+    """Max OCR frames sampled per chunk when probing per-segment subtitles."""
+    return _get_positive_int_env("SEVER_SUBTITLE_SAMPLE_CAP", 64)
+
+
 settings = SimpleNamespace(
     REDIS_HOST=os.getenv("REDIS_HOST", _DEFAULT_REDIS_HOST),
     REDIS_PORT=_get_positive_int_env("REDIS_PORT", _DEFAULT_REDIS_PORT),

@@ -258,3 +258,37 @@ async def test_refine_regions_with_ai(monkeypatch: pytest.MonkeyPatch) -> None:
     assert refined[2]["text"] == "Zalo 0988xxx tuyển sinh"
 
 
+
+
+@pytest.mark.asyncio
+async def test_segment_sample_budget_spreads_across_segments(tmp_path: Path) -> None:
+    ff = _FFmpeg(duration=45.0, size=(1280, 720))
+    frame = tmp_path / "frame.jpg"
+    frame.write_bytes(b"frame")
+    seen: list[float] = []
+
+    def fake_ocr(path: str):
+        return [_ocr_box(200, 600, 400, 40, "中文字幕", 0.99)], None
+
+    service = WatermarkVisionService(ffmpeg=ff, ocr=fake_ocr)
+
+    async def fake_extract(video_path: str, timestamps: list[float]):
+        seen.extend(timestamps)
+        return [frame]
+
+    service._extract_frames = fake_extract  # type: ignore[method-assign]
+    segments = [
+        {"abs_start_ms": i * 1000, "abs_end_ms": i * 1000 + 800, "text": f"seg{i}"}
+        for i in range(40)
+    ]
+
+    res = await service.detect_segment_subtitles(
+        video_path="video.mp4", segments=segments, max_samples=16
+    )
+
+    assert len(seen) == 16
+    sampled_segments = {min(39, max(0, int(t))) for t in seen}
+    # Old equidistant downsampling touched only ~5 segments; round-robin must
+    # cover most of the budget so segment transitions are actually sampled.
+    assert len(sampled_segments) >= 12
+    assert len(res) == 40

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from sever.config.runtime_settings import get_render_config
+from sever.config.static import get_subtitle_sample_cap
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
@@ -417,12 +418,14 @@ class OverlayChunkWorker(StageWorkerBase):
             watermark_service = WatermarkVisionService()
             self._watermark_service = watermark_service
 
+        detection_segments = stage_input.detection_segments or stage_input.segments or []
+        max_samples = min(get_subtitle_sample_cap(), max(16, len(detection_segments) * 2))
         try:
             dynamic_sub_regions = await watermark_service.detect_segment_subtitles(
                 video_path=stage_input.source_video,
-                segments=stage_input.detection_segments or stage_input.segments,
+                segments=detection_segments,
                 base_box=base_box,
-                max_samples=16,
+                max_samples=max_samples,
                 fallback_bottom_strip=True,
             )
         except Exception as exc:
@@ -431,6 +434,11 @@ class OverlayChunkWorker(StageWorkerBase):
                 stage_input.job_id, stage_input.chunk_index, exc,
             )
             dynamic_sub_regions = []
+        logger.info(
+            "overlay_chunk: subtitle regions job=%s chunk=%d regions=%d segments=%d sample_cap=%d",
+            stage_input.job_id, stage_input.chunk_index,
+            len(dynamic_sub_regions), len(detection_segments), max_samples,
+        )
 
         if dynamic_sub_regions:
             render_config["blur_regions"] = [*logos, *dynamic_sub_regions]

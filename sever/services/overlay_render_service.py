@@ -81,7 +81,8 @@ def _bright_glyph_mask(roi, kernel, limit=None):
 
 
 def _glyph_mask_from_roi(
-    roi, kernel, polygons=None, offset_x: int = 0, offset_y: int = 0, bright_fallback: bool = False
+    roi, kernel, polygons=None, offset_x: int = 0, offset_y: int = 0,
+    bright_fallback: bool = False, fill_when_empty: bool = False,
 ):
     """Build an inpaint mask for text glyphs inside a region ROI.
 
@@ -123,7 +124,7 @@ def _glyph_mask_from_roi(
         # Threshold missed (coloured or very thin text): keep the old guarantee
         # by filling the detection box, which erases the line at the cost of a
         # smear, rather than shipping the text.
-        if np.count_nonzero(mask) < 0.02 * limit_area and not bright_fallback:
+        if np.count_nonzero(mask) < 0.02 * limit_area and (fill_when_empty or not bright_fallback):
             return cv2.dilate(limit, kernel, iterations=1)
         return mask
 
@@ -158,6 +159,20 @@ def _glyph_mask_from_roi(
                 and 0.005 * area <= np.count_nonzero(binary) <= 0.30 * area
             ):
                 return cv2.dilate(binary, kernel, iterations=1)
+
+    if fill_when_empty and np.count_nonzero(binary) > 0:
+        # Coloured or very dark text can miss both the tophat/blackhat gates and
+        # the 195 brightness threshold. Keep a tight stroke band instead of
+        # shipping the source line; full-ROI gradient scenes still fail the
+        # 0.92-height gate below.
+        band_rows = np.where(row_density >= 0.005)[0]
+        if len(band_rows) >= 2:
+            band_top, band_bottom = int(band_rows[0]), int(band_rows[-1]) + 1
+            if band_bottom - band_top <= 0.92 * height:
+                band = np.zeros_like(binary)
+                band[band_top:band_bottom, :] = binary[band_top:band_bottom, :]
+                if np.count_nonzero(band) > 0:
+                    return cv2.dilate(band, kernel, iterations=2)
 
     if not bright_fallback:
         return None
@@ -729,8 +744,9 @@ class OverlayRenderService:
     ) -> bool:
         """Generate a single ASS subtitle file with absolute timestamps.
 
-        Creates one Dialogue line per entry using plan_start_ms/plan_duration_ms
-        for Start/End times. Style is derived from render_config subtitle settings.
+        By default uses abs_start_ms/abs_end_ms (the erased source window) for
+        Dialogue Start/End so Vietnamese subtitles land in the same band. Set
+        subtitle.timeline="tts" to restore plan_start_ms timing.
 
         Args:
             plan: The overlay plan with positioned entries.
@@ -744,6 +760,7 @@ class OverlayRenderService:
             subtitle_config = render_config.get("subtitle", {}) if isinstance(
                 render_config.get("subtitle"), dict
             ) else {}
+            subtitle_timeline = str(subtitle_config.get("timeline", "source")).lower()
 
             font_family = str(subtitle_config.get("font_family", "Arial")).replace(",", "\\,")
             font_size = int(subtitle_config.get("font_size") or 32)
@@ -801,20 +818,16 @@ class OverlayRenderService:
             margin_r = max(20, round(margin_r * scale_horizontal))
             spacing = round(spacing * scale_horizontal)
 
-            # Zoom-safe positioning:
-            # If video is zoomed (zoom > 1.0) or manually cropped, avoid snapping to old subtitle box
-            # because zoom/center-crop shifts and clips box near bottom border.
-            zoom_val = float(render_config.get("zoom", 1.0) or 1.0)
-            has_crop = bool(render_config.get("crop_w") and render_config.get("crop_h"))
-            is_zoomed_or_cropped = (zoom_val > 1.02) or has_crop
-
+            # _subtitle_auto_box is projected from source to output pixels in
+            # _render_single_pass. Use it at any zoom; the safe-area clamp below
+            # keeps the line inside the canvas.
             auto_box = render_config.get("_subtitle_auto_box")
             sub_inside_box = False
             box_x = 0
             box_y = 0
             box_w = 0
             box_h = 0
-            if isinstance(auto_box, dict) and not is_zoomed_or_cropped:
+            if isinstance(auto_box, dict):
                 box_x = int(auto_box.get("x", 0))
                 box_y = int(auto_box.get("y", 0))
                 box_w = int(auto_box.get("w", auto_box.get("width", 0)))
@@ -845,10 +858,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if not translated_text.strip():
                     continue
 
-                start_time = self._ms_to_ass_time(entry.plan_start_ms)
-                end_time = self._ms_to_ass_time(
-                    entry.plan_start_ms + entry.plan_duration_ms
-                )
+                if subtitle_timeline == "tts":
+                    ass_start_ms = entry.plan_start_ms
+                    ass_end_ms = entry.plan_start_ms + entry.plan_duration_ms
+                else:
+                    ass_start_ms = entry.abs_start_ms
+                    ass_end_ms = entry.abs_end_ms
+                start_time = self._ms_to_ass_time(ass_start_ms)
+                end_time = self._ms_to_ass_time(max(ass_start_ms, ass_end_ms))
                 dialogue_text = self._escape_ass_dialogue(translated_text)
                 dialogue_text = self._wrap_text_lines(dialogue_text, max_chars=dynamic_max_chars)
 
@@ -1761,7 +1778,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                                     mask = _glyph_mask_from_roi(
                                         roi, glyph_kernel, sub.get("polygons"), sx, sy,
-                                        bright_fallback=True,
+                                        bright_fallback=True, fill_when_empty=True,
                                     )
                                     if mask is not None:
                                         frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, mask, 4, cv2.INPAINT_TELEA)
