@@ -62,7 +62,9 @@ MAX_ITEM_RETRY_ATTEMPTS = 10
 # distributed lock) guarding against double emission across concurrent heal
 # invocations. TTL-bounded so a later, genuinely-needed re-emission is never
 # blocked forever.
-_TTS_REEMIT_MARK_TTL_SECONDS = 3600
+# Short enough that a popped/lost TTS item can be re-emitted by the next
+# recovery pass; enqueue_stage_item dedup still prevents duplicate queue rows.
+_TTS_REEMIT_MARK_TTL_SECONDS = 180
 _TTS_REEMIT_MARK_HOLDER = "recovery_self_heal"
 
 
@@ -1694,9 +1696,9 @@ async def _reemit_segment_tts_item(
     if not seg:
         return 0
     state = seg.get(tts_state_field)
-    if state not in (None, "", StageState.PENDING.value):
-        # running/done/failed/retry_scheduled are owned by the worker or the
-        # normal recovery flow — never reset them from the heal path.
+    if state not in (None, "", StageState.PENDING.value, StageState.RETRY_SCHEDULED.value):
+        # running/done/failed are owned by the worker or the normal recovery
+        # flow. retry_scheduled is healable when its queue item was lost.
         return 0
 
     item_id = f"job:{job_id}:chunk:{chunk_index}:segment:{segment_index}:{language}"

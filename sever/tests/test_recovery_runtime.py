@@ -2957,6 +2957,26 @@ async def test_reemit_missing_tts_segments_emits_only_none_and_pending_states() 
 
 
 @pytest.mark.asyncio
+async def test_reemit_missing_tts_segments_recovers_retry_scheduled_without_audio() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await _seed_translated_job(
+        redis,
+        tts_states={
+            0: StageState.RETRY_SCHEDULED.value,
+            1: StageState.RETRY_SCHEDULED.value,
+        },
+    )
+    blackboard = BlackboardClient(redis)
+
+    emitted = await recovery_executor._reemit_missing_tts_segments(redis, blackboard, "job-1")
+
+    assert emitted == 2
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
+    assert {item["segment_index"] for item in queued} == {0, 1}
+
+
+@pytest.mark.asyncio
 async def test_reemit_missing_tts_segments_seeds_missing_translated_text_from_blob() -> None:
     redis = _FakeRedis()
     await _register_job(redis)
