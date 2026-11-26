@@ -188,24 +188,32 @@ async def _reconcile_upload(
     upload_queue_base: Path,
 ) -> str:
     summary = _manifest_summary(upload_queue_base, job_id, job_fields)
-    if summary["total"] > 0 and summary["done"] == summary["total"]:
+    missing_final = missing_final_concat_languages(job_fields)
+    missing_publish = missing_publish_languages(job_fields)
+    if (
+        summary["total"] > 0
+        and summary["done"] == summary["total"]
+        and not missing_final
+        and not missing_publish
+    ):
         return "uploaded" if await _bridge_to_uploaded(blackboard, job_id) else "skipped"
 
     manifests = summary["manifests"]
-    if manifests:
+    if any(status != "done" for status in manifests.values()):
         # A pending/uploading/failed manifest means an upload is already in
         # flight or needs an operator.  Retrying here can duplicate a post.
         return "skipped"
 
-    missing_final = missing_final_concat_languages(job_fields)
-    missing_publish = missing_publish_languages(job_fields)
     if not missing_final and not missing_publish:
         return "skipped"
 
     upload_state = str(job_fields.get("upload_state") or "").strip().lower()
-    if upload_state not in ("", "queued"):
+    if not manifests and upload_state not in ("", "queued", "partial"):
         return "skipped"
 
+    # All existing manifests are done (or there are none), and at least one
+    # language still needs render/publish.  No upload is in flight; reactivate
+    # the pipeline work without touching the completed language manifests.
     await blackboard.reactivate_job_for_retry(job_id)
     if missing_final:
         num_chunks = int(job_fields.get("num_chunks") or 0)

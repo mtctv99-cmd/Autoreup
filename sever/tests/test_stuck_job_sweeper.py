@@ -138,10 +138,16 @@ async def test_uploading_job_with_inflight_manifest_is_not_retried(tmp_path) -> 
 async def test_ready_for_upload_all_manifests_done_becomes_uploaded(tmp_path) -> None:
     redis = _FakeRedis()
     blackboard = await _register(redis, "upload-done")
+    final_video = tmp_path / "done.mp4"
+    final_video.write_bytes(b"video")
     await redis.hset(job_key("upload-done"), mapping={
         "status": JobStatus.READY_FOR_UPLOAD.value,
+        "target_languages": json.dumps(["vi"]),
         "target_channels": json.dumps(["ch"]),
         "upload_state": "done",
+        "final_concat_state": StageState.DONE.value,
+        "final_video_path": str(final_video),
+        "publish_state": StageState.DONE.value,
     })
     base = tmp_path / "upload_queue"
     _write_manifest(base, "ch", "done", "upload-done")
@@ -152,6 +158,29 @@ async def test_ready_for_upload_all_manifests_done_becomes_uploaded(tmp_path) ->
 
     assert totals["uploaded"] == 1
     assert (await redis.hget(job_key("upload-done"), "status")) == JobStatus.UPLOADED.value.encode()
+
+
+@pytest.mark.asyncio
+async def test_uploading_job_with_done_manifest_and_missing_language_is_reactivated(tmp_path) -> None:
+    redis = _FakeRedis()
+    blackboard = await _register(redis, "upload-partial")
+    await redis.hset(job_key("upload-partial"), mapping={
+        "status": JobStatus.UPLOADING.value,
+        "target_languages": json.dumps(["vi"]),
+        "target_channels": json.dumps(["ch"]),
+        "upload_state": "partial",
+        "num_chunks": "0",
+    })
+    base = tmp_path / "upload_queue"
+    _write_manifest(base, "ch", "done", "upload-partial")
+
+    totals = await reconcile_stuck_jobs(
+        blackboard, max_jobs=5, upload_queue_base=base
+    )
+
+    assert totals["requeued"] == 1
+    assert (await redis.hget(job_key("upload-partial"), "status")) == JobStatus.RUNNING.value.encode()
+    assert b"upload-partial" in await redis.smembers(active_jobs_key())
 
 
 @pytest.mark.asyncio
