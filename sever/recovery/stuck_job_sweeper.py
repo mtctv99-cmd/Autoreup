@@ -1,0 +1,320 @@
+"""Bounded reconciliation for jobs stuck outside ``jobs:active``.
+
+The pipeline deliberately removes terminal statuses (including ``uploading``)
+from ``jobs:active``.  Legacy multi-language jobs can therefore lose the only
+index the active-only recovery reconciler scans.  This module walks the
+authoritative ``jobs:all`` set, caps the work per cycle, and only performs
+idempotent, language-scoped recovery actions.  It never blind-retries an
+uncertain upload.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from sever.core.contracts import (
+    all_target_languages_published,
+    missing_final_concat_languages,
+    missing_publish_languages,
+)
+from sever.core.enums import JobStatus
+from sever.core.keys import lang_field
+from sever.core.language_routing import route_missing_language_finals
+from sever.core.stage_readiness import build_queue_payload_for_stage
+
+logger = logging.getLogger(__name__)
+
+_SWEEP_STATUSES = {
+    JobStatus.RUNNING.value,
+    JobStatus.UPLOADING.value,
+    JobStatus.READY_FOR_UPLOAD.value,
+}
+_SWEEP_LOCK_TTL_SECONDS = 1800
+_FRESH_JOB_SECONDS = 600
+
+
+def _parse_updated_at(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        value = datetime.fromisoformat(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _parse_list(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return []
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if str(item)]
+
+
+def _manifest_summary(
+    upload_queue_base: Path,
+    job_id: str,
+    job_fields: dict[str, str],
+) -> dict[str, Any]:
+    manifests: dict[str, str] = {}
+    for status in ("pending", "uploading", "done", "failed"):
+        for path in upload_queue_base.glob(f"*/{status}/*/manifest.json"):
+            try:
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if str(manifest.get("job_id") or "") != job_id:
+                continue
+            channel = str(manifest.get("channel_id") or path.parents[2].name)
+            manifests[channel] = status
+
+    expected = set(_parse_list(job_fields.get("target_channels")))
+    expected -= set(_parse_list(job_fields.get("publish_skipped_channels")))
+    expected.update(manifests)
+    done = sum(manifests.get(channel) == "done" for channel in expected)
+    uploading = sum(manifests.get(channel) == "uploading" for channel in expected)
+    pending = sum(manifests.get(channel) == "pending" for channel in expected)
+    failed = sum(manifests.get(channel) == "failed" for channel in expected)
+    in_progress = any(
+        manifests.get(channel) in (None, "pending", "uploading")
+        for channel in expected
+    )
+    return {
+        "total": len(expected),
+        "done": done,
+        "uploading": uploading,
+        "pending": pending,
+        "failed": failed,
+        "in_progress": in_progress,
+        "manifests": manifests,
+    }
+
+
+async def _bridge_to_uploaded(blackboard, job_id: str) -> bool:
+    current = await blackboard.get_job_status(job_id)
+    if current is None:
+        return False
+    if current == JobStatus.UPLOADED:
+        return True
+    if current == JobStatus.READY_FOR_UPLOAD:
+        if not await blackboard.set_job_status(
+            job_id, JobStatus.READY_FOR_UPLOAD, JobStatus.UPLOADING
+        ):
+            return False
+        current = JobStatus.UPLOADING
+    if current == JobStatus.UPLOADING:
+        return bool(
+            await blackboard.set_job_status(
+                job_id, JobStatus.UPLOADING, JobStatus.UPLOADED
+            )
+        )
+    return False
+
+
+async def _enqueue(blackboard, queue_name: str, payload: dict[str, Any]) -> Any:
+    stage = queue_name.removeprefix("queue:")
+    return await blackboard.enqueue_stage_item(stage, payload)
+
+
+async def _reconcile_running(
+    blackboard,
+    job_id: str,
+    job_fields: dict[str, str],
+) -> str:
+    missing_final = missing_final_concat_languages(job_fields)
+    missing_publish = missing_publish_languages(job_fields)
+    if not missing_final and not missing_publish:
+        if all_target_languages_published(job_fields):
+            await blackboard.set_job_fields(
+                job_id, {"status": JobStatus.COMPLETED.value}
+            )
+            return "completed"
+        return "skipped"
+
+    if not await blackboard.job_is_active(job_id):
+        await blackboard.add_job_to_active(job_id)
+
+    prerequisites_done = all(
+        job_fields.get(f"{stage}_state") == "done"
+        for stage in ("metadata", "download", "watermark", "audio_chunk", "translate")
+    )
+    if missing_final and not prerequisites_done:
+        # Re-added to the active set; the normal recovery classifier owns the
+        # missing upstream stage.
+        return "reactivated"
+
+    if missing_final:
+        num_chunks = int(job_fields.get("num_chunks") or 0)
+        if num_chunks <= 0:
+            return "reactivated"
+        await route_missing_language_finals(
+            blackboard,
+            lambda queue_name, payload: _enqueue(blackboard, queue_name, payload),
+            job_id,
+            num_chunks,
+            missing_final,
+        )
+        return "requeued"
+
+    await blackboard.set_job_fields(
+        job_id,
+        {
+            lang_field("publish_state", language): "retry_scheduled"
+            for language in missing_publish
+        },
+    )
+    for language in missing_publish:
+        await blackboard.enqueue_stage_item(
+            "publish",
+            build_queue_payload_for_stage(
+                "publish", job_id=job_id, language=language
+            ),
+        )
+    return "requeued"
+
+
+async def _reconcile_upload(
+    blackboard,
+    job_id: str,
+    job_fields: dict[str, str],
+    upload_queue_base: Path,
+) -> str:
+    summary = _manifest_summary(upload_queue_base, job_id, job_fields)
+    if summary["total"] > 0 and summary["done"] == summary["total"]:
+        return "uploaded" if await _bridge_to_uploaded(blackboard, job_id) else "skipped"
+
+    manifests = summary["manifests"]
+    if manifests:
+        # A pending/uploading/failed manifest means an upload is already in
+        # flight or needs an operator.  Retrying here can duplicate a post.
+        return "skipped"
+
+    missing_final = missing_final_concat_languages(job_fields)
+    missing_publish = missing_publish_languages(job_fields)
+    if not missing_final and not missing_publish:
+        return "skipped"
+
+    upload_state = str(job_fields.get("upload_state") or "").strip().lower()
+    if upload_state not in ("", "queued"):
+        return "skipped"
+
+    await blackboard.reactivate_job_for_retry(job_id)
+    if missing_final:
+        num_chunks = int(job_fields.get("num_chunks") or 0)
+        if num_chunks > 0:
+            await route_missing_language_finals(
+                blackboard,
+                lambda queue_name, payload: _enqueue(blackboard, queue_name, payload),
+                job_id,
+                num_chunks,
+                missing_final,
+            )
+    if missing_publish:
+        await blackboard.set_job_fields(
+            job_id,
+            {
+                lang_field("publish_state", language): "retry_scheduled"
+                for language in missing_publish
+            },
+        )
+        for language in missing_publish:
+            await blackboard.enqueue_stage_item(
+                "publish",
+                build_queue_payload_for_stage(
+                    "publish", job_id=job_id, language=language
+                ),
+            )
+    return "requeued"
+
+
+async def reconcile_stuck_jobs(
+    blackboard,
+    *,
+    max_jobs: int = 20,
+    upload_queue_base: str | Path = "data/upload_queue",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Run one bounded sweep over authoritative jobs.
+
+    Only ``running``, ``uploading`` and ``ready_for_upload`` jobs are inspected.
+    Every action is guarded by a per-job lock and a conservative upload policy.
+    """
+    counts: dict[str, Any] = {
+        "scanned": 0,
+        "jobs": 0,
+        "reactivated": 0,
+        "requeued": 0,
+        "completed": 0,
+        "uploaded": 0,
+        "skipped": 0,
+        "errors": 0,
+    }
+    try:
+        all_job_ids = await blackboard.get_all_job_ids()
+    except Exception as exc:
+        logger.warning("stuck_job_sweeper: jobs:all unavailable: %s", exc)
+        return counts
+
+    now_dt = now or datetime.now(timezone.utc)
+    base = Path(upload_queue_base)
+
+    for job_id in sorted(all_job_ids):
+        if counts["jobs"] >= max_jobs:
+            break
+        counts["scanned"] += 1
+        try:
+            job_fields = await blackboard.get_job_fields(job_id)
+            if not job_fields:
+                continue
+            status = str(job_fields.get("status") or "").strip().lower()
+            if status not in _SWEEP_STATUSES:
+                continue
+
+            updated = _parse_updated_at(
+                job_fields.get("updated_at") or job_fields.get("created_at")
+            )
+            if (
+                status == JobStatus.RUNNING.value
+                and updated is not None
+                and (now_dt - updated).total_seconds() < _FRESH_JOB_SECONDS
+            ):
+                continue
+
+            lock = await blackboard.redis_client.set(
+                f"stuck:sweep:{job_id}",
+                "1",
+                nx=True,
+                ex=_SWEEP_LOCK_TTL_SECONDS,
+            )
+            if not lock:
+                continue
+
+            counts["jobs"] += 1
+            if status == JobStatus.RUNNING.value:
+                outcome = await _reconcile_running(blackboard, job_id, job_fields)
+            else:
+                outcome = await _reconcile_upload(
+                    blackboard, job_id, job_fields, base
+                )
+            if outcome in counts:
+                counts[outcome] += 1
+            elif outcome != "skipped":
+                counts["requeued"] += 1
+        except Exception as exc:
+            counts["errors"] += 1
+            logger.warning(
+                "stuck_job_sweeper: job %s reconcile failed: %s",
+                job_id,
+                exc,
+                exc_info=True,
+            )
+
+    return counts

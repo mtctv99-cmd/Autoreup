@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from typing import List, Optional
 
 import redis.asyncio as aioredis
@@ -300,6 +301,18 @@ class RecoveryWorker(WorkerRuntimeBase):
                     logger.warning("RecoveryWorker: tts/overlay gap reconcile timed out after 300s")
                 except Exception as exc:
                     logger.warning("RecoveryWorker: tts/overlay gap reconcile failed: %s", exc)
+
+                if time.monotonic() - getattr(self, "_last_stuck_sweep", 0.0) >= 300.0:
+                    try:
+                        await asyncio.wait_for(
+                            self._reconcile_stuck_jobs(),
+                            timeout=120.0,
+                        )
+                        self._last_stuck_sweep = time.monotonic()
+                    except asyncio.TimeoutError:
+                        logger.warning("RecoveryWorker: stuck-job sweep timed out after 120s")
+                    except Exception as exc:
+                        logger.warning("RecoveryWorker: stuck-job sweep failed: %s", exc)
             except Exception as exc:  # noqa: BLE001
                 logger.error(
                     "RecoveryWorker: scan cycle error -- %s", exc, exc_info=True
@@ -337,6 +350,22 @@ class RecoveryWorker(WorkerRuntimeBase):
                 "RecoveryWorker tts-gap reconcile: jobs=%d marked=%d tts_emitted=%d overlay_pushed=%d watermark_pushed=%d",
                 totals["jobs"], totals["marked"],
                 totals["tts_emitted"], totals["overlay_pushed"], totals["watermark_pushed"],
+            )
+
+    async def _reconcile_stuck_jobs(self) -> None:
+        """Reconcile non-terminal jobs that fell outside ``jobs:active``."""
+        from sever.recovery.stuck_job_sweeper import reconcile_stuck_jobs
+
+        totals = await reconcile_stuck_jobs(
+            self._blackboard, max_jobs=20
+        )
+        if totals.get("jobs"):
+            logger.info(
+                "RecoveryWorker stuck-job sweep: scanned=%d jobs=%d reactivated=%d "
+                "requeued=%d completed=%d uploaded=%d skipped=%d errors=%d",
+                totals["scanned"], totals["jobs"], totals["reactivated"],
+                totals["requeued"], totals["completed"], totals["uploaded"],
+                totals["skipped"], totals["errors"],
             )
 
     async def _reconcile_series_stalls(self) -> None:
