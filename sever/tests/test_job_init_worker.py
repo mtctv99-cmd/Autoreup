@@ -8,10 +8,15 @@ import pytest
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
-from sever.core.keys import job_key, pipeline_active_jobs_key
+from sever.core.keys import active_jobs_key, job_key, pipeline_active_jobs_key
 from sever.core.url_utils import SourceType
 from sever.tests.test_blackboard import _FakeRedis
-from sever.workers.job_init_worker import JobInitInput, JobInitOutput, JobInitWorker
+from sever.workers.job_init_worker import (
+    DEFAULT_MAX_ACTIVE_PIPELINE_JOBS,
+    JobInitInput,
+    JobInitOutput,
+    JobInitWorker,
+)
 
 
 class _QueueConsumer:
@@ -147,6 +152,9 @@ async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
     redis = _FakeRedis()
     worker = _worker_without_init(redis)
     worker._running = True
+    # The test fills ten slots; pin the admission limit to ten instead of
+    # depending on the host's runtime default.
+    await redis.set("sv2:pipeline:max_active_jobs", "10")
 
     # Fill 10 active jobs
     for i in range(10):
@@ -186,10 +194,12 @@ async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_self_healing_prunes_terminal_jobs() -> None:
+async def test_self_healing_prunes_terminal_jobs(tmp_path) -> None:
     """_count_active_pipeline_jobs removes terminal and fully-done jobs."""
     redis = _FakeRedis()
     worker = _worker_without_init(redis)
+    done_fc_video = tmp_path / "done-fc.mp4"
+    done_fc_video.write_bytes(b"video")
 
     # Terminal job
     await redis.sadd(pipeline_active_jobs_key(), "dead")
@@ -204,6 +214,7 @@ async def test_self_healing_prunes_terminal_jobs() -> None:
         "status": "running",
         "target_languages": json.dumps(["vi"]),
         "final_concat_state": StageState.DONE.value,
+        "final_video_path": str(done_fc_video),
     })
 
     # Truly active
@@ -228,6 +239,103 @@ async def test_self_healing_prunes_terminal_jobs() -> None:
 
 
 @pytest.mark.asyncio
+async def test_count_active_pipeline_jobs_keeps_slot_when_suffix_language_pending(tmp_path) -> None:
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    vi_final = tmp_path / "vi.mp4"
+    vi_final.write_bytes(b"video")
+    await redis.sadd(pipeline_active_jobs_key(), "multi")
+    await redis.hset(job_key("multi"), mapping={
+        "status": "running",
+        "target_languages": json.dumps(["vi", "th"]),
+        "final_concat_state": StageState.DONE.value,
+        "final_video_path": str(vi_final),
+        "final_concat_state:th": StageState.PENDING.value,
+    })
+
+    assert await worker._count_active_pipeline_jobs() == 1
+    assert b"multi" in await redis.smembers(pipeline_active_jobs_key())
+
+
+@pytest.mark.asyncio
+async def test_smart_routing_queues_missing_suffix_publish_without_completing_job(tmp_path) -> None:
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    vi_final = tmp_path / "vi.mp4"
+    vi_final.write_bytes(b"video")
+    th_final = tmp_path / "th.mp4"
+    th_final.write_bytes(b"video")
+
+    await redis.sadd(pipeline_active_jobs_key(), "multi-publish")
+    await redis.sadd(active_jobs_key(), "multi-publish")
+    await redis.hset(job_key("multi-publish"), mapping={
+        "status": JobStatus.RUNNING.value,
+        "target_languages": json.dumps(["vi", "th"]),
+        "final_concat_state": StageState.DONE.value,
+        "final_video_path": str(vi_final),
+        "final_concat_state:th": StageState.DONE.value,
+        "final_video_path:th": str(th_final),
+        "publish_state": StageState.DONE.value,
+        "publish_state:th": StageState.PENDING.value,
+    })
+
+    await worker._route_video_job("multi-publish")
+
+    stored = await redis.hgetall(job_key("multi-publish"))
+    assert stored[b"status"] == JobStatus.RUNNING.value.encode()
+    assert stored[b"publish_state:th"] == StageState.RETRY_SCHEDULED.value.encode()
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:publish", 0, -1)]
+    assert any(item.get("language") == "th" for item in queued)
+    assert b"multi-publish" in await redis.smembers(active_jobs_key())
+
+
+@pytest.mark.asyncio
+async def test_smart_routing_routes_missing_suffix_language_without_completing_job(tmp_path) -> None:
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    vi_final = tmp_path / "vi.mp4"
+    vi_final.write_bytes(b"video")
+    overlay = tmp_path / "chunk_0_th.mp4"
+    overlay.write_bytes(b"video")
+    chunk_video = tmp_path / "chunk_0.mp4"
+    chunk_video.write_bytes(b"video")
+
+    await redis.sadd(pipeline_active_jobs_key(), "multi-route")
+    await redis.sadd(active_jobs_key(), "multi-route")
+    await redis.hset(job_key("multi-route"), mapping={
+        "status": JobStatus.RUNNING.value,
+        "target_languages": json.dumps(["vi", "th"]),
+        "title": "multi language test",
+        "video_path": str(chunk_video),
+        "metadata_state": StageState.DONE.value,
+        "download_state": StageState.DONE.value,
+        "watermark_state": StageState.DONE.value,
+        "audio_chunk_state": StageState.DONE.value,
+        "translate_state": StageState.DONE.value,
+        "final_concat_state": StageState.DONE.value,
+        "final_video_path": str(vi_final),
+        "publish_state": StageState.DONE.value,
+        "num_chunks": "1",
+    })
+    await redis.hset("job:multi-route:chunk:0", mapping={
+        "video_chunk_path": str(chunk_video),
+        "total_segments": "0",
+        "translate_state:th": StageState.DONE.value,
+        "overlay_chunk_state:th": StageState.DONE.value,
+        "overlay_chunk_path:th": str(overlay),
+    })
+
+    await worker._route_video_job("multi-route")
+
+    stored = await redis.hgetall(job_key("multi-route"))
+    assert stored[b"status"] == JobStatus.RUNNING.value.encode()
+    assert stored[b"final_concat_state:th"] == StageState.RETRY_SCHEDULED.value.encode()
+    queued = [json.loads(item.decode()) for item in await redis.lrange("queue:final_concat", 0, -1)]
+    assert any(item.get("language") == "th" for item in queued)
+    assert b"multi-route" in await redis.smembers(pipeline_active_jobs_key())
+
+
+@pytest.mark.asyncio
 async def test_get_max_active_jobs_redis_override() -> None:
     """Redis key sv2:pipeline:max_active_jobs overrides default."""
     redis = _FakeRedis()
@@ -247,10 +355,10 @@ async def test_get_max_active_jobs_env_override(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_get_max_active_jobs_default() -> None:
-    """Falls back to DEFAULT_MAX_ACTIVE_PIPELINE_JOBS = 10."""
+    """Falls back to the production default pipeline cap."""
     redis = _FakeRedis()
     worker = _worker_without_init(redis)
-    assert await worker._get_max_active_jobs() == 10
+    assert await worker._get_max_active_jobs() == DEFAULT_MAX_ACTIVE_PIPELINE_JOBS
 
 
 @pytest.mark.asyncio

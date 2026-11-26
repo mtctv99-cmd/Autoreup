@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from enum import Enum
+from pathlib import Path
+from typing import Any
 
 from sever.core.enums import JobStatus, StageState
+from sever.core.keys import lang_field
 
 
 class QueueItemScope(str, Enum):
@@ -83,6 +87,67 @@ def build_job_creation_fields(source_url: str, title: str | None, now: str) -> d
 
 
 LANGUAGE_STATE_STAGES = ("translate", "final_concat", "publish")
+
+
+def normalize_target_languages(job_fields: dict[str, Any]) -> list[str]:
+    """Return the job's non-empty target language list, defaulting to vi."""
+    raw = job_fields.get("target_languages")
+    if isinstance(raw, (list, tuple)):
+        parsed: Any = list(raw)
+    else:
+        try:
+            parsed = json.loads(raw) if raw else ["vi"]
+        except (TypeError, ValueError):
+            parsed = ["vi"]
+    if not isinstance(parsed, list):
+        parsed = [parsed] if parsed else ["vi"]
+    languages = [str(language) for language in parsed if str(language)]
+    return languages or ["vi"]
+
+
+def missing_final_concat_languages(
+    job_fields: dict[str, Any],
+    *,
+    require_files: bool = True,
+) -> list[str]:
+    """Return target languages whose final_concat is not complete.
+
+    ``final_concat_state`` and ``final_video_path`` are language-suffixed for
+    non-vi languages.  A language is complete only when its state is DONE and,
+    when ``require_files`` is true, its final video exists on disk.
+    """
+    missing: list[str] = []
+    for language in normalize_target_languages(job_fields):
+        state_field = lang_field("final_concat_state", language)
+        if job_fields.get(state_field) != StageState.DONE.value:
+            missing.append(language)
+            continue
+        if require_files:
+            path_field = lang_field("final_video_path", language)
+            raw_path = job_fields.get(path_field)
+            if not raw_path or not Path(str(raw_path)).exists():
+                missing.append(language)
+    return missing
+
+
+def all_target_languages_final_concat_done(
+    job_fields: dict[str, Any],
+    *,
+    require_files: bool = True,
+) -> bool:
+    return not missing_final_concat_languages(job_fields, require_files=require_files)
+
+
+def missing_publish_languages(job_fields: dict[str, Any]) -> list[str]:
+    return [
+        language
+        for language in normalize_target_languages(job_fields)
+        if job_fields.get(lang_field("publish_state", language)) != StageState.DONE.value
+    ]
+
+
+def all_target_languages_published(job_fields: dict[str, Any]) -> bool:
+    return not missing_publish_languages(job_fields)
 
 
 def seed_language_stage_states(fields: dict[str, str], target_languages: list[str]) -> None:

@@ -27,8 +27,16 @@ from sever.config.static import (
     get_max_active_pipeline_jobs,
     get_pipeline_job_timeout,
 )
+from sever.core.contracts import (
+    all_target_languages_final_concat_done,
+    missing_final_concat_languages,
+    missing_publish_languages,
+    normalize_target_languages,
+)
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
-from sever.core.keys import pipeline_active_jobs_key
+from sever.core.keys import lang_field, pipeline_active_jobs_key
+from sever.core.language_routing import route_missing_language_finals as route_missing_language_finals_shared
+from sever.core.stage_readiness import build_queue_payload_for_stage
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.core.url_utils import SourceType
 from sever.services.bilibili_source_service import BilibiliSourceService
@@ -123,23 +131,7 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
 
-            final_video = job_fields.get("final_video_path")
-            if final_video and Path(str(final_video)).exists():
-                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
-                continue
-
-            target_langs_raw = job_fields.get("target_languages")
-            try:
-                target_langs = json.loads(target_langs_raw) if target_langs_raw else ["vi"]
-            except Exception:
-                target_langs = ["vi"]
-            all_fc_done = True
-            for l in target_langs:
-                field = f"final_concat_state:{l}" if l != "vi" else "final_concat_state"
-                if job_fields.get(field) != StageState.DONE.value:
-                    all_fc_done = False
-                    break
-            if all_fc_done:
+            if all_target_languages_final_concat_done(job_fields, require_files=True):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
 
@@ -260,10 +252,8 @@ class JobInitWorker(StageWorkerBase):
 
         # --- ROUTING ---
         if detected_type == SourceType.VIDEO:
-            final_video = stage_input.job_data.get("final_video_path", "")
-            fc_done = stage_input.job_data.get("final_concat_state") == StageState.DONE.value
-            if fc_done and final_video and Path(final_video).exists():
-                logger.info("job_init: job %s already has final video rendered — skipping slot wait", job_id)
+            if all_target_languages_final_concat_done(stage_input.job_data, require_files=True):
+                logger.info("job_init: job %s already has every target-language final video — skipping slot wait", job_id)
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
                 return JobInitOutput(job_id=job_id, source_type=SourceType.VIDEO)
 
@@ -396,23 +386,34 @@ class JobInitWorker(StageWorkerBase):
             await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
             return
 
-        try:
-            target_languages = json.loads(job_fields.get("target_languages") or '["vi"]')
-        except (TypeError, ValueError):
-            target_languages = ["vi"]
-        if not target_languages:
-            target_languages = ["vi"]
+        target_languages = normalize_target_languages(job_fields)
 
-        # 1. Video đã hoàn tất render -> publish hoặc mark completed
-        final_video = job_fields.get("final_video_path", "")
-        fc_done = job_fields.get("final_concat_state") == StageState.DONE.value
-        if fc_done and final_video and Path(final_video).exists():
+        # 1. Every target-language final video is complete -> publish or completed.
+        # Never make this decision from the base/vi fields alone: a suffix language
+        # may still be rendering, and marking the job completed removes it from
+        # jobs:active, which hides it from recovery permanently.
+        if all_target_languages_final_concat_done(job_fields, require_files=True):
             await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
-            pub_state = job_fields.get("publish_state")
-            if pub_state != StageState.DONE.value:
-                await self._blackboard.set_job_fields(job_id, {"publish_state": StageState.RETRY_SCHEDULED.value})
-                await self._queue_consumer.enqueue("queue:publish", {"job_id": job_id, "item_id": job_id})
-                logger.info("job_init smart_routing: job %s final video exists -> queue:publish", job_id)
+            missing_publish = missing_publish_languages(job_fields)
+            if missing_publish:
+                await self._blackboard.set_job_fields(
+                    job_id,
+                    {
+                        lang_field("publish_state", language): StageState.RETRY_SCHEDULED.value
+                        for language in missing_publish
+                    },
+                )
+                for language in missing_publish:
+                    await self._queue_consumer.enqueue(
+                        "queue:publish",
+                        build_queue_payload_for_stage(
+                            "publish", job_id=job_id, language=language
+                        ),
+                    )
+                logger.info(
+                    "job_init smart_routing: job %s all finals done -> queue:publish for %s",
+                    job_id, missing_publish,
+                )
             else:
                 await self._blackboard.set_job_fields(job_id, {"status": JobStatus.COMPLETED.value})
                 logger.info("job_init smart_routing: job %s already fully completed", job_id)
@@ -488,67 +489,32 @@ class JobInitWorker(StageWorkerBase):
             logger.info("job_init smart_routing: job %s all STT done -> queue:translate", job_id)
             return
 
-        # 7. Dịch thuật ĐÃ XONG -> kiểm tra Overlay Chunk & TTS
-        all_overlay_done = True
-        missing_overlay_chunks = []
-        for i in range(num_chunks):
-            cdata = await self._blackboard.get_chunk_fields(job_id, i)
-            c_oc = cdata.get("overlay_chunk_state")
-            c_path = cdata.get("overlay_chunk_path")
-            if c_oc != StageState.DONE.value or not (c_path and Path(c_path).exists()):
-                all_overlay_done = False
-                missing_overlay_chunks.append(i)
-
-        if all_overlay_done:
-            await self._blackboard.set_job_fields(job_id, {"final_concat_state": StageState.RETRY_SCHEDULED.value})
-            for language in target_languages:
-                await self._queue_consumer.enqueue("queue:final_concat", {
-                    "job_id": job_id,
-                    "item_id": job_id,
-                    "language": language,
-                })
-            logger.info("job_init smart_routing: job %s all overlay chunks done -> queue:final_concat", job_id)
-            return
-
-        # 8. Chunks cần render overlay (hoặc do thay đổi zoom/profile/voice)
-        pushed_direct_overlay = 0
-        chunks_needing_tts = []
-        for ci in missing_overlay_chunks:
-            cdata = await self._blackboard.get_chunk_fields(job_id, ci)
-            total_segs = int(cdata.get("total_segments") or 0)
-            tts_ready = True
-            for si in range(total_segs):
-                sdata = await self._blackboard.get_segment_fields(job_id, ci, si)
-                if sdata.get("tts_state") != StageState.DONE.value or not (sdata.get("audio_path") and Path(sdata.get("audio_path", "")).exists()):
-                    tts_ready = False
-                    break
-            if tts_ready and total_segs > 0:
-                await self._blackboard.set_chunk_fields(job_id, ci, {"overlay_chunk_state": StageState.RETRY_SCHEDULED.value})
-                for language in target_languages:
-                    await self._queue_consumer.enqueue("queue:overlay_chunk", {
-                        "job_id": job_id,
-                        "chunk_index": ci,
-                        "item_id": f"job:{job_id}:chunk:{ci}",
-                        "language": language,
-                    })
-                pushed_direct_overlay += 1
-            else:
-                chunks_needing_tts.append(ci)
-
-        if chunks_needing_tts:
-            await self._blackboard.set_job_fields(job_id, {"translate_state": StageState.RETRY_SCHEDULED.value})
-            for language in target_languages:
-                await self._queue_consumer.enqueue("queue:translate", {
-                    "job_id": job_id,
-                    "item_id": job_id,
-                    "language": language,
-                })
-            logger.info(
-                "job_init smart_routing: job %s pushed to queue:translate to re-emit TTS for %d chunks (direct overlay: %d)",
-                job_id, len(chunks_needing_tts), pushed_direct_overlay,
-            )
+        # 7. Dịch thuật ĐÃ XONG -> chỉ route những language chưa có final video.
+        missing_final = missing_final_concat_languages(job_fields)
+        if missing_final:
+            await self._route_missing_language_finals(job_id, num_chunks, missing_final)
         else:
-            logger.info(
-                "job_init smart_routing: job %s all TTS ready, pushed %d chunks to queue:overlay_chunk",
-                job_id, pushed_direct_overlay,
-            )
+            logger.info("job_init smart_routing: job %s every target-language final is already complete", job_id)
+
+    async def _route_missing_language_finals(
+        self,
+        job_id: str,
+        num_chunks: int,
+        missing_languages: list[str],
+    ) -> None:
+        """Queue only the missing per-language overlay/final work."""
+        result = await route_missing_language_finals_shared(
+            self._blackboard,
+            self._queue_consumer.enqueue,
+            job_id,
+            num_chunks,
+            missing_languages,
+        )
+        logger.info(
+            "job_init smart_routing: job %s missing languages=%s -> final=%s overlay_chunks=%d translate=%s",
+            job_id,
+            missing_languages,
+            result["final"],
+            result["overlay_chunks"],
+            result["translate"],
+        )
