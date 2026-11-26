@@ -362,10 +362,10 @@ class RecoveryWorker(WorkerRuntimeBase):
         if totals.get("jobs"):
             logger.info(
                 "RecoveryWorker stuck-job sweep: scanned=%d jobs=%d reactivated=%d "
-                "requeued=%d completed=%d uploaded=%d skipped=%d errors=%d",
+                "requeued=%d completed=%d uploaded=%d skipped=%d errors=%d backlog=%d",
                 totals["scanned"], totals["jobs"], totals["reactivated"],
                 totals["requeued"], totals["completed"], totals["uploaded"],
-                totals["skipped"], totals["errors"],
+                totals["skipped"], totals["errors"], totals["overlay_backlog"],
             )
 
     async def _reconcile_series_stalls(self) -> None:

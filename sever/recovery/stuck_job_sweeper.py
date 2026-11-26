@@ -35,6 +35,7 @@ _SWEEP_STATUSES = {
 }
 _SWEEP_LOCK_TTL_SECONDS = 1800
 _FRESH_JOB_SECONDS = 600
+_DEFAULT_MAX_OVERLAY_BACKLOG = 350
 
 
 def _parse_updated_at(raw: str | None) -> datetime | None:
@@ -128,6 +129,8 @@ async def _reconcile_running(
     blackboard,
     job_id: str,
     job_fields: dict[str, str],
+    *,
+    allow_requeue: bool,
 ) -> str:
     missing_final = missing_final_concat_languages(job_fields)
     missing_publish = missing_publish_languages(job_fields)
@@ -137,6 +140,8 @@ async def _reconcile_running(
                 job_id, {"status": JobStatus.COMPLETED.value}
             )
             return "completed"
+        return "skipped"
+    if not allow_requeue:
         return "skipped"
 
     if not await blackboard.job_is_active(job_id):
@@ -186,6 +191,8 @@ async def _reconcile_upload(
     job_id: str,
     job_fields: dict[str, str],
     upload_queue_base: Path,
+    *,
+    allow_requeue: bool,
 ) -> str:
     summary = _manifest_summary(upload_queue_base, job_id, job_fields)
     missing_final = missing_final_concat_languages(job_fields)
@@ -209,6 +216,8 @@ async def _reconcile_upload(
 
     upload_state = str(job_fields.get("upload_state") or "").strip().lower()
     if not manifests and upload_state not in ("", "queued", "partial"):
+        return "skipped"
+    if not allow_requeue:
         return "skipped"
 
     # All existing manifests are done (or there are none), and at least one
@@ -247,6 +256,7 @@ async def reconcile_stuck_jobs(
     blackboard,
     *,
     max_jobs: int = 20,
+    max_overlay_backlog: int = _DEFAULT_MAX_OVERLAY_BACKLOG,
     upload_queue_base: str | Path = "data/upload_queue",
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -273,6 +283,14 @@ async def reconcile_stuck_jobs(
 
     now_dt = now or datetime.now(timezone.utc)
     base = Path(upload_queue_base)
+    try:
+        overlay_backlog = int(
+            await blackboard.redis_client.llen("queue:overlay_chunk") or 0
+        )
+    except Exception:
+        overlay_backlog = 0
+    allow_requeue = overlay_backlog < max_overlay_backlog
+    counts["overlay_backlog"] = overlay_backlog
 
     for job_id in sorted(all_job_ids):
         if counts["jobs"] >= max_jobs:
@@ -307,10 +325,16 @@ async def reconcile_stuck_jobs(
 
             counts["jobs"] += 1
             if status == JobStatus.RUNNING.value:
-                outcome = await _reconcile_running(blackboard, job_id, job_fields)
+                outcome = await _reconcile_running(
+                    blackboard, job_id, job_fields, allow_requeue=allow_requeue
+                )
             else:
                 outcome = await _reconcile_upload(
-                    blackboard, job_id, job_fields, base
+                    blackboard,
+                    job_id,
+                    job_fields,
+                    base,
+                    allow_requeue=allow_requeue,
                 )
             if outcome in counts:
                 counts[outcome] += 1

@@ -27,6 +27,36 @@ async def _register(redis: _FakeRedis, job_id: str) -> BlackboardClient:
 
 
 @pytest.mark.asyncio
+async def test_sweep_pauses_requeues_when_overlay_backlog_is_high(tmp_path) -> None:
+    redis = _FakeRedis()
+    blackboard = await _register(redis, "run-backlog")
+    await redis.hset(job_key("run-backlog"), mapping={
+        "status": JobStatus.RUNNING.value,
+        "target_languages": json.dumps(["vi"]),
+        "title": "backlog",
+        "num_chunks": "1",
+        "metadata_state": StageState.DONE.value,
+        "download_state": StageState.DONE.value,
+        "watermark_state": StageState.DONE.value,
+        "audio_chunk_state": StageState.DONE.value,
+        "translate_state": StageState.DONE.value,
+    })
+    for _ in range(360):
+        await redis.rpush("queue:overlay_chunk", "{}")
+
+    totals = await reconcile_stuck_jobs(
+        blackboard,
+        max_jobs=5,
+        max_overlay_backlog=350,
+        upload_queue_base=tmp_path / "upload_queue",
+    )
+
+    assert totals["overlay_backlog"] == 360
+    assert totals["skipped"] == 1
+    assert b"run-backlog" not in await redis.smembers(active_jobs_key())
+
+
+@pytest.mark.asyncio
 async def test_running_job_missing_from_active_is_reactivated_and_routed(tmp_path) -> None:
     redis = _FakeRedis()
     blackboard = await _register(redis, "run-multi")
