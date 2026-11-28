@@ -17,6 +17,13 @@ from sever.config.static import (
     get_apply_speed_max_timeout,
     get_hwaccel_mode,
     get_max_nvenc_sessions,
+    get_nvenc_alt_gpu_wait_seconds,
+    get_nvenc_final_wait_seconds,
+    get_nvenc_oom_cooldown_seconds,
+    get_nvenc_oom_wait_cap_seconds,
+    get_nvenc_slot_min_ttl_seconds,
+    get_nvenc_slot_ttl_cap_seconds,
+    get_nvenc_slot_wait_seconds,
     get_render_gpu,
     get_scratch_dir,
     resolve_ffmpeg_path,
@@ -75,7 +82,7 @@ class FFmpegRunner:
         token = f"{my_pid}:{uuid.uuid4().hex}"
         start_time = time.time()
         gpu_prefix = f"gpu{gpu_index}:" if gpu_index is not None else ""
-        safe_ttl = min(12 * 3600, max(60, ttl))
+        safe_ttl = min(get_nvenc_slot_ttl_cap_seconds(), max(get_nvenc_slot_min_ttl_seconds(), ttl))
 
         while time.time() - start_time < max_wait:
             for slot_id in range(1, max_slots + 1):
@@ -159,7 +166,7 @@ class FFmpegRunner:
         except Exception:
             return
         if ttl and ttl > 0:
-            wait = min(float(ttl), 60.0)
+            wait = min(float(ttl), get_nvenc_oom_wait_cap_seconds())
             logger.info("NVENC OOM cooldown active; waiting %.1fs before encoding", wait)
             await asyncio.sleep(wait)
 
@@ -246,15 +253,17 @@ class FFmpegRunner:
             # outlives a 30-minute lease; expiring it made the picker think
             # the GPU was free and over-subscribe it.
             ttl = max(1800, int(timeout or _FFMPEG_MAX_TIMEOUT))
-            # Wait up to 45s for slot so worker yields to GPU queue rather than instantly dropping to CPU
-            slot_id, token = await self._acquire_nvenc_slot(ttl=ttl, max_wait=45.0, gpu_index=target_gpu)
+            # Wait for a slot so worker yields to GPU queue rather than instantly dropping to CPU
+            slot_id, token = await self._acquire_nvenc_slot(
+                ttl=ttl, max_wait=get_nvenc_slot_wait_seconds(), gpu_index=target_gpu
+            )
             if slot_id is None and token is None:
                 # If the command pins a GPU explicitly, don't silently move it.
                 # Otherwise reserve and try each healthy GPU before considering CPU.
                 if get_render_gpu() == "auto":
                     for candidate_gpu in get_nvenc_candidate_gpus(exclude={target_gpu} if target_gpu is not None else None):
                         slot_id, token = await self._acquire_nvenc_slot(
-                            ttl=ttl, max_wait=2.0, gpu_index=candidate_gpu,
+                            ttl=ttl, max_wait=get_nvenc_alt_gpu_wait_seconds(), gpu_index=candidate_gpu,
                         )
                         if slot_id is not None:
                             target_gpu = candidate_gpu
@@ -268,7 +277,7 @@ class FFmpegRunner:
                         # retry budget while the GPU is legitimately busy. Wait for
                         # a slot like a queue instead of erroring out.
                         slot_id, token = await self._acquire_nvenc_slot(
-                            ttl=ttl, max_wait=300.0, gpu_index=target_gpu,
+                            ttl=ttl, max_wait=get_nvenc_final_wait_seconds(), gpu_index=target_gpu,
                         )
                         if slot_id is None and token is None:
                             raise FFmpegError(
@@ -295,8 +304,9 @@ class FFmpegRunner:
                     # many sessions). Retrying immediately just reproduces the
                     # OOM and burns the job's retry budget, so cool the whole
                     # host down first and retry the same GPU once.
-                    await self._set_nvenc_oom_cooldown(45)
-                    logger.warning("FFmpeg NVENC out of memory; cooling down 45s before retry: %s", exc)
+                    cooldown = get_nvenc_oom_cooldown_seconds()
+                    await self._set_nvenc_oom_cooldown(cooldown)
+                    logger.warning("FFmpeg NVENC out of memory; cooling down %ss before retry: %s", cooldown, exc)
                     return await self._run_command(
                         cmd,
                         timeout=timeout,

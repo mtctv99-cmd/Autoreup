@@ -103,7 +103,7 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
             "interp": "tetrahedral",
         },
     },
-    "zoom": 1.0,
+    "zoom": 1.3,
     "flip": False,
     "remove_sub": True,
     "remove_watermark": True,

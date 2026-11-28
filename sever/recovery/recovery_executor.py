@@ -56,7 +56,6 @@ _SEGMENT_KEY_RE = re.compile(
 _RECOVERY_LOCK_TTL = 30
 _MAX_STT_SAME_STAGE_RECOVERY_ATTEMPTS = 3
 _MAX_TRANSLATE_RECOVERY_ATTEMPTS = 3
-MAX_ITEM_RETRY_ATTEMPTS = 10
 
 # Self-heal: SET NX mark (per re-emitted tts item, via BlackboardClient's
 # distributed lock) guarding against double emission across concurrent heal
@@ -346,23 +345,28 @@ async def _execute_recovery(
 
             retry_attempt = 0
             if action.action_type == "retry_same_stage":
+                from sever.config.static import (
+                    get_recovery_item_retry_attempts,
+                    get_retry_attempt_ttl_seconds,
+                )
+                retry_limit = get_recovery_item_retry_attempts()
                 retry_key = f"retry:attempt:{candidate.item_id}"
                 retry_attempt = await redis.incr(retry_key)
-                await redis.expire(retry_key, 86400)
-                if retry_attempt > MAX_ITEM_RETRY_ATTEMPTS:
+                await redis.expire(retry_key, get_retry_attempt_ttl_seconds())
+                if retry_attempt > retry_limit:
                     logger.warning(
                         "retry storm protection: item_id=%s attempt=%d > %d — terminal failure",
-                        candidate.item_id, retry_attempt, MAX_ITEM_RETRY_ATTEMPTS,
+                        candidate.item_id, retry_attempt, retry_limit,
                     )
                     await _mark_candidate_terminal_failure(
                         redis, blackboard, candidate,
-                        f"retry storm protection: {retry_attempt} attempts exceeded {MAX_ITEM_RETRY_ATTEMPTS}",
+                        f"retry storm protection: {retry_attempt} attempts exceeded {retry_limit}",
                     )
                     audit_term = RecoveryAction(
                         candidate=candidate,
                         action_type="terminal_failure",
                         target_stage=candidate.stage,
-                        reason=f"retry storm limit ({retry_attempt}) exceeded {MAX_ITEM_RETRY_ATTEMPTS}",
+                        reason=f"retry storm limit ({retry_attempt}) exceeded {retry_limit}",
                     )
                     await write_audit_trail(redis, audit_term)
                     return
@@ -1759,6 +1763,9 @@ async def _mark_candidate_terminal_failure(
     reason: str,
 ) -> None:
     await remove_queue_item(redis, candidate.stage, candidate.item_id)
+    # A terminal decision must also clear deferral state. Otherwise the job
+    # keeps both flags forever and recovery continues to re-evaluate it.
+    await _clear_candidate_deferred_fields(blackboard, candidate)
     updates = {
         "queue_state": QueueState.NONE.value,
         "runtime_state": RuntimeState.FAILED.value,
@@ -1771,11 +1778,10 @@ async def _mark_candidate_terminal_failure(
         await blackboard.set_segment_fields(
             candidate.job_id, candidate.chunk_index, candidate.segment_index, updates
         )
-        return
-    if candidate.chunk_index is not None:
+    elif candidate.chunk_index is not None:
         await blackboard.set_chunk_fields(candidate.job_id, candidate.chunk_index, updates)
-        return
-    await blackboard.set_job_fields(candidate.job_id, updates)
+    else:
+        await blackboard.set_job_fields(candidate.job_id, updates)
 
     await track("job.failed", {
         "job_id": candidate.job_id,

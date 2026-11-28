@@ -45,12 +45,8 @@ logger = logging.getLogger(__name__)
 
 # Redis key for storing active alerts (readable by frontend)
 _ALERTS_KEY = "observer:alerts"
-# Maximum number of alerts to keep (FIFO)
-_MAX_ALERTS = 100
-# How long a job can be in RUNNING state before being considered stuck (seconds)
-_STUCK_JOB_TIMEOUT_SECONDS = 3600  # 1 hour
-# Minimum interval between repeated alerts for the same stuck job (seconds)
-_STUCK_ALERT_COOLDOWN_SECONDS = 300  # 5 min
+# Thresholds are config-driven via sever.config.static getters; the worker
+# no longer hardcodes alert counts or cooldowns.
 _DEFERRAL_KEY_PREFIX = "observer:deferral:"
 _FAILED_JOB_CLEANUP_AGE_SECONDS = 86400  # 24 hours (1 day)
 _STATUS_CLEANUP_AGE_SECONDS: dict[str, float] = {
@@ -96,7 +92,9 @@ def compute_stuck_timeout(job_fields: dict[str, str]) -> float:
       - Video duration: max(3600, duration * 3.0)
       - Segment workload: max(3600, render_total_segments * 15)
     """
-    timeout = float(_STUCK_JOB_TIMEOUT_SECONDS)  # 3600s
+    from sever.config.static import get_observer_stuck_timeout_seconds
+
+    timeout = float(get_observer_stuck_timeout_seconds())
 
     duration_val = job_fields.get("duration")
     if duration_val:
@@ -371,7 +369,9 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                     # Job exceeded dynamic stuck_timeout without progress
                     now_epoch = now.timestamp()
                     last = self._stuck_alert_cooldowns.get(job_id, 0.0)
-                    if now_epoch - last < _STUCK_ALERT_COOLDOWN_SECONDS:
+                    from sever.config.static import get_observer_alert_cooldown_seconds
+
+                    if now_epoch - last < get_observer_alert_cooldown_seconds():
                         logger.debug(
                             "observe_stuck_jobs: job=%s alert suppressed "
                             "(%.0fs since last alert)",
@@ -381,11 +381,17 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                     self._stuck_alert_cooldowns[job_id] = now_epoch
 
                     # Increment deferral counter for this job
+                    from sever.config.static import (
+                        get_observer_deferral_critical_threshold,
+                        get_observer_deferral_ttl_seconds,
+                        get_observer_deferral_warn_threshold,
+                    )
+
                     deferral_count = await self._redis.incr(deferral_key)
                     # Set TTL so counter doesn't live forever after job finishes
-                    await self._redis.expire(deferral_key, 86400)
+                    await self._redis.expire(deferral_key, get_observer_deferral_ttl_seconds())
 
-                    if deferral_count > 20:
+                    if deferral_count > get_observer_deferral_critical_threshold():
                         logger.critical(
                             "observe_stuck_jobs: job=%s stuck for %.0fs "
                             "(threshold=%.0fs, deferral_count=%d) — emitting job_stuck_critical alert",
@@ -396,7 +402,7 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                             f"Job {job_id} stuck for {age:.0f}s (threshold {stuck_timeout:.0f}s) after {deferral_count} alerts",
                             {"job_id": job_id, "age_seconds": age, "stuck_timeout": stuck_timeout, "deferral_count": deferral_count},
                         )
-                    elif deferral_count > 5:
+                    elif deferral_count > get_observer_deferral_warn_threshold():
                         logger.warning(
                             "observe_stuck_jobs: job=%s stuck for %.0fs "
                             "(threshold=%.0fs, deferral_count=%d) — escalated to WARN",
@@ -510,7 +516,9 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         }
         await self._redis.lpush(_ALERTS_KEY, json.dumps(alert))
         # Trim to max alerts
-        await self._redis.ltrim(_ALERTS_KEY, 0, _MAX_ALERTS - 1)
+        from sever.config.static import get_observer_max_alerts
+
+        await self._redis.ltrim(_ALERTS_KEY, 0, get_observer_max_alerts() - 1)
         logger.debug("store_alert: type=%s message=%s", alert_type, message)
 
     async def emit_alert(
@@ -654,6 +662,11 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                     status_str = job_fields.get("status")
                     if status_str not in {"failed", "cancelled", "uploaded", "completed", "upload_failed"}:
                         continue
+
+                    # Terminal job: clear observer deferral/cooldown so it
+                    # cannot emit repeated job_stuck_critical alerts.
+                    await self._redis.delete(f"{_DEFERRAL_KEY_PREFIX}{job_id}")
+                    self._stuck_alert_cooldowns.pop(job_id, None)
 
                     updated_str = job_fields.get("updated_at")
                     if not updated_str:

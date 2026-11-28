@@ -1701,9 +1701,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 slot_id = None
                 token = None
                 if "nvenc" in cur_encoder:
-                    slot_id, token = await self._ffmpeg._acquire_nvenc_slot(ttl=1800, max_wait=300.0, gpu_index=cur_gpu)
+                    from sever.config.static import get_overlay_nvenc_wait_seconds
+                    slot_wait = get_overlay_nvenc_wait_seconds()
+                    slot_id, token = await self._ffmpeg._acquire_nvenc_slot(ttl=1800, max_wait=slot_wait, gpu_index=cur_gpu)
                     if slot_id is None and token is None:
-                        logger.warning("overlay_render: Telea NVENC slot busy on GPU %s after 300s; trying next candidate", cur_gpu)
+                        logger.warning("overlay_render: Telea NVENC slot busy on GPU %s after %.0fs; trying next candidate", cur_gpu, slot_wait)
                         if attempt_idx == len(encoders_to_try) - 1:
                             raise RuntimeError("NVENC capacity limit reached (all eligible GPU slots busy). Worker will retry when GPU slot is freed.")
                         continue

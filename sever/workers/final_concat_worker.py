@@ -461,6 +461,10 @@ class FinalConcatWorker(StageWorkerBase):
 
     async def persist_done(self, output: FinalConcatOutput) -> None:
         lang = output.language
+        if not Path(output.final_video_path).is_file():
+            raise FileNotFoundError(
+                f"final_concat: output file missing for job {output.job_id} lang={lang}: {output.final_video_path}"
+            )
         final_video_field = f"final_video_path:{lang}" if lang != "vi" else "final_video_path"
         fields = {final_video_field: output.final_video_path}
         if output.full_series_video_path:

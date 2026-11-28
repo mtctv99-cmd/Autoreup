@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import shutil
@@ -123,6 +124,137 @@ def get_download_speed() -> float:
 def get_subtitle_sample_cap() -> int:
     """Max OCR frames sampled per chunk when probing per-segment subtitles."""
     return _get_positive_int_env("SEVER_SUBTITLE_SAMPLE_CAP", 64)
+
+
+# Stage retry budgets live here so workers/recovery never hardcode a number.
+# Production can override the whole map with SEVER_STAGE_RETRY_BUDGETS='{"publish": 3, ...}'.
+_DEFAULT_STAGE_RETRY_BUDGETS: dict[str, int] = {
+    "download": 3,
+    "watermark": 3,
+    "audio_chunk": 2,
+    "stt": 3,
+    "translate": 3,
+    "tts": 2,
+    "overlay_chunk": 3,
+    "final_concat": 3,
+    "publish": 999,
+    "job_init": 3,
+    "metadata": 3,
+}
+
+
+# Public alias for tests/diagnostics; use get_stage_retry_budget() at runtime.
+DEFAULT_STAGE_RETRY_BUDGETS = _DEFAULT_STAGE_RETRY_BUDGETS
+
+
+def get_stage_retry_budget(stage: str) -> int:
+    """Return same-stage retry budget; override via SEVER_STAGE_RETRY_BUDGETS JSON map."""
+    default = _DEFAULT_STAGE_RETRY_BUDGETS.get(stage, 3)
+    raw = _get_str_env("SEVER_STAGE_RETRY_BUDGETS", "")
+    if not raw:
+        return default
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            value = parsed.get(stage)
+            if value is not None:
+                budget = int(value)
+                return budget if budget > 0 else default
+    except (ValueError, TypeError, json.JSONDecodeError):
+        logger.warning("invalid SEVER_STAGE_RETRY_BUDGETS=%r; using defaults", raw)
+    return default
+
+
+def get_recovery_item_retry_attempts() -> int:
+    """Max recovery-level same-stage attempts before terminal failure."""
+    return _get_positive_int_env("SEVER_RECOVERY_ITEM_RETRY_ATTEMPTS", 10)
+
+
+def get_retry_attempt_ttl_seconds() -> int:
+    """TTL for the Redis retry-attempt counter key."""
+    return _get_positive_int_env("SEVER_RETRY_ATTEMPT_TTL_SECONDS", 86400)
+
+
+def get_observer_max_alerts() -> int:
+    """Maximum number of stored pipeline alerts."""
+    return _get_positive_int_env("SEVER_OBSERVER_MAX_ALERTS", 100)
+
+
+def get_observer_stuck_timeout_seconds() -> float:
+    """Baseline stuck-job timeout before dynamic scaling."""
+    return _get_positive_float_env("SEVER_OBSERVER_STUCK_TIMEOUT_SECONDS", 3600.0)
+
+
+def get_observer_alert_cooldown_seconds() -> float:
+    """Minimum seconds between repeated alerts for one stuck job."""
+    return _get_positive_float_env("SEVER_OBSERVER_ALERT_COOLDOWN_SECONDS", 300.0)
+
+
+def get_observer_deferral_warn_threshold() -> int:
+    """Deferral count above which a warn alert is emitted."""
+    return _get_positive_int_env("SEVER_OBSERVER_DEFERRAL_WARN_THRESHOLD", 5)
+
+
+def get_observer_deferral_critical_threshold() -> int:
+    """Deferral count above which a critical alert is emitted."""
+    return _get_positive_int_env("SEVER_OBSERVER_DEFERRAL_CRITICAL_THRESHOLD", 20)
+
+
+def get_observer_deferral_ttl_seconds() -> int:
+    """TTL for observer deferral counters."""
+    return _get_positive_int_env("SEVER_OBSERVER_DEFERRAL_TTL_SECONDS", 86400)
+
+
+def get_nvenc_slot_ttl_cap_seconds() -> int:
+    """Upper cap for NVENC slot lease TTL."""
+    return _get_positive_int_env("SEVER_NVENC_SLOT_TTL_CAP_SECONDS", 12 * 3600)
+
+
+def get_nvenc_slot_min_ttl_seconds() -> int:
+    """Lower bound for NVENC slot lease TTL."""
+    return _get_positive_int_env("SEVER_NVENC_SLOT_MIN_TTL_SECONDS", 60)
+
+
+def get_nvenc_slot_wait_seconds() -> float:
+    """Initial wait for an NVENC slot before trying another GPU."""
+    return _get_positive_float_env("SEVER_NVENC_SLOT_WAIT_SECONDS", 45.0)
+
+
+def get_nvenc_alt_gpu_wait_seconds() -> float:
+    """Wait for a slot on an alternate GPU."""
+    return _get_positive_float_env("SEVER_NVENC_ALT_GPU_WAIT_SECONDS", 2.0)
+
+
+def get_nvenc_final_wait_seconds() -> float:
+    """Final wait for an NVENC slot when CPU fallback is disabled."""
+    return _get_positive_float_env("SEVER_NVENC_FINAL_WAIT_SECONDS", 300.0)
+
+
+def get_nvenc_oom_cooldown_seconds() -> int:
+    """Cooldown after an NVENC OOM/session-limit error."""
+    return _get_positive_int_env("SEVER_NVENC_OOM_COOLDOWN_SECONDS", 45)
+
+
+def get_nvenc_oom_wait_cap_seconds() -> float:
+    """Maximum time to wait for an existing OOM cooldown."""
+    return _get_positive_float_env("SEVER_NVENC_OOM_WAIT_CAP_SECONDS", 60.0)
+
+
+def get_nvenc_probe_timeout_seconds() -> float:
+    """Timeout for the nvidia-smi probe used by the GPU picker."""
+    return _get_positive_float_env("SEVER_NVENC_PROBE_TIMEOUT_SECONDS", 2.0)
+
+
+def get_nvenc_vram_floor_mb(gpu_index: int) -> float:
+    """Minimum free VRAM for an NVENC candidate GPU."""
+    if gpu_index == 0:
+        return _get_positive_float_env("SEVER_NVENC_VRAM_FLOOR_GPU0_MB", 2000.0)
+    return _get_positive_float_env("SEVER_NVENC_VRAM_FLOOR_GPU1_MB", 1200.0)
+
+
+def get_overlay_nvenc_wait_seconds() -> float:
+    """Wait for an NVENC slot in the Telea inpaint pipeline."""
+    return _get_positive_float_env("SEVER_OVERLAY_NVENC_WAIT_SECONDS", 300.0)
 
 
 settings = SimpleNamespace(

@@ -13,7 +13,7 @@ from typing import Any, List
 from sever.config.static import get_tiktok_max_video_seconds, get_tiktok_min_video_seconds
 from sever.core.enums import JobStatus, StageState, TERMINAL_JOB_STATUSES
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import series_episodes_key
+from sever.core.keys import lang_field, series_episodes_key
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.core.transitions import InvalidTransitionError
 from sever.services.publish_service import PublishService
@@ -21,7 +21,6 @@ from sever.services.thumbnail_service import ThumbnailRequest, ThumbnailService
 from sever.services.thumbnail_vision_service import detect_thumbnail_text_box
 from sever.telemetry.client import track
 from sever.data.db import BrowserProfilesDB
-from sever.workers.final_concat_worker import cleanup_job_artifacts
 from sever.workers.publish_bridge import get_upload_target
 
 logger = logging.getLogger(__name__)
@@ -68,6 +67,10 @@ class PublishWorker(StageWorkerBase):
         self._PERMANENT_ERROR_MARKERS = (
             "Upload target not found",
             "no target_channels configured",
+            # A missing final artifact cannot be recreated by retrying publish;
+            # requeueing it produced retry_count > 12,000 on production.
+            "Missing final_video_path",
+            "Final video file not found",
         )
         # Retained for tests overriding the legacy delay knob; the worker no
         # longer sleeps on PublishOrderBlocked — recovery drives the wait.
@@ -174,12 +177,12 @@ class PublishWorker(StageWorkerBase):
         language = item.get("language", "vi")
         job_data = await self._blackboard.get_job_fields(job_id)
 
-        video_field = f"final_video_path:{language}" if language != "vi" else "final_video_path"
+        video_field = lang_field("final_video_path", language)
         video_path = job_data.get(video_field) or job_data.get("final_video_path", "")
         if not video_path:
             raise ValueError(f"Missing {video_field} for job {job_id}")
 
-        title_field = f"translated_title:{language}" if language != "vi" else "translated_title"
+        title_field = lang_field("translated_title", language)
         title = job_data.get(title_field) or job_data.get("translated_title") or job_data.get("title", "Untitled")
 
         return PublishInput(
@@ -201,7 +204,7 @@ class PublishWorker(StageWorkerBase):
         )
 
     async def validate_preconditions(self, stage_input: PublishInput) -> None:
-        if not Path(stage_input.video_path).exists():
+        if not Path(stage_input.video_path).is_file():
             raise FileNotFoundError(f"Final video file not found: {stage_input.video_path}")
         if not stage_input.target_channels:
             # Empty target_channels must NOT fall through to a DONE state:
@@ -536,9 +539,9 @@ class PublishWorker(StageWorkerBase):
             languages = ["vi"]
         if not all(job.get(f"publish_state:{lang}" if lang != "vi" else "publish_state") == StageState.DONE.value for lang in languages):
             return
-        output_dir = job.get("output_dir", "")
-        if output_dir:
-            cleanup_job_artifacts(output_dir)
+        # Do NOT clean output_dir here. Publish finishes before the upload
+        # queue drains all channel manifests; early cleanup deleted artifacts
+        # still needed by other languages. UploadQueueWorker owns cleanup now.
         dirs = []
         for lang in languages:
             field = f"published_dirs:{lang}" if lang != "vi" else "published_dirs"

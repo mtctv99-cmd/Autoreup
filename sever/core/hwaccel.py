@@ -13,7 +13,12 @@ import subprocess
 from dataclasses import dataclass
 from typing import Tuple
 
-from sever.config.static import get_max_nvenc_sessions, get_render_gpu
+from sever.config.static import (
+    get_max_nvenc_sessions,
+    get_nvenc_probe_timeout_seconds,
+    get_nvenc_vram_floor_mb,
+    get_render_gpu,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +54,7 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
             ["nvidia-smi", "--query-gpu=index,memory.free,utilization.encoder", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
-            timeout=2.0,
+            timeout=get_nvenc_probe_timeout_seconds(),
         )
         if proc.returncode != 0:
             if fallback is not None and (not exclude or fallback not in exclude):
@@ -68,7 +73,7 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
         eligible = [
             c for c in candidates
             if c[0] not in (exclude or set())
-            and ((c[0] == 0 and c[1] >= 2000.0) or (c[0] == 1 and c[1] >= 1200.0))
+            and c[1] >= get_nvenc_vram_floor_mb(c[0])
         ]
         # Prefer the GPU with the lowest encoder load, then the most free
         # VRAM. Ties go to GPU 0 (x16 on this host), so a busy or narrow-link

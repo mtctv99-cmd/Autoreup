@@ -124,26 +124,18 @@ class ClassifierDecision:
 # Retry-budget constants (stage-specific, per the spec)
 # ---------------------------------------------------------------------------
 
-RETRY_BUDGETS: dict[str, int] = {
-    "download": 3,
-    "watermark": 3,
-    "audio_chunk": 2,
-    "stt": 3,
-    "translate": 3,
-    "tts": 2,
-    "overlay_chunk": 3,
-    "final_concat": 3,
-    "publish": 999,
-    "job_init": 3,
-    "metadata": 3,
-}
+# Retry budgets now live in sever.config.static so production can tune them
+# via SEVER_STAGE_RETRY_BUDGETS without a code change. Keep the exported name
+# for tests/diagnostics; get_stage_retry_budget() reads the live config.
+from sever.config.static import (
+    DEFAULT_STAGE_RETRY_BUDGETS as RETRY_BUDGETS,
+    get_max_escalation_count,
+    get_stage_retry_budget as _static_get_stage_retry_budget,
+)
 
 # Max times recovery can escalate (rollback) for a single job before
-# declaring terminal failure.  Prevents infinite rollback loops when
-# the root cause (e.g. corrupted source video) cannot be fixed by
-# re-running downstream stages.
-from sever.config.static import get_max_escalation_count
-
+# declaring terminal failure. Prevents infinite rollback loops when the root
+# cause (e.g. corrupted source video) cannot be fixed by re-running stages.
 MAX_ESCALATION_COUNT = get_max_escalation_count()
 
 # Max recovery-level same-stage retries for a TTS segment before the
@@ -159,8 +151,8 @@ def _base_stage(stage: str) -> str:
 
 
 def get_stage_retry_budget(stage: str) -> int:
-    """Return the same-stage retry budget for *stage*."""
-    return RETRY_BUDGETS.get(stage, 3)
+    """Return the same-stage retry budget for *stage* (config-driven)."""
+    return _static_get_stage_retry_budget(stage)
 
 
 ROLLBACK_FLOOR = "audio_chunk"  # inclusive lower bound — cannot rollback past this

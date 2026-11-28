@@ -340,8 +340,10 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                         segment_index=segment_index,
                     )
                 item["retry_count"] = str(new_retry)
-                from sever.recovery.classifier import get_stage_retry_budget
-                max_retries = max(get_stage_retry_budget(self.stage), 10)
+                from sever.config.static import get_stage_retry_budget
+                # Stage budget is authoritative. The old floor of 10 silently
+                # overrode every configured budget and produced publish storms.
+                max_retries = get_stage_retry_budget(self.stage)
                 if new_retry > max_retries:
                     retry_exceeded = True
             except Exception:

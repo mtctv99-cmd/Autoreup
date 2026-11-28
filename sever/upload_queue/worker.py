@@ -1739,8 +1739,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
             done_manifest = self._read_manifest(final_dir)
             await self._set_job_upload_state(done_manifest, "done", result)
             await self._mark_channel_login_ok(str(done_manifest.get("channel_id") or ""))
-            self._cleanup_after_upload(done_manifest)
-            await self._cleanup_job_artifacts_async(str(done_manifest.get("job_id") or ""))
+            job_id = str(done_manifest.get("job_id") or "")
+            job_fields = await self._blackboard.get_job_fields(job_id) if job_id else {}
+            # cleanup_paths (thumbnails/temp files) and the done/ queue video
+            # are safe to remove immediately; source/output artifacts are not.
+            self._cleanup_after_upload(done_manifest, job_fields)
+            if await self._safe_to_cleanup_job(job_id):
+                await self._cleanup_job_artifacts_async(job_id)
+            else:
+                logger.info(
+                    "upload cleanup: job %s kept (other channels/languages still pending)", job_id
+                )
             await track("upload.succeeded", {
                 "job_id": str(manifest.get("job_id") or ""),
                 "platform": str(manifest.get("platform") or ""),
@@ -1978,7 +1987,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 return str(manifest.get("retry_exhausted") or "").lower() == "true"
         return False
 
-    def _cleanup_after_upload(self, manifest: dict[str, Any]) -> None:
+    def _cleanup_after_upload(
+        self, manifest: dict[str, Any], job_fields: dict[str, str] | None = None
+    ) -> None:
         job_id = str(manifest.get("job_id") or "")
         protected_paths: set[Path] = set()
         if job_id and self._base.exists():
@@ -2049,7 +2060,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                             continue
                         if str(other.get("job_id") or "") == job_id:
                             manifests[str(other.get("channel_id") or path.parents[2].name)] = status
-                summary = self._summarize_manifest_statuses(job_id, manifests, {})
+                summary = self._summarize_manifest_statuses(job_id, manifests, job_fields or {})
                 has_other_pending = bool(summary["active"] or summary["done"] < summary["total"])
             except Exception as exc:
                 logger.debug("upload cleanup: check other pending failed: %s", exc)
@@ -2093,6 +2104,40 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 except Exception:
                     pass
 
+    async def _safe_to_cleanup_job(self, job_id: str) -> bool:
+        """Guard shared by both artifact-cleanup paths.
+
+        Cleanup is only safe when every target language has been published and
+        every channel manifest is done. Keep artifacts for any non-terminal
+        aggregate, any active/pending/failed manifest, or an explicit keep flag.
+        """
+        if not job_id or not getattr(self, "_blackboard", None):
+            return False
+        fields = await self._blackboard.get_job_fields(job_id)
+        if str(fields.get("keep_job_output_artifacts", "")).lower() in ("1", "true", "yes"):
+            return False
+        try:
+            from sever.config.dynamic import get_keep_job_output_artifacts
+            if await get_keep_job_output_artifacts():
+                return False
+        except Exception:
+            logger.debug("upload cleanup: global keep-artifacts check failed", exc_info=True)
+        try:
+            from sever.core.contracts import missing_publish_languages
+            if missing_publish_languages(fields):
+                return False
+        except Exception:
+            logger.debug("upload cleanup: publish-language check failed", exc_info=True)
+            return False
+        try:
+            summary = await self._job_manifest_upload_summary_async(job_id)
+        except Exception:
+            logger.debug("upload cleanup: manifest summary failed for %s", job_id, exc_info=True)
+            return False
+        if summary["total"] <= 0 or summary["active"] or summary["done"] != summary["total"]:
+            return False
+        return True
+
     @staticmethod
     def _unpublished_languages(job_fields: dict[str, str]) -> list[str]:
         try:
@@ -2113,13 +2158,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return
         try:
             job_fields = await self._blackboard.get_job_fields(job_id)
-            if str(job_fields.get("keep_job_output_artifacts", "")).lower() in ("1", "true", "yes"):
-                return
-            upload_state = str(job_fields.get("upload_state") or "").lower()
-            status = str(job_fields.get("status") or "").lower()
-            # Giữ video trong output_dir cho đến khi uploader báo hoàn thành (done/uploaded)
-            if upload_state not in ("done", "uploaded") and status not in ("uploaded", "completed"):
-                logger.info("upload cleanup: job %s not completed/uploaded yet (state=%s, status=%s), preserving output_dir", job_id, upload_state, status)
+            # Single authority for both cleanup paths: no deleting while any
+            # language/channel is unfinished, regardless of aggregate status.
+            if not await self._safe_to_cleanup_job(job_id):
+                logger.info(
+                    "upload cleanup: job %s not fully uploaded/published yet, preserving output_dir",
+                    job_id,
+                )
                 return
 
             # Preserve media while any sibling manifest may still reference it,
