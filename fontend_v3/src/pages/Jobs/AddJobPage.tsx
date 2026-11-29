@@ -6,9 +6,25 @@ import {
   Plus, CheckSquare, LoaderCircle, X, Globe, ListVideo,
 } from "../../lib/icons";
 import {
-  getUploadProfiles, createJob,
+  getUploadProfiles, createJob, getApiKey,
 } from "../../lib/api";
 import type { UploadProfile } from "../../lib/types";
+
+type SourcePreview = {
+  source: string;
+  source_name: string;
+  title?: string;
+  episodes: { episode: number; title: string; identity: string }[];
+};
+
+function detectSourceName(value: string): string | null {
+  try {
+    const host = new URL(value.trim()).hostname.toLowerCase();
+    if (host === "iqiyi.com" || host.endsWith(".iqiyi.com") || host === "qy.net" || host.endsWith(".qy.net")) return "iQIYI";
+    if (host === "bilibili.com" || host.endsWith(".bilibili.com") || host === "b23.tv") return "Bilibili";
+    return null;
+  } catch { return null; }
+}
 
 /* ── Toggle ── */
 function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -56,6 +72,10 @@ function AddJobPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [url, setUrl] = useState("");
+  const [detectedSource, setDetectedSource] = useState<string | null>(null);
+  const [sourcePreview, setSourcePreview] = useState<SourcePreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [seriesMode, setSeriesMode] = useState(false);
   const [downloadType, setDownloadType] = useState<"video" | "playlist" | "short_film">("video");
   const [targetChannels, setTargetChannels] = useState<string[]>([]);
   const [uploadImmediately, setUploadImmediately] = useState(false);
@@ -74,6 +94,36 @@ function AddJobPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  const fetchPreview = useCallback(async (value: string, signal: AbortSignal) => {
+    const apiKey = getApiKey();
+    const res = await fetch(`${import.meta.env.VITE_API_BASE_URL ?? ""}/api/v2/sources/preview`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(apiKey ? { "X-API-Key": apiKey } : {}) },
+      body: JSON.stringify({ source_url: value }),
+      signal,
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body?.detail ?? `HTTP ${res.status}`);
+    setSourcePreview(body?.data ?? body);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const value = url.trim();
+    const name = detectSourceName(value);
+    setDetectedSource(name);
+    setSourcePreview(null);
+    setPreviewError(null);
+    if (!name) return;
+    const timer = setTimeout(() => {
+      fetchPreview(value, controller.signal).catch((e: unknown) => {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        setPreviewError(e instanceof Error ? e.message : "Không tải được danh sách tập");
+      });
+    }, 500);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [url, fetchPreview]);
+
   const toggleTarget = useCallback((id: string) => {
     setTargetChannels((prev) =>
       prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id],
@@ -81,7 +131,8 @@ function AddJobPage() {
   }, []);
 
   const resetForm = useCallback(() => {
-    setUrl(""); setDownloadType("video");
+    setUrl(""); setDownloadType("video"); setSeriesMode(false);
+    setSourcePreview(null); setDetectedSource(null); setPreviewError(null);
     setTargetChannels([]); setUploadImmediately(false); setSeriesTitleReuse(false);
     setIntroTrimSeconds(0); setSuccess(null); setError(null);
   }, []);
@@ -104,12 +155,13 @@ function AddJobPage() {
         target_channels: targetChannels.length > 0 ? targetChannels : undefined,
         upload_immediately: uploadImmediately, series_title_reuse: seriesTitleReuse,
         intro_trim_seconds: introTrimSeconds > 0 ? introTrimSeconds : undefined,
+        series_mode: detectedSource === "iQIYI" && seriesMode ? "merge" : undefined,
       });
       setSuccess(`Job created: ${(result as any)?.job_id ?? "OK"}`);
       resetForm();
     } catch (e) { setError(e instanceof Error ? e.message : "Failed to create job"); }
     finally { setSubmitting(false); }
-  }, [url, downloadType, targetChannels, uploadImmediately, seriesTitleReuse, introTrimSeconds, resetForm]);
+  }, [url, downloadType, targetChannels, uploadImmediately, seriesTitleReuse, introTrimSeconds, detectedSource, seriesMode, resetForm]);
 
   if (loading) return (
     <div className="space-y-4">
@@ -145,6 +197,9 @@ function AddJobPage() {
               <h2 className="text-sm font-semibold text-content">Source</h2>
             </div>
             <div className="flex items-center gap-4">
+              {detectedSource === "iQIYI" && (
+                <Toggle label="Gộp toàn bộ tập" checked={seriesMode} onChange={setSeriesMode} />
+              )}
               <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
               <Toggle label="Use series title" checked={seriesTitleReuse} onChange={setSeriesTitleReuse} />
             </div>
@@ -152,8 +207,33 @@ function AddJobPage() {
 
           <div className="space-y-3">
             <input type="text" value={url} onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.bilibili.com/video/BV1..." autoFocus
+              placeholder="https://www.iqiyi.com/album/... hoặc Bilibili" autoFocus
               className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none" />
+            {detectedSource && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-content-muted">
+                <span className="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">Nguồn: {sourcePreview?.source_name ?? detectedSource}</span>
+                {sourcePreview?.title && <span className="truncate">{sourcePreview.title}</span>}
+                {previewError && <span className="text-rose-500">{previewError}</span>}
+              </div>
+            )}
+            {(sourcePreview?.episodes?.length ?? 0) > 0 && (
+              <div className="rounded-lg border border-border bg-surface-muted/30 p-2">
+                <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-content-subtle">
+                  Danh sách tập ({sourcePreview!.episodes.length})
+                </div>
+                <div className="max-h-28 space-y-0.5 overflow-y-auto text-xs text-content">
+                  {sourcePreview!.episodes.slice(0, 20).map((ep) => (
+                    <div key={ep.identity} className="flex gap-2 py-0.5">
+                      <span className="w-8 shrink-0 text-content-subtle">{ep.episode}</span>
+                      <span className="truncate">{ep.title || `Tập ${ep.episode}`}</span>
+                    </div>
+                  ))}
+                  {sourcePreview!.episodes.length > 20 && (
+                    <div className="text-content-subtle">… và {sourcePreview!.episodes.length - 20} tập khác</div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex gap-4 pt-1">

@@ -13,7 +13,9 @@ import logging
 import re
 from pathlib import Path
 from urllib import parse as urlparse_lib
-from typing import Optional
+from typing import Any, Optional
+
+from sever.services.iqiyi_source_service import IqiyiSourceService, detect_source_provider
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,8 @@ class MetadataResult:
         uploader: str,
         thumbnail: str,
         error: Optional[str] = None,
+        tvid: Optional[str] = None,
+        source_provider: Optional[str] = None,
     ):
         self.title = title
         self.video_id = video_id
@@ -44,23 +48,24 @@ class MetadataResult:
         self.uploader = uploader
         self.thumbnail = thumbnail
         self.error = error
+        self.tvid = tvid
+        self.source_provider = source_provider
 
 
 async def fetch_metadata(
-    video_url: str, cookie_path: Optional[str] = None, proxy: Optional[str] = None
+    video_url: str,
+    cookie_path: Optional[str] = None,
+    proxy: Optional[str] = None,
+    source_provider: Optional[str] = None,
+    **extra: Any,
 ) -> Optional[MetadataResult]:
-    """Fetch metadata qua 3 tầng: Bilibili API → yt-dlp → Browser.
+    """Fetch metadata theo provider: iQIYI CLI, 3 tầng Bili, rồi yt-dlp/Browser."""
+    provider = detect_source_provider(video_url, source_provider)
+    if provider == "iqiyi":
+        return await _try_iqiyi(video_url)
 
-    Args:
-        video_url: URL video cần fetch
-        cookie_path: Path tới cookie file (optional)
-        proxy: Proxy URL (optional)
-
-    Returns:
-        MetadataResult nếu thành công, None nếu thất bại
-    """
     # Tầng 1: Bilibili API
-    if "bilibili.com" in video_url or "BV" in video_url:
+    if provider == "bilibili":
         result = await _try_bilibili_api(video_url)
         if result:
             return result
@@ -84,6 +89,31 @@ async def fetch_metadata(
         return result
 
     return None
+
+
+async def _try_iqiyi(video_url: str) -> Optional[MetadataResult]:
+    """Metadata iQIYI từ API đã ký của provider (không đi Bili API hay yt-dlp)."""
+    try:
+        info = await IqiyiSourceService().get_metadata(video_url)
+    except ImportError as exc:
+        logger.warning("metadata: iQIYI provider dependency missing: %s", exc)
+        return None
+    except Exception as exc:
+        logger.warning("metadata: iQIYI lookup failed for %s: %s", video_url, exc)
+        return None
+    if not info.get("title"):
+        return None
+    return MetadataResult(
+        title=info["title"],
+        video_id=info["identity"],
+        webpage_url=info["page_url"] or info["url"] or video_url,
+        duration=info.get("duration") or 0,
+        description=info.get("series_title", ""),
+        uploader=info.get("album_id", ""),
+        thumbnail="",
+        tvid=info.get("tvid"),
+        source_provider="iqiyi",
+    )
 
 
 async def _try_bilibili_api(video_url: str) -> Optional[MetadataResult]:
@@ -449,16 +479,22 @@ def resolve_cookie_path(platform: str, profile_name: str) -> Optional[str]:
     return None
 
 
-async def download_thumbnail(thumbnail_url: str, output_dir: str) -> Optional[str]:
-    """Download thumbnail về output_dir/cover.jpg.
+def _thumbnail_headers(thumbnail_url: str, source_provider: Optional[str] = None) -> dict[str, str]:
+    provider = detect_source_provider(thumbnail_url, source_provider)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    }
+    if provider == "iqiyi":
+        headers["Referer"] = IqiyiSourceService.REFERER
+    elif provider == "bilibili":
+        headers["Referer"] = "https://www.bilibili.com/"
+    return headers
 
-    Args:
-        thumbnail_url: URL thumbnail
-        output_dir: Thư mục output
 
-    Returns:
-        Path tới thumbnail hoặc None
-    """
+async def download_thumbnail(
+    thumbnail_url: str, output_dir: str, source_provider: Optional[str] = None
+) -> Optional[str]:
+    """Download thumbnail về output_dir/cover.jpg với Referer theo nguồn."""
     if not thumbnail_url:
         return None
 
@@ -469,10 +505,7 @@ async def download_thumbnail(thumbnail_url: str, output_dir: str) -> Optional[st
     try:
         import aiohttp
 
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Referer": "https://www.bilibili.com/",
-        }
+        headers = _thumbnail_headers(thumbnail_url, source_provider)
         async with aiohttp.ClientSession() as session:
             async with session.get(
                 thumbnail_url, headers=headers, timeout=aiohttp.ClientTimeout(total=15)
