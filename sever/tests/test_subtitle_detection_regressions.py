@@ -342,3 +342,187 @@ def test_bright_fallback_rejects_a_washed_out_scene() -> None:
     gradient = np.tile(np.linspace(205, 255, 240, dtype=np.uint8), (60, 1))
     roi = cv2.cvtColor(gradient, cv2.COLOR_GRAY2BGR)
     assert _glyph_mask_from_roi(roi, kernel, bright_fallback=True) is None
+
+
+def test_production_bright_fallback_fills_colored_text() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((60, 200, 3), 40, dtype=np.uint8)
+    cv2.putText(roi, "SUBTITLE", (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 120, 120), 2)
+    box = [[[0, 0], [200, 0], [200, 60], [0, 60]]]
+    mask = _glyph_mask_from_roi(
+        roi, kernel, box, bright_fallback=True, fill_when_empty=True
+    )
+    assert mask is not None
+    assert np.count_nonzero(mask) > 0.8 * 200 * 60
+
+
+def test_ass_source_timeline_uses_abs_timestamps(tmp_path: Path) -> None:
+    service = OverlayRenderService()
+    plan = OverlayPlan(
+        entries=[
+            OverlayPlanEntry(
+                segment_index=0,
+                abs_start_ms=0,
+                abs_end_ms=1500,
+                tts_path="unused.mp3",
+                tts_duration_ms=1500,
+                translated_text="Xin chào",
+                plan_start_ms=1000,
+                plan_duration_ms=1500,
+            )
+        ],
+        total_duration_ms=3000,
+    )
+    config = {
+        "_source_w": 1280,
+        "_source_h": 720,
+        "subtitle": {"font_size": 40, "position": "bottom", "alignment": "center"},
+        "_subtitle_auto_box": {"x": 100, "y": 500, "w": 400, "h": 80},
+    }
+    output = tmp_path / "source_timeline.ass"
+    assert service._build_ass_subtitle(plan, config, str(output)) is True
+    content = output.read_text(encoding="utf-8")
+    assert "Dialogue: 0,0:00:00.00,0:00:01.50" in content
+
+
+def test_ass_tts_timeline_is_still_available(tmp_path: Path) -> None:
+    service = OverlayRenderService()
+    plan = OverlayPlan(
+        entries=[
+            OverlayPlanEntry(
+                segment_index=0,
+                abs_start_ms=0,
+                abs_end_ms=1500,
+                tts_path="unused.mp3",
+                tts_duration_ms=1500,
+                translated_text="Xin chào",
+                plan_start_ms=1000,
+                plan_duration_ms=1500,
+            )
+        ],
+        total_duration_ms=3000,
+    )
+    config = {
+        "_source_w": 1280,
+        "_source_h": 720,
+        "subtitle": {"font_size": 40, "position": "bottom", "alignment": "center", "timeline": "tts"},
+    }
+    output = tmp_path / "tts_timeline.ass"
+    assert service._build_ass_subtitle(plan, config, str(output)) is True
+    content = output.read_text(encoding="utf-8")
+    assert "Dialogue: 0,0:00:01.00,0:00:02.50" in content
+
+
+def test_ass_uses_auto_box_when_zoomed(tmp_path: Path) -> None:
+    service = OverlayRenderService()
+    plan = OverlayPlan(
+        entries=[
+            OverlayPlanEntry(
+                segment_index=0,
+                abs_start_ms=0,
+                abs_end_ms=1000,
+                tts_path="unused.mp3",
+                tts_duration_ms=1000,
+                translated_text="Xin chào",
+                plan_start_ms=0,
+                plan_duration_ms=1000,
+            )
+        ],
+        total_duration_ms=1000,
+    )
+    config = {
+        "_source_w": 1280,
+        "_source_h": 720,
+        "zoom": 1.3,
+        "subtitle": {"font_size": 40, "position": "bottom", "alignment": "center"},
+        "_subtitle_auto_box": {"x": 100, "y": 500, "w": 400, "h": 80},
+    }
+    output = tmp_path / "zoomed.ass"
+    assert service._build_ass_subtitle(plan, config, str(output)) is True
+    content = output.read_text(encoding="utf-8")
+    assert r"\pos(300,540)" in content
+
+
+@pytest.mark.parametrize("stroke_width", [8, 10, 12])
+def test_bright_glyph_mask_covers_thick_dark_outline(stroke_width: int) -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((120, 320, 3), 45, dtype=np.uint8)
+    text = "SUB"
+    org = (20, 85)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    scale = 1.2
+    core = np.zeros((120, 320), dtype=np.uint8)
+    cv2.putText(core, text, org, font, scale, 255, 2, cv2.LINE_8)
+    dilate_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    ring = cv2.subtract(
+        cv2.dilate(core, dilate_kernel, iterations=stroke_width // 2), core
+    )
+    assert np.count_nonzero(ring) > 0
+
+    roi[ring > 0] = (0, 0, 0)
+    roi[core > 0] = (255, 255, 255)
+    band = [[[0, 40], [320, 40], [320, 105], [0, 105]]]
+    mask = _glyph_mask_from_roi(
+        roi, kernel, band, bright_fallback=True, fill_when_empty=True
+    )
+    assert mask is not None
+    # A real glyph mask stays local; replacing it with the full band is the smear.
+    assert 0 < np.count_nonzero(mask) < 0.5 * mask.size
+    covered = np.count_nonzero(cv2.bitwise_and(mask, ring))
+    assert covered >= 0.6 * np.count_nonzero(ring)
+
+
+def test_bright_text_with_fill_when_empty_does_not_fill_full_band() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((60, 200, 3), 40, dtype=np.uint8)
+    cv2.putText(roi, "SUBTITLE", (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255, 255, 255), 2)
+    box = [[[0, 0], [200, 0], [200, 60], [0, 60]]]
+    mask = _glyph_mask_from_roi(
+        roi, kernel, box, bright_fallback=True, fill_when_empty=True
+    )
+    assert mask is not None
+    assert 0 < np.count_nonzero(mask) < 0.5 * 200 * 60
+
+
+def test_colored_text_without_polygon_stays_in_stroke_band() -> None:
+    import cv2
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    roi = np.full((80, 240, 3), 40, dtype=np.uint8)
+    cv2.putText(roi, "SUBTITLE", (20, 55), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 120, 120), 3)
+    mask = _glyph_mask_from_roi(
+        roi, kernel, bright_fallback=True, fill_when_empty=True
+    )
+    assert mask is not None
+    ys = np.where(mask > 0)[0]
+    assert ys.size > 0
+    assert ys.min() >= 5 and ys.max() <= 75
+    assert np.count_nonzero(mask) < 0.5 * mask.size
+
+
+@pytest.mark.parametrize(
+    ("src_w", "src_h", "zoom"),
+    [(720, 1280, 1.3), (1080, 1920, 1.35), (1440, 1080, 1.4)],
+)
+def test_source_box_projection_stays_inside_output(
+    src_w: int, src_h: int, zoom: float
+) -> None:
+    config = {"_source_w": src_w, "_source_h": src_h, "zoom": zoom}
+    box = {
+        "x": int(src_w * 0.25),
+        "y": int(src_h * 0.6),
+        "w": int(src_w * 0.4),
+        "h": int(src_h * 0.08),
+    }
+    projected = OverlayRenderService._transform_source_box_to_output(
+        box, src_w, src_h, config
+    )
+    assert projected["w"] > 0 and projected["h"] > 0
+    assert projected["x"] >= 0 and projected["x"] + projected["w"] <= src_w
+    assert projected["y"] >= 0 and projected["y"] + projected["h"] <= src_h
