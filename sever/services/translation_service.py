@@ -524,8 +524,8 @@ class TranslationService:
         system_prompt = _base_title_prompt(source_language, target_language) if title_mode else _base_segment_prompt(source_language, target_language)
         
         output_fmt = """
-CRITICAL: Return ONLY valid JSON. No markdown, no code fences, no explanations.
-OUTPUT FORMAT: [{"index": 0, "translated": "..."}, {"index": 1, "translated": "..."}, ...]
+CRITICAL: Return ONLY a valid JSON object with key "translations". No markdown, no code fences, no explanations.
+OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1, "translated": "..."}, ...]}
 """
         user_content = output_fmt
         if context:
