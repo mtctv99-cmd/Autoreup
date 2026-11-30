@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import math
 import asyncio
+import statistics
 import tempfile
 import uuid
 from pathlib import Path
@@ -80,6 +81,136 @@ class WatermarkVisionService:
                 return None
         return self._ocr
 
+    async def vote_once_regions(
+        self,
+        *,
+        video_path: str,
+        frame_count: int = 6,
+        guard_y_ratio: float = 0.03,
+        guard_h_ratio: float = 0.15,
+        padding_y: int = 10,
+    ) -> dict[str, Any]:
+        """Vote one stable full-width subtitle band from a few sampled frames.
+
+        Used by the one-pass erase path: subtitle position is fixed for normal
+        short dramas while only line length changes, so width is intentionally
+        the full frame. If the band is not stable across samples, the caller
+        must skip erasing instead of falling back to slow per-chunk detection.
+        """
+        duration = await self._ffmpeg.get_duration(video_path)
+        width, height = await self._ffmpeg.get_dimensions(video_path)
+        if duration <= 0 or width <= 0 or height <= 0:
+            return {"stable": False, "regions": [], "reason": "invalid_video"}
+
+        frame_count = max(4, int(frame_count))
+        fractions = [0.02 + (0.93 * i / max(1, frame_count - 1)) for i in range(frame_count)]
+        timestamps = [min(duration, duration * f) for f in fractions]
+        paths = await self._extract_frames(video_path, timestamps)
+        try:
+            observations: list[dict[str, Any]] = []
+            for path in paths:
+                boxes = await asyncio.to_thread(
+                    self._detect_text_boxes, str(path), width, height
+                )
+                sub_boxes = [
+                    b for b in boxes
+                    if (b.get("y", 0) + b.get("h", 0) / 2.0) >= height * self._subtitle_min_y_ratio
+                    and b.get("w", 0) >= width * self._min_width_ratio
+                    and (
+                        abs((b.get("x", 0) + b.get("w", 0) / 2.0) - width / 2.0) <= width * 0.28
+                        or b.get("w", 0) >= width * 0.35
+                    )
+                ]
+                logo_boxes = [
+                    b for b in boxes
+                    if (b.get("y", 0) + b.get("h", 0) / 2.0) < height * 0.45
+                    and b.get("w", 0) >= width * 0.03
+                ]
+                observations.append({"sub": sub_boxes, "logo": logo_boxes})
+
+            sub_frames = [obs for obs in observations if obs["sub"]]
+            if len(sub_frames) < 4:
+                return {"stable": False, "regions": [], "reason": "too_few_text_frames"}
+
+            centers = [
+                float(statistics.median(b["y"] + b["h"] / 2.0 for b in obs["sub"]))
+                for obs in sub_frames
+            ]
+            heights = [
+                float(statistics.median(b["h"] for b in obs["sub"]))
+                for obs in sub_frames
+            ]
+            median_center = float(statistics.median(centers))
+            median_h = float(statistics.median(heights))
+            y_tol = max(4.0, guard_y_ratio * height)
+            h_tol = max(4.0, guard_h_ratio * median_h)
+            stable_count = sum(
+                1 for center, box_h in zip(centers, heights)
+                if abs(center - median_center) <= y_tol and abs(box_h - median_h) <= h_tol
+            )
+            if stable_count < max(4, int(math.ceil(0.66 * frame_count))):
+                return {"stable": False, "regions": [], "reason": "band_not_stable"}
+
+            top = max(0, int(round(median_center - median_h / 2.0)) - padding_y)
+            bottom = min(height, int(round(median_center + median_h / 2.0)) + padding_y)
+            # Keep one OCR polygon so the renderer can bound the inpaint band to
+            # the text rows. Without it the no-polygon fallback rejects frames
+            # whose bright background fills the whole ROI, leaving ghost text.
+            representative = min(
+                (box for obs in observations if obs["sub"] for box in obs["sub"]),
+                key=lambda box: (
+                    abs(box["y"] + box["h"] / 2.0 - median_center)
+                    + abs(box["h"] - median_h)
+                ),
+            )
+            polygons = [representative["polygon"]] if representative.get("polygon") else []
+            regions: list[dict[str, Any]] = [{
+                "x": 0,
+                "y": top,
+                "w": width,
+                "h": max(4, bottom - top),
+                "start_s": 0.0,
+                "end_s": duration,
+                "label": "subtitle",
+                "inpaint_type": "telea",
+                "polygons": polygons,
+            }]
+
+            seen: set[tuple[int, int, int, int]] = set()
+            for obs in observations:
+                for box in obs["logo"]:
+                    key = (
+                        int(box.get("x", 0)) // 10, int(box.get("y", 0)) // 10,
+                        int(box.get("w", 0)) // 10, int(box.get("h", 0)) // 10,
+                    )
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    regions.append({
+                        "x": int(box.get("x", 0)),
+                        "y": int(box.get("y", 0)),
+                        "w": int(box.get("w", 0)),
+                        "h": int(box.get("h", 0)),
+                        "start_s": 0.0,
+                        "end_s": duration,
+                        "label": "logo",
+                        "inpaint_type": "telea",
+                        "polygons": [box.get("polygon")] if box.get("polygon") else [],
+                    })
+
+            return {
+                "stable": True,
+                "regions": regions,
+                "band": {"y": top, "h": max(4, bottom - top), "center": median_center},
+                "observations": len(observations),
+            }
+        finally:
+            for path in paths:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
     async def detect_segment_subtitles(
         self,
         *,
@@ -102,12 +233,13 @@ class WatermarkVisionService:
         hardcoded video subtitles are never briefly exposed during speech pauses.
         When segments are bridged across gaps, uses the maximum envelope across connected
         segments so long subtitles in the transition are completely covered.
-        If base_box is provided (from watermark stage), locks the strip geometry immediately
-        without redundant frame extractions or OCR.
+        A base_box seeds the strip geometry; OCR still samples frames so a box
+        measured over the whole video can follow a moving or two-line subtitle.
         """
         if not segments:
             return []
-        duration = await self._ffmpeg.get_duration(video_path)
+        get_stream_duration = getattr(self._ffmpeg, "get_video_stream_duration", None)
+        duration = await (get_stream_duration(video_path) if get_stream_duration else self._ffmpeg.get_duration(video_path))
         if duration <= 0:
             return []
         width, height = await self._ffmpeg.get_dimensions(video_path)
@@ -151,8 +283,33 @@ class WatermarkVisionService:
 
         sampled_seg_indices: set[int] = {seg_idx for seg_idx, _ in sample_tasks}
         if max_samples is not None and len(sample_tasks) > max_samples:
-            step = (len(sample_tasks) - 1) / float(max_samples - 1) if max_samples > 1 else 1.0
-            sample_tasks = [sample_tasks[int(round(i * step))] for i in range(max_samples)]
+            # Allocate one sample per segment first (longest segments win when the
+            # budget is smaller than the segment count), then spend leftover
+            # budget on additional sample points. Global equidistant resampling
+            # used to cover only ~5 of 80-121 segments and missed transitions.
+            buckets: dict[int, list[int]] = {}
+            for pos, (idx, _time) in enumerate(sample_tasks):
+                buckets.setdefault(idx, []).append(pos)
+            def _span(idx: int) -> float:
+                seg = segments[idx]
+                return max(
+                    0.0,
+                    float(seg.get("abs_end_ms", seg.get("end_ms", 0.0)))
+                    - float(seg.get("abs_start_ms", seg.get("start_ms", 0.0))),
+                )
+            ordered = sorted(buckets, key=lambda idx: (-_span(idx), idx))
+            selected = [buckets[idx][0] for idx in ordered]
+            if len(selected) > max_samples:
+                selected = selected[:max_samples]
+            else:
+                for idx in ordered:
+                    for pos in buckets[idx][1:]:
+                        if len(selected) >= max_samples:
+                            break
+                        selected.append(pos)
+                    if len(selected) >= max_samples:
+                        break
+            sample_tasks = [sample_tasks[pos] for pos in sorted(set(selected))]
             sampled_seg_indices = {seg_idx for seg_idx, _ in sample_tasks}
 
         ocr_available = self._get_ocr() is not None
@@ -170,7 +327,8 @@ class WatermarkVisionService:
                 # Must be dialogue subtitles (horizontally centered, not corner watermarks/tags)
                 sub_boxes = [
                     b for b in boxes
-                    if (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
+                    if float(b.get("score", 1.0)) >= 0.5
+                    and (b["y"] + b["h"] / 2.0) >= height * self._subtitle_min_y_ratio
                     and b["w"] >= width * self._min_width_ratio
                     and (abs((b["x"] + b["w"] / 2.0) - width / 2.0) <= width * 0.28 or b["w"] >= width * 0.35)
                 ]
@@ -217,12 +375,18 @@ class WatermarkVisionService:
             obs_h = max(b["h"] for b in geometry_sub)
             widths = sorted(b["w"] for b in geometry_sub)
             obs_w = widths[-1]
-            max_strip_h = int(height * 0.25)
+            max_strip_h = int(height * 0.35)
             obs_left = min(b["x"] for b in geometry_sub)
             obs_right = max(b["x"] + b["w"] for b in geometry_sub)
             if has_base:
-                strip_y = max(0, min(strip_y, obs_y - padding_y))
-                strip_h = max(strip_h, obs_bottom - strip_y + padding_y)
+                if obs_y > strip_y + max(24, int(strip_h * 0.5)):
+                    # Observed consensus is clearly below the whole-video band:
+                    # move the strip instead of stretching the stale band upward.
+                    strip_y = max(0, obs_y - padding_y)
+                    strip_h = obs_bottom - strip_y + padding_y
+                else:
+                    strip_y = max(0, min(strip_y, obs_y - padding_y))
+                    strip_h = max(strip_h, obs_bottom - strip_y + padding_y)
                 strip_x = max(0, min(strip_x, obs_left - padding_x))
                 default_w = max(default_w, obs_right + padding_x - strip_x)
                 default_w = min(default_w, width - strip_x)
@@ -350,6 +514,13 @@ class WatermarkVisionService:
                 region_dict["polygons"] = seg_polys
             per_segment_regions.append(region_dict)
 
+        logger.info(
+            "watermark_vision: segment subtitle probe sampled=%d/%d polygons=%d "
+            "strip=(%d,%d,%d,%d)",
+            len(sampled_seg_indices), len(segments),
+            sum(1 for r in per_segment_regions if r.get("polygons")),
+            strip_x, strip_y, default_w, strip_h,
+        )
         return per_segment_regions
 
     async def detect_regions(self, *, video_path: str, job_data: dict[str, str]) -> list[dict[str, Any]]:

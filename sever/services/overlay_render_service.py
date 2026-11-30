@@ -769,13 +769,18 @@ class OverlayRenderService:
                 render_config.get("subtitle"), dict
             ) else {}
             subtitle_timeline = str(subtitle_config.get("timeline", "source")).lower()
+            plain = bool(subtitle_config.get("plain", True))
 
             font_family = str(subtitle_config.get("font_family", "Arial")).replace(",", "\\,")
             font_size = int(subtitle_config.get("font_size") or 32)
-            font_color = self._html_to_ass(str(subtitle_config.get("font_color") or "#FFFFFF"))
+            font_color = self._html_to_ass(
+                "#FFFFFF" if plain else str(subtitle_config.get("font_color") or "#FFFFFF")
+            )
             secondary_color = self._html_to_ass(str(subtitle_config.get("secondary_color") or "#0000FF"))
             outline_color = self._html_to_ass(str(subtitle_config.get("outline_color") or "#000000"))
-            back_color = self._html_to_ass(str(subtitle_config.get("back_color") or "#90181818"))
+            back_color = self._html_to_ass(
+                "#00000000" if plain else str(subtitle_config.get("back_color") or "#90181818")
+            )
             outline_width = float(subtitle_config.get("outline_width") or 2.0)
             shadow = float(subtitle_config.get("shadow") or 2.5)
             margin_l = int(subtitle_config.get("margin_l") or 10)
@@ -791,7 +796,7 @@ class OverlayRenderService:
             angle = int(subtitle_config.get("angle") or 0)
             border_style = int(subtitle_config.get("border_style") or 1)
             encoding = int(subtitle_config.get("encoding") or 1)
-            position = str(subtitle_config.get("position", "bottom"))
+            position = "bottom" if plain else str(subtitle_config.get("position", "bottom"))
             alignment_str = str(subtitle_config.get("alignment", "center"))
             alignment = self._ass_alignment(position, alignment_str)
 
@@ -821,6 +826,9 @@ class OverlayRenderService:
             else:
                 outline_width = max(3.0, round(font_size * 0.28, 1))
             shadow = 0.0  # Zero shadow to eliminate blurry bleed behind dilated stroke
+            if plain:
+                outline_width = 0.0
+                back_color = self._html_to_ass("#00000000")
             margin_v = max(35, round(margin_v * scale_vertical))
             margin_l = max(20, round(margin_l * scale_horizontal))
             margin_r = max(20, round(margin_r * scale_horizontal))
@@ -829,7 +837,7 @@ class OverlayRenderService:
             # _subtitle_auto_box is projected from source to output pixels in
             # _render_single_pass. Use it at any zoom; the safe-area clamp below
             # keeps the line inside the canvas.
-            auto_box = render_config.get("_subtitle_auto_box")
+            auto_box = render_config.get("_subtitle_auto_box") if not plain and subtitle_config.get("use_auto_box", False) else None
             sub_inside_box = False
             box_x = 0
             box_y = 0
@@ -881,7 +889,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 # 1. Manual position from config (bottom/middle/text inside blur box)
                 # 2. Auto-detect: if no zoom/crop, render text INSIDE the detected blur box
                 # 3. Default: at style margin (ASS alignment)
-                if position == "manual":
+                if not plain and position == "manual":
                     x_raw = subtitle_config.get("x")
                     y_raw = subtitle_config.get("y")
                     x_base = int(x_raw) if x_raw is not None else 960
@@ -889,7 +897,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     x = round(x_base * scale_horizontal)
                     y = round(y_base * scale_vertical)
                     dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
-                elif sub_inside_box:
+                elif not plain and sub_inside_box:
                     # Use the detected band's own centre.  Forcing the frame
                     # centre put subtitles under the wrong part of an off-centre
                     # or letterboxed band.  Clamp to the safe text area so a
@@ -997,6 +1005,47 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             else:
                 target_w, target_h = 1920, 1080
         return target_w - target_w % 2, target_h - target_h % 2
+
+    @staticmethod
+    def _visible_source_rect(src_w: int, src_h: int, config: dict[str, Any] | None) -> tuple[int, int, int, int]:
+        """Source-space region that survives zoom/crop, used before inpaint.
+
+        Inpainting runs on raw source frames, before any zoom/crop filter. A
+        region outside the visible rect would be erased needlessly (and, after
+        zoom, can drag background into the visible picture). Clip masks to this
+        rect instead.
+        """
+        if src_w <= 0 or src_h <= 0:
+            return (0, 0, 0, 0)
+        if not config:
+            return (0, 0, src_w, src_h)
+
+        crop_w = config.get("crop_w")
+        crop_h = config.get("crop_h")
+        if crop_w not in (None, "") and crop_h not in (None, "") and int(crop_w) > 0 and int(crop_h) > 0:
+            cw, ch = int(crop_w), int(crop_h)
+            cx, cy = int(config.get("crop_x") or 0), int(config.get("crop_y") or 0)
+            x0, y0 = max(0, cx), max(0, cy)
+            x1, y1 = min(src_w, cx + cw), min(src_h, cy + ch)
+            return (x0, y0, max(0, x1 - x0), max(0, y1 - y0))
+
+        target_w, target_h = OverlayRenderService._target_dimensions(config)
+        zoom = float(config.get("zoom", 1.0)) or 1.0
+        if zoom <= 1.01:
+            zoom = 1.0
+        scale_factor = max(target_w * zoom / src_w, target_h * zoom / src_h)
+        if scale_factor <= 0:
+            return (0, 0, src_w, src_h)
+        scaled_w, scaled_h = src_w * scale_factor, src_h * scale_factor
+        off_x = (scaled_w - target_w) / 2.0 / scale_factor
+        off_y = (scaled_h - target_h) / 2.0 / scale_factor
+        vis_w = target_w / scale_factor
+        vis_h = target_h / scale_factor
+        x0 = max(0, int(round(off_x)))
+        y0 = max(0, int(round(off_y)))
+        x1 = min(src_w, int(round(off_x + vis_w)))
+        y1 = min(src_h, int(round(off_y + vis_h)))
+        return (x0, y0, max(0, x1 - x0), max(0, y1 - y0))
 
     @staticmethod
     def _manual_crop_filter(config: dict[str, Any]) -> str:
@@ -1258,6 +1307,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     source_video=source_video,
                     regions=telea_regions,
                     output_path=inpainted_path,
+                    render_config=render_config,
                 )
                 if not (inpaint_ok and os.path.exists(inpainted_path)):
                     raise RuntimeError(
@@ -1555,6 +1605,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         source_video: str,
         regions: list[dict[str, Any]],
         output_path: str,
+        render_config: dict[str, Any] | None = None,
     ) -> bool:
         """Inpaint subtitle/watermark regions per-frame using OpenCV Telea.
 
@@ -1586,6 +1637,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 cap.release()
                 return False
 
+            # Inpaint modifies source frames before zoom/crop. Restrict every mask
+            # to the source-space rect that actually survives the output filters.
+            vx, vy, vw, vh = self._visible_source_rect(width, height, render_config)
+            visible_mask = np.zeros((height, width), dtype=np.uint8)
+            if vw > 0 and vh > 0:
+                visible_mask[vy:vy + vh, vx:vx + vw] = 255
+
             # Separate static regions (watermarks/logos) and dynamic subtitle regions
             static_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
             # Glyph masks are dilated just enough to swallow anti-aliased edges.
@@ -1609,14 +1667,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 rw = min(width - rx, int(reg.get("w", 0)))
                 rh = min(height - ry, int(reg.get("h", 0)))
 
-                if rw <= 0 or rh <= 0:
-                    continue
-
                 # Subtitle regions use dynamic per-frame text glyph masking.
                 # Classify by the producer's label only: a wide logo (36-44% of
                 # the frame) is still a logo, and the 25% width shortcut sent
                 # it through the subtitle branch.
                 is_subtitle = label in ("subtitle", "sub")
+
+                # Clip logos to the visible source rect; a logo removed only
+                # outside the crop is pure wasted encode. The subtitle band is
+                # intentionally left whole: clipping it mid-glyph caused dark
+                # stroke remnants and smear in the visible area after zoom.
+                if not is_subtitle:
+                    clip_x0, clip_y0 = max(rx, vx), max(ry, vy)
+                    clip_x1, clip_y1 = min(rx + rw, vx + vw), min(ry + rh, vy + vh)
+                    rx, ry, rw, rh = clip_x0, clip_y0, clip_x1 - clip_x0, clip_y1 - clip_y0
+
+                if rw <= 0 or rh <= 0:
+                    continue
+
                 if is_subtitle:
                     dynamic_subtitle_regions.append({
                         "start_s": start_s,
@@ -1638,6 +1706,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             except Exception:
                                 continue
                         mask = cv2.dilate(mask, static_kernel, iterations=1)
+                        mask = cv2.bitwise_and(mask, visible_mask)
                         if np.count_nonzero(mask) > 0:
                             static_region_masks.append((start_s, end_s, mask))
                     else:
@@ -1709,9 +1778,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 slot_id = None
                 token = None
                 if "nvenc" in cur_encoder:
-                    slot_id, token = await self._ffmpeg._acquire_nvenc_slot(ttl=1800, max_wait=300.0, gpu_index=cur_gpu)
+                    from sever.config.static import get_overlay_nvenc_wait_seconds
+                    slot_wait = get_overlay_nvenc_wait_seconds()
+                    slot_id, token = await self._ffmpeg._acquire_nvenc_slot(ttl=1800, max_wait=slot_wait, gpu_index=cur_gpu)
                     if slot_id is None and token is None:
-                        logger.warning("overlay_render: Telea NVENC slot busy on GPU %s after 300s; trying next candidate", cur_gpu)
+                        logger.warning("overlay_render: Telea NVENC slot busy on GPU %s after %.0fs; trying next candidate", cur_gpu, slot_wait)
                         if attempt_idx == len(encoders_to_try) - 1:
                             raise RuntimeError("NVENC capacity limit reached (all eligible GPU slots busy). Worker will retry when GPU slot is freed.")
                         continue
@@ -1788,7 +1859,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                         roi, glyph_kernel, sub.get("polygons"), sx, sy,
                                         bright_fallback=True, fill_when_empty=True,
                                     )
-                                    if mask is not None:
+                                    if mask is not None and np.count_nonzero(mask) > 0:
                                         frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, mask, 4, cv2.INPAINT_TELEA)
 
                                 # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
@@ -1805,7 +1876,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                                     mask = _glyph_mask_from_roi(roi, logo_kernel, None, lx, ly)
                                     if mask is not None:
-                                        frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
+                                        mask = cv2.bitwise_and(mask, visible_mask[ly:ly+lh, lx:lx+lw])
+                                        if np.count_nonzero(mask) > 0:
+                                            frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
 
                                 # Write frame to FFmpeg pipe
                                 try:

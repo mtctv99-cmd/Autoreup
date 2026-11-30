@@ -14,9 +14,11 @@ Logic:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,12 +29,23 @@ from sever.config.static import (
     get_max_active_pipeline_jobs,
     get_pipeline_job_timeout,
 )
+from sever.core.contracts import (
+    all_target_languages_final_concat_done,
+    missing_final_concat_languages,
+    missing_publish_languages,
+    normalize_target_languages,
+)
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
-from sever.core.keys import pipeline_active_jobs_key
+from sever.core.keys import lang_field, pipeline_active_jobs_key
+from sever.core.language_routing import route_missing_language_finals as route_missing_language_finals_shared
+from sever.core.stage_readiness import build_queue_payload_for_stage
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.core.url_utils import SourceType
+from sever.config.runtime_settings import get_render_config
 from sever.services.bilibili_source_service import BilibiliSourceService
 from sever.services.bilibili_service import BilibiliService
+from sever.services.overlay_render_service import OverlayRenderService
+from sever.services.watermark_vision_service import WatermarkVisionService
 from sever.telemetry.client import track
 
 logger = logging.getLogger(__name__)
@@ -123,23 +136,7 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
 
-            final_video = job_fields.get("final_video_path")
-            if final_video and Path(str(final_video)).exists():
-                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
-                continue
-
-            target_langs_raw = job_fields.get("target_languages")
-            try:
-                target_langs = json.loads(target_langs_raw) if target_langs_raw else ["vi"]
-            except Exception:
-                target_langs = ["vi"]
-            all_fc_done = True
-            for l in target_langs:
-                field = f"final_concat_state:{l}" if l != "vi" else "final_concat_state"
-                if job_fields.get(field) != StageState.DONE.value:
-                    all_fc_done = False
-                    break
-            if all_fc_done:
+            if all_target_languages_final_concat_done(job_fields, require_files=True):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
                 continue
 
@@ -260,10 +257,8 @@ class JobInitWorker(StageWorkerBase):
 
         # --- ROUTING ---
         if detected_type == SourceType.VIDEO:
-            final_video = stage_input.job_data.get("final_video_path", "")
-            fc_done = stage_input.job_data.get("final_concat_state") == StageState.DONE.value
-            if fc_done and final_video and Path(final_video).exists():
-                logger.info("job_init: job %s already has final video rendered — skipping slot wait", job_id)
+            if all_target_languages_final_concat_done(stage_input.job_data, require_files=True):
+                logger.info("job_init: job %s already has every target-language final video — skipping slot wait", job_id)
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
                 return JobInitOutput(job_id=job_id, source_type=SourceType.VIDEO)
 
@@ -381,6 +376,149 @@ class JobInitWorker(StageWorkerBase):
     async def persist_failed(self, error: Exception) -> None:
         pass
 
+    @staticmethod
+    def _job_wants_subtitle_erase(
+        job_fields: dict[str, str], render_config: dict[str, Any]
+    ) -> bool:
+        wants = bool(render_config.get("remove_sub", True))
+        raw_targets = job_fields.get("target_channels") or ""
+        try:
+            targets = json.loads(raw_targets) if isinstance(raw_targets, str) else raw_targets
+        except (json.JSONDecodeError, TypeError):
+            targets = []
+        if isinstance(targets, list):
+            flags = [
+                bool(target.get("remove_sub"))
+                for target in targets
+                if isinstance(target, dict) and "remove_sub" in target
+            ]
+            if flags:
+                wants = any(flags)
+        return wants
+
+    async def _skip_once_subtitle_erase(self, job_id: str, reason: str) -> None:
+        logger.info("job_init: one-pass subtitle erase skipped for %s (%s)", job_id, reason)
+        await self._blackboard.set_job_fields(job_id, {
+            "subtitle_erase_done": "false",
+            "subtitle_erase_skipped": "true",
+            "subtitle_erase_reason": reason,
+            "subtitle_erase_fp": "",
+        })
+
+    async def _ensure_once_subtitle_erase(
+        self, job_id: str, job_fields: dict[str, str], video_path: str
+    ) -> str:
+        """Erase source subtitles once, before chunking. Never fail the job."""
+        if job_fields.get("subtitle_erase_done") == "true":
+            erased = job_fields.get("subtitle_erase_path", "")
+            if erased and Path(erased).exists():
+                return erased
+            original = job_fields.get("subtitle_erase_original_path") or video_path
+            if original and Path(original).exists():
+                await self._blackboard.set_job_fields(job_id, {
+                    "video_path": original,
+                    "subtitle_erase_done": "false",
+                    "subtitle_erase_skipped": "false",
+                    "subtitle_erase_fp": "",
+                    "subtitle_erase_path": "",
+                })
+                video_path = original
+            else:
+                return video_path
+
+        if job_fields.get("subtitle_erase_skipped") == "true":
+            return video_path
+        if not video_path or not Path(video_path).exists():
+            return video_path
+
+        render_config = await get_render_config(str(job_fields.get("render_profile_id") or "0"))
+        render_config["target_aspect_ratio"] = "original"
+        subtitle_config = render_config.get("subtitle")
+        if not isinstance(subtitle_config, dict):
+            subtitle_config = {}
+        if not self._job_wants_subtitle_erase(job_fields, render_config):
+            await self._skip_once_subtitle_erase(job_id, "remove_sub_disabled")
+            return video_path
+        if not bool(subtitle_config.get("erase_once", True)):
+            await self._skip_once_subtitle_erase(job_id, "erase_once_disabled")
+            return video_path
+
+        renderer = OverlayRenderService()
+        config_for_clip = dict(render_config)
+        try:
+            src_w, src_h = await renderer._ffmpeg.get_dimensions(video_path)
+        except Exception:
+            src_w, src_h = 0, 0
+        if src_w > 0 and src_h > 0:
+            config_for_clip["_source_w"] = src_w
+            config_for_clip["_source_h"] = src_h
+
+        try:
+            vote = await WatermarkVisionService().vote_once_regions(
+                video_path=video_path,
+                frame_count=int(subtitle_config.get("guard_frames") or 6),
+                guard_y_ratio=float(subtitle_config.get("guard_y_tolerance_ratio") or 0.03),
+                guard_h_ratio=float(subtitle_config.get("guard_h_tolerance_ratio") or 0.15),
+            )
+        except Exception as exc:
+            logger.warning("job_init: once-subtitle detection failed for %s: %s", job_id, exc)
+            vote = {"stable": False, "regions": [], "reason": "detector_error"}
+
+        regions = vote.get("regions") or []
+        if not vote.get("stable") or not regions:
+            await self._skip_once_subtitle_erase(job_id, str(vote.get("reason") or "no_stable_band"))
+            return video_path
+
+        source_path = Path(video_path)
+        source_stat = source_path.stat()
+        cfg_repr = json.dumps(config_for_clip, sort_keys=True, default=str)
+        raw_fp = "|".join([
+            str(source_path),
+            str(source_stat.st_mtime_ns),
+            str(source_stat.st_size),
+            cfg_repr,
+            json.dumps(vote.get("band"), sort_keys=True),
+        ])
+        fingerprint = hashlib.sha256(raw_fp.encode("utf-8")).hexdigest()
+
+        erased_path = source_path.with_name(
+            f".{source_path.stem}.suberase.{uuid.uuid4().hex}.mp4"
+        )
+        temp_path = erased_path.with_name(f".{erased_path.name}.tmp")
+        try:
+            ok = await renderer._inpaint_video_with_telea(
+                source_video=video_path,
+                regions=regions,
+                output_path=str(temp_path),
+                render_config=config_for_clip,
+            )
+            if not ok or not temp_path.exists() or temp_path.stat().st_size <= 1024 * 1024:
+                raise RuntimeError("inpaint produced no usable file")
+            os.replace(temp_path, erased_path)
+            erased_path.with_name(f"{erased_path.name}.fp").write_text(
+                fingerprint, encoding="utf-8"
+            )
+        except Exception as exc:
+            temp_path.unlink(missing_ok=True)
+            erased_path.unlink(missing_ok=True)
+            await self._skip_once_subtitle_erase(job_id, f"inpaint_error:{exc}")
+            return video_path
+
+        await self._blackboard.set_job_fields(job_id, {
+            "video_path": str(erased_path),
+            "subtitle_erase_done": "true",
+            "subtitle_erase_skipped": "false",
+            "subtitle_erase_reason": "",
+            "subtitle_erase_fp": fingerprint,
+            "subtitle_erase_path": str(erased_path),
+            "subtitle_erase_original_path": video_path,
+        })
+        logger.info(
+            "job_init: one-pass subtitle erase done for %s band=%s -> %s",
+            job_id, vote.get("band"), erased_path,
+        )
+        return str(erased_path)
+
     async def emit_next(self, output: JobInitOutput) -> None:
         """Smart Routing: Định tuyến job video tới stage phù hợp nhất."""
         if output.source_type == SourceType.VIDEO:
@@ -396,23 +534,34 @@ class JobInitWorker(StageWorkerBase):
             await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
             return
 
-        try:
-            target_languages = json.loads(job_fields.get("target_languages") or '["vi"]')
-        except (TypeError, ValueError):
-            target_languages = ["vi"]
-        if not target_languages:
-            target_languages = ["vi"]
+        target_languages = normalize_target_languages(job_fields)
 
-        # 1. Video đã hoàn tất render -> publish hoặc mark completed
-        final_video = job_fields.get("final_video_path", "")
-        fc_done = job_fields.get("final_concat_state") == StageState.DONE.value
-        if fc_done and final_video and Path(final_video).exists():
+        # 1. Every target-language final video is complete -> publish or completed.
+        # Never make this decision from the base/vi fields alone: a suffix language
+        # may still be rendering, and marking the job completed removes it from
+        # jobs:active, which hides it from recovery permanently.
+        if all_target_languages_final_concat_done(job_fields, require_files=True):
             await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
-            pub_state = job_fields.get("publish_state")
-            if pub_state != StageState.DONE.value:
-                await self._blackboard.set_job_fields(job_id, {"publish_state": StageState.RETRY_SCHEDULED.value})
-                await self._queue_consumer.enqueue("queue:publish", {"job_id": job_id, "item_id": job_id})
-                logger.info("job_init smart_routing: job %s final video exists -> queue:publish", job_id)
+            missing_publish = missing_publish_languages(job_fields)
+            if missing_publish:
+                await self._blackboard.set_job_fields(
+                    job_id,
+                    {
+                        lang_field("publish_state", language): StageState.RETRY_SCHEDULED.value
+                        for language in missing_publish
+                    },
+                )
+                for language in missing_publish:
+                    await self._queue_consumer.enqueue(
+                        "queue:publish",
+                        build_queue_payload_for_stage(
+                            "publish", job_id=job_id, language=language
+                        ),
+                    )
+                logger.info(
+                    "job_init smart_routing: job %s all finals done -> queue:publish for %s",
+                    job_id, missing_publish,
+                )
             else:
                 await self._blackboard.set_job_fields(job_id, {"status": JobStatus.COMPLETED.value})
                 logger.info("job_init smart_routing: job %s already fully completed", job_id)
@@ -437,6 +586,9 @@ class JobInitWorker(StageWorkerBase):
             await self._queue_consumer.enqueue("queue:download", {"job_id": job_id, "item_id": job_id})
             logger.info("job_init smart_routing: job %s source video missing -> queue:download", job_id)
             return
+
+        # 3.5. One-pass source subtitle erase (shared by all languages).
+        video_path = await self._ensure_once_subtitle_erase(job_id, job_fields, video_path)
 
         # 4. Watermark chưa xong -> watermark
         wm_state = job_fields.get("watermark_state")
@@ -488,67 +640,32 @@ class JobInitWorker(StageWorkerBase):
             logger.info("job_init smart_routing: job %s all STT done -> queue:translate", job_id)
             return
 
-        # 7. Dịch thuật ĐÃ XONG -> kiểm tra Overlay Chunk & TTS
-        all_overlay_done = True
-        missing_overlay_chunks = []
-        for i in range(num_chunks):
-            cdata = await self._blackboard.get_chunk_fields(job_id, i)
-            c_oc = cdata.get("overlay_chunk_state")
-            c_path = cdata.get("overlay_chunk_path")
-            if c_oc != StageState.DONE.value or not (c_path and Path(c_path).exists()):
-                all_overlay_done = False
-                missing_overlay_chunks.append(i)
-
-        if all_overlay_done:
-            await self._blackboard.set_job_fields(job_id, {"final_concat_state": StageState.RETRY_SCHEDULED.value})
-            for language in target_languages:
-                await self._queue_consumer.enqueue("queue:final_concat", {
-                    "job_id": job_id,
-                    "item_id": job_id,
-                    "language": language,
-                })
-            logger.info("job_init smart_routing: job %s all overlay chunks done -> queue:final_concat", job_id)
-            return
-
-        # 8. Chunks cần render overlay (hoặc do thay đổi zoom/profile/voice)
-        pushed_direct_overlay = 0
-        chunks_needing_tts = []
-        for ci in missing_overlay_chunks:
-            cdata = await self._blackboard.get_chunk_fields(job_id, ci)
-            total_segs = int(cdata.get("total_segments") or 0)
-            tts_ready = True
-            for si in range(total_segs):
-                sdata = await self._blackboard.get_segment_fields(job_id, ci, si)
-                if sdata.get("tts_state") != StageState.DONE.value or not (sdata.get("audio_path") and Path(sdata.get("audio_path", "")).exists()):
-                    tts_ready = False
-                    break
-            if tts_ready and total_segs > 0:
-                await self._blackboard.set_chunk_fields(job_id, ci, {"overlay_chunk_state": StageState.RETRY_SCHEDULED.value})
-                for language in target_languages:
-                    await self._queue_consumer.enqueue("queue:overlay_chunk", {
-                        "job_id": job_id,
-                        "chunk_index": ci,
-                        "item_id": f"job:{job_id}:chunk:{ci}",
-                        "language": language,
-                    })
-                pushed_direct_overlay += 1
-            else:
-                chunks_needing_tts.append(ci)
-
-        if chunks_needing_tts:
-            await self._blackboard.set_job_fields(job_id, {"translate_state": StageState.RETRY_SCHEDULED.value})
-            for language in target_languages:
-                await self._queue_consumer.enqueue("queue:translate", {
-                    "job_id": job_id,
-                    "item_id": job_id,
-                    "language": language,
-                })
-            logger.info(
-                "job_init smart_routing: job %s pushed to queue:translate to re-emit TTS for %d chunks (direct overlay: %d)",
-                job_id, len(chunks_needing_tts), pushed_direct_overlay,
-            )
+        # 7. Dịch thuật ĐÃ XONG -> chỉ route những language chưa có final video.
+        missing_final = missing_final_concat_languages(job_fields)
+        if missing_final:
+            await self._route_missing_language_finals(job_id, num_chunks, missing_final)
         else:
-            logger.info(
-                "job_init smart_routing: job %s all TTS ready, pushed %d chunks to queue:overlay_chunk",
-                job_id, pushed_direct_overlay,
-            )
+            logger.info("job_init smart_routing: job %s every target-language final is already complete", job_id)
+
+    async def _route_missing_language_finals(
+        self,
+        job_id: str,
+        num_chunks: int,
+        missing_languages: list[str],
+    ) -> None:
+        """Queue only the missing per-language overlay/final work."""
+        result = await route_missing_language_finals_shared(
+            self._blackboard,
+            self._queue_consumer.enqueue,
+            job_id,
+            num_chunks,
+            missing_languages,
+        )
+        logger.info(
+            "job_init smart_routing: job %s missing languages=%s -> final=%s overlay_chunks=%d translate=%s",
+            job_id,
+            missing_languages,
+            result["final"],
+            result["overlay_chunks"],
+            result["translate"],
+        )

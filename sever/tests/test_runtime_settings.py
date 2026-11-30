@@ -369,7 +369,8 @@ async def test_render_profile_merges_web_default_overrides(monkeypatch: pytest.M
     # Untouched keys still come from the hardcoded base
     assert cfg["subtitle"]["font_family"] == "Arial"
     assert cfg["workflow"] == {"mode": "tts_dubbed"}
-    assert cfg["output_scale"] == 480
+    assert "output_scale" not in cfg
+    assert "background_blur" not in cfg
 
 
 @pytest.mark.asyncio
@@ -979,3 +980,19 @@ async def test_get_engine_for_voice_reloads_registry_on_cache_miss(monkeypatch: 
     rows.append({"voice_id": "new_omni_voice", "provider": "f5"})
     assert await get_engine_for_voice("new_omni_voice") == "f5"
     reset_voice_engine_cache()
+
+
+@pytest.mark.asyncio
+async def test_render_profile_defaults_enable_once_subtitle_erase(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SEVER_SETTINGS_JSON", raising=False)
+    cfg = await get_render_config("missing")
+    subtitle = cfg["subtitle"]
+
+    assert subtitle["erase_once"] is True
+    assert subtitle["use_auto_box"] is False
+    assert subtitle["plain"] is True
+    assert subtitle["guard_frames"] == 6
+    assert subtitle["guard_y_tolerance_ratio"] == 0.03
+    assert subtitle["guard_h_tolerance_ratio"] == 0.15
+    assert subtitle["back_color"] == "#00000000"
+    assert subtitle["font_color"] == "#FFFFFF"

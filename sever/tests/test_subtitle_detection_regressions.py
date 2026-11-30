@@ -150,6 +150,8 @@ def test_ass_subtitle_uses_detected_box_centre_not_frame_centre(tmp_path: Path) 
             "margin_l": 10,
             "margin_r": 10,
             "margin_v": 10,
+            "plain": False,
+            "use_auto_box": True,
         },
         "_subtitle_auto_box": {"x": 100, "y": 500, "w": 400, "h": 80},
     }
@@ -436,7 +438,13 @@ def test_ass_uses_auto_box_when_zoomed(tmp_path: Path) -> None:
         "_source_w": 1280,
         "_source_h": 720,
         "zoom": 1.3,
-        "subtitle": {"font_size": 40, "position": "bottom", "alignment": "center"},
+        "subtitle": {
+            "font_size": 40,
+            "position": "bottom",
+            "alignment": "center",
+            "plain": False,
+            "use_auto_box": True,
+        },
         "_subtitle_auto_box": {"x": 100, "y": 500, "w": 400, "h": 80},
     }
     output = tmp_path / "zoomed.ass"
