@@ -62,6 +62,84 @@ class WatermarkVisionService:
         self._subtitle_min_width_ratio = subtitle_min_width_ratio
         self._subtitle_min_y_ratio = subtitle_min_y_ratio
 
+    @staticmethod
+    def _ai_subtitle_band(image_path: str, width: int, height: int, tiers: list[dict[str, Any]]) -> dict[str, Any] | None:
+        import base64
+        import json
+        import urllib.request
+
+        try:
+            image_b64 = base64.b64encode(open(image_path, "rb").read()).decode("ascii")
+        except OSError:
+            return None
+
+        for tier in tiers or []:
+            base_url = str(tier.get("base_url") or "").rstrip("/")
+            model = str(tier.get("model") or "")
+            api_key = str(tier.get("api_key") or "")
+            if not base_url or not model:
+                continue
+            payload = {
+                "model": model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a precise OCR layout detector. Find the burned-in "
+                            "subtitle text band near the BOTTOM of the image. Return only "
+                            "valid JSON: {\"y\": int, \"h\": int, \"confidence\": float}."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    f"Image size is {width}x{height}. Detect the bottom "
+                                    "subtitle band only. JSON only."
+                                ),
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": "data:image/png;base64," + image_b64},
+                            },
+                        ],
+                    },
+                ],
+                "max_tokens": 128,
+                "temperature": 0,
+            }
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            try:
+                req = urllib.request.Request(
+                    base_url + "/chat/completions",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers=headers,
+                )
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    raw = json.loads(response.read().decode("utf-8", "replace"))
+                content = raw["choices"][0]["message"]["content"]
+                content = content.strip()
+                if content.startswith("```"):
+                    content = content.strip("`")
+                    if content.startswith("json"):
+                        content = content[4:]
+                result = json.loads(content)
+                y = int(result["y"])
+                h = int(result["h"])
+                confidence = float(result["confidence"])
+                if y < 0 or h <= 0 or y + h > height:
+                    continue
+                if confidence < 0.0 or confidence > 1.0:
+                    continue
+                return {"y": y, "h": h, "confidence": confidence}
+            except Exception:
+                continue
+        return None
+
     def _get_ocr(self) -> Callable[[str], Any] | None:
         if self._ocr is None:
             try:
@@ -129,41 +207,86 @@ class WatermarkVisionService:
                 observations.append({"sub": sub_boxes, "logo": logo_boxes})
 
             sub_frames = [obs for obs in observations if obs["sub"]]
-            if len(sub_frames) < 4:
-                return {"stable": False, "regions": [], "reason": "too_few_text_frames"}
+            rapid_stable = False
+            rapid_top = 0
+            rapid_bottom = 0
+            representative = None
+            if len(sub_frames) >= 4:
+                centers = [
+                    float(statistics.median(b["y"] + b["h"] / 2.0 for b in obs["sub"]))
+                    for obs in sub_frames
+                ]
+                heights = [
+                    float(statistics.median(b["h"] for b in obs["sub"]))
+                    for obs in sub_frames
+                ]
+                median_center = float(statistics.median(centers))
+                median_h = float(statistics.median(heights))
+                y_tol = max(4.0, guard_y_ratio * height)
+                h_tol = max(4.0, guard_h_ratio * median_h)
+                stable_count = sum(
+                    1 for center, box_h in zip(centers, heights)
+                    if abs(center - median_center) <= y_tol and abs(box_h - median_h) <= h_tol
+                )
+                if stable_count >= max(4, int(math.ceil(0.66 * frame_count))):
+                    rapid_stable = True
+                    rapid_top = max(0, int(round(median_center - median_h / 2.0)) - padding_y)
+                    rapid_bottom = min(height, int(round(median_center + median_h / 2.0)) + padding_y)
+                    representative = min(
+                        (box for obs in observations if obs["sub"] for box in obs["sub"]),
+                        key=lambda box: (
+                            abs(box["y"] + box["h"] / 2.0 - median_center)
+                            + abs(box["h"] - median_h)
+                        ),
+                    )
 
-            centers = [
-                float(statistics.median(b["y"] + b["h"] / 2.0 for b in obs["sub"]))
-                for obs in sub_frames
-            ]
-            heights = [
-                float(statistics.median(b["h"] for b in obs["sub"]))
-                for obs in sub_frames
-            ]
-            median_center = float(statistics.median(centers))
-            median_h = float(statistics.median(heights))
-            y_tol = max(4.0, guard_y_ratio * height)
-            h_tol = max(4.0, guard_h_ratio * median_h)
-            stable_count = sum(
-                1 for center, box_h in zip(centers, heights)
-                if abs(center - median_center) <= y_tol and abs(box_h - median_h) <= h_tol
-            )
-            if stable_count < max(4, int(math.ceil(0.66 * frame_count))):
-                return {"stable": False, "regions": [], "reason": "band_not_stable"}
+            # Second layer: AI vision on one representative frame. It does not
+            # replace RapidOCR; it confirms/refines the band. If the two layers
+            # disagree beyond tolerance, skip erasing instead of guessing.
+            ai_band = None
+            ai_frame = paths[len(paths) // 2] if paths else None
+            if ai_frame is not None:
+                try:
+                    from sever.config.dynamic import get_shared_tier_configs
 
-            top = max(0, int(round(median_center - median_h / 2.0)) - padding_y)
-            bottom = min(height, int(round(median_center + median_h / 2.0)) + padding_y)
-            # Keep one OCR polygon so the renderer can bound the inpaint band to
-            # the text rows. Without it the no-polygon fallback rejects frames
-            # whose bright background fills the whole ROI, leaving ghost text.
-            representative = min(
-                (box for obs in observations if obs["sub"] for box in obs["sub"]),
-                key=lambda box: (
-                    abs(box["y"] + box["h"] / 2.0 - median_center)
-                    + abs(box["h"] - median_h)
-                ),
-            )
-            polygons = [representative["polygon"]] if representative.get("polygon") else []
+                    tiers = await get_shared_tier_configs()
+                except Exception:
+                    tiers = []
+                if tiers:
+                    ai_band = await asyncio.to_thread(
+                        self._ai_subtitle_band, str(ai_frame), width, height, tiers
+                    )
+
+            top = 0
+            bottom = 0
+            use_rapid = rapid_stable
+            use_ai = bool(ai_band and float(ai_band.get("confidence", 0.0)) >= 0.8)
+            polygons: list[Any] = []
+            if representative is not None:
+                polygons = [representative["polygon"]] if representative.get("polygon") else []
+
+            if use_rapid and use_ai:
+                ai_y = int(ai_band["y"])
+                ai_h = int(ai_band["h"])
+                rapid_h = rapid_bottom - rapid_top
+                if (
+                    abs(ai_y - rapid_top) <= max(10, int(0.05 * height))
+                    and abs(ai_h - rapid_h) <= max(8, int(0.25 * rapid_h))
+                ):
+                    top = (rapid_top + ai_y) // 2
+                    bottom = (rapid_bottom + ai_y + ai_h) // 2
+                else:
+                    return {"stable": False, "regions": [], "reason": "rapid_ai_disagree"}
+            elif use_rapid:
+                top, bottom = rapid_top, rapid_bottom
+            elif use_ai:
+                top = max(0, int(ai_band["y"]) - padding_y)
+                bottom = min(height, int(ai_band["y"]) + int(ai_band["h"]) + padding_y)
+                polygons = []
+            else:
+                return {"stable": False, "regions": [], "reason": "no_stable_band"}
+
+            polygons = polygons if polygons else []
             regions: list[dict[str, Any]] = [{
                 "x": 0,
                 "y": top,
