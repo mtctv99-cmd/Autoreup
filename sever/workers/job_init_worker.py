@@ -458,7 +458,7 @@ class JobInitWorker(StageWorkerBase):
                 video_path=video_path,
                 frame_count=int(subtitle_config.get("guard_frames") or 6),
                 guard_y_ratio=float(subtitle_config.get("guard_y_tolerance_ratio") or 0.03),
-                guard_h_ratio=float(subtitle_config.get("guard_h_tolerance_ratio") or 0.15),
+                guard_h_ratio=float(subtitle_config.get("guard_h_tolerance_ratio") or 0.25),
             )
         except Exception as exc:
             logger.warning("job_init: once-subtitle detection failed for %s: %s", job_id, exc)

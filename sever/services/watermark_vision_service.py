@@ -87,7 +87,7 @@ class WatermarkVisionService:
         video_path: str,
         frame_count: int = 6,
         guard_y_ratio: float = 0.03,
-        guard_h_ratio: float = 0.15,
+        guard_h_ratio: float = 0.25,
         padding_y: int = 10,
     ) -> dict[str, Any]:
         """Vote one stable full-width subtitle band from a few sampled frames.
