@@ -70,7 +70,9 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
             if c[0] not in (exclude or set())
             and ((c[0] == 0 and c[1] >= 2000.0) or (c[0] == 1 and c[1] >= 1200.0))
         ]
-        eligible.sort(key=lambda c: (0 if c[0] == 1 else 1, c[2], -c[1]))
+        # Balance NVENC load across both GPUs instead of always preferring GPU 1.
+        # Encoder utilization is primary; free VRAM breaks ties.
+        eligible.sort(key=lambda c: (c[2], -c[1], c[0]))
         res = [c[0] for c in eligible]
         if not res and fallback is not None and (not exclude or fallback not in exclude):
             return [fallback]
