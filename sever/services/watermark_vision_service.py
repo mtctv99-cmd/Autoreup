@@ -270,13 +270,20 @@ class WatermarkVisionService:
                 ai_h = int(ai_band["h"])
                 rapid_h = rapid_bottom - rapid_top
                 if (
-                    abs(ai_y - rapid_top) <= max(10, int(0.05 * height))
-                    and abs(ai_h - rapid_h) <= max(8, int(0.25 * rapid_h))
+                    abs(ai_y - rapid_top) <= max(12, int(0.08 * height))
+                    and abs(ai_h - rapid_h) <= max(10, int(0.35 * rapid_h))
                 ):
+                    # Both layers agree: refine the band with their average.
                     top = (rapid_top + ai_y) // 2
                     bottom = (rapid_bottom + ai_y + ai_h) // 2
                 else:
-                    return {"stable": False, "regions": [], "reason": "rapid_ai_disagree"}
+                    # AI is only an assistant here; do not discard a stable
+                    # RapidOCR band because the two layers disagree.
+                    logger.debug(
+                        "watermark vision: rapid/AI band disagree (rapid=%s..%s ai=%s..%s); using RapidOCR",
+                        rapid_top, rapid_bottom, ai_y, ai_y + ai_h,
+                    )
+                    top, bottom = rapid_top, rapid_bottom
             elif use_rapid:
                 top, bottom = rapid_top, rapid_bottom
             elif use_ai:
