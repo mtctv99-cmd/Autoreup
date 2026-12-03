@@ -30,16 +30,28 @@ BROWSER_RESERVATION_TTL_SECONDS = 30 * 60
 
 
 def _ensure_display_env() -> None:
-    """Inject DISPLAY and XAUTHORITY into os.environ for headed Chrome if missing."""
+    """Inject a live DISPLAY and XAUTHORITY for headed Chrome."""
     import os as _real_os
     env = getattr(_real_os, "environ", None)
     if env is None:
         return
-    if not env.get("DISPLAY"):
+
+    def _display_socket_exists(display: str) -> bool:
+        value = str(display or "").strip()
+        if not value.startswith(":"):
+            return True
+        number = value[1:].split(".", 1)[0]
+        return bool(number.isdigit()) and _real_os.path.exists(f"/tmp/.X11-unix/X{number}")
+
+    current_display = str(env.get("DISPLAY") or "").strip()
+    if not _display_socket_exists(current_display):
+        env.pop("DISPLAY", None)
         for cand in (":1", ":0", ":99"):
-            if _real_os.path.exists("/tmp/.X11-unix/X" + cand[1:]):
+            if _display_socket_exists(cand):
                 env["DISPLAY"] = cand
+                logger.info("browser_controller: replaced unavailable DISPLAY=%s with %s", current_display, cand)
                 break
+
     if not env.get("XAUTHORITY"):
         getuid = getattr(_real_os, "getuid", None)
         candidates = []

@@ -177,3 +177,56 @@ def test_state_dir_must_be_owner_only(tmp_path: Path) -> None:
 
     with pytest.raises(RuntimeError, match="owner-only"):
         youtube_api_uploader._prepare_state_dir(loose)
+
+
+def test_upload_sets_thumbnail_best_effort(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        youtube_api_uploader, "load_token", lambda profile_id, channel_ucid="": ChannelToken("3655bff1", "UC_pkAc", "refresh-token")
+    )
+    monkeypatch.setattr(
+        youtube_api_uploader.youtube_resumable,
+        "upload",
+        lambda *args, **kwargs: {"id": "vid123"},
+    )
+    thumb = tmp_path / "ai_thumbnail.jpg"
+    thumb.write_bytes(b"\xff\xd8\xff\xe0jpeg")
+    called: list[tuple[str, str]] = []
+
+    def fake_thumb(video_id: str, path: str, **kwargs) -> dict:
+        called.append((video_id, str(path)))
+        raise UploadError("channel not verified for custom thumbnails")
+
+    monkeypatch.setattr(youtube_api_uploader.youtube_resumable, "upload_thumbnail", fake_thumb)
+    result = _uploader(tmp_path, monkeypatch).upload(
+        _video(tmp_path),
+        {"channel_id": "3655bff1", "title": "T", "thumbnail_path": str(thumb)},
+    )
+    assert result["ok"] is True
+    assert result["video_id"] == "vid123"
+    assert called == [("vid123", str(thumb))]
+
+
+def test_youtube_resumable_upload_thumbnail(tmp_path: Path) -> None:
+    thumb = tmp_path / "ai_thumbnail.jpg"
+    thumb.write_bytes(b"\xff\xd8\xff\xe0jpeg")
+    reqs: list[tuple[str, str, dict, bytes]] = []
+
+    def fake_req(method, url, headers=None, body=None):
+        reqs.append((method, url, dict(headers or {}), body))
+        if "oauth2.googleapis.com/token" in url:
+            return 200, {}, b'{"access_token":"tok123"}'
+        return 200, {}, b'{"items":[{"default":{"url":"https://i.ytimg.com/x.jpg"}}]}'
+
+    res = youtube_api_uploader.youtube_resumable.upload_thumbnail(
+        "vid999",
+        thumb,
+        client_id="cid",
+        client_secret="csec",
+        refresh_token="rtok",
+        request=fake_req,
+    )
+    assert res["items"][0]["default"]["url"] == "https://i.ytimg.com/x.jpg"
+    assert len(reqs) == 2
+    assert "thumbnails/set?videoId=vid999&uploadType=media" in reqs[1][1]
+    assert reqs[1][2]["Content-Type"] == "image/jpeg"
+    assert reqs[1][2]["Authorization"] == "Bearer tok123"

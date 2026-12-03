@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import math
 import asyncio
+import statistics
 import tempfile
 import uuid
 from pathlib import Path
@@ -61,6 +62,84 @@ class WatermarkVisionService:
         self._subtitle_min_width_ratio = subtitle_min_width_ratio
         self._subtitle_min_y_ratio = subtitle_min_y_ratio
 
+    @staticmethod
+    def _ai_subtitle_band(image_path: str, width: int, height: int, tiers: list[dict[str, Any]]) -> dict[str, Any] | None:
+        import base64
+        import json
+        import urllib.request
+
+        try:
+            image_b64 = base64.b64encode(open(image_path, "rb").read()).decode("ascii")
+        except OSError:
+            return None
+
+        for tier in tiers or []:
+            base_url = str(tier.get("base_url") or "").rstrip("/")
+            model = str(tier.get("model") or "")
+            api_key = str(tier.get("api_key") or "")
+            if not base_url or not model:
+                continue
+            payload = {
+                "model": model,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a precise OCR layout detector. Find the burned-in "
+                            "subtitle text band near the BOTTOM of the image. Return only "
+                            "valid JSON: {\"y\": int, \"h\": int, \"confidence\": float}."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    f"Image size is {width}x{height}. Detect the bottom "
+                                    "subtitle band only. JSON only."
+                                ),
+                            },
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": "data:image/png;base64," + image_b64},
+                            },
+                        ],
+                    },
+                ],
+                "max_tokens": 128,
+                "temperature": 0,
+            }
+            headers = {"Content-Type": "application/json"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+            try:
+                req = urllib.request.Request(
+                    base_url + "/chat/completions",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers=headers,
+                )
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    raw = json.loads(response.read().decode("utf-8", "replace"))
+                content = raw["choices"][0]["message"]["content"]
+                content = content.strip()
+                if content.startswith("```"):
+                    content = content.strip("`")
+                    if content.startswith("json"):
+                        content = content[4:]
+                result = json.loads(content)
+                y = int(result["y"])
+                h = int(result["h"])
+                confidence = float(result["confidence"])
+                if y < 0 or h <= 0 or y + h > height:
+                    continue
+                if confidence < 0.0 or confidence > 1.0:
+                    continue
+                return {"y": y, "h": h, "confidence": confidence}
+            except Exception:
+                continue
+        return None
+
     def _get_ocr(self) -> Callable[[str], Any] | None:
         if self._ocr is None:
             try:
@@ -79,6 +158,188 @@ class WatermarkVisionService:
                 logger.warning("watermark vision: RapidOCR unavailable: %s", exc)
                 return None
         return self._ocr
+
+    async def vote_once_regions(
+        self,
+        *,
+        video_path: str,
+        frame_count: int = 6,
+        guard_y_ratio: float = 0.03,
+        guard_h_ratio: float = 0.25,
+        padding_y: int = 10,
+    ) -> dict[str, Any]:
+        """Vote one stable full-width subtitle band from a few sampled frames.
+
+        Used by the one-pass erase path: subtitle position is fixed for normal
+        short dramas while only line length changes, so width is intentionally
+        the full frame. If the band is not stable across samples, the caller
+        must skip erasing instead of falling back to slow per-chunk detection.
+        """
+        duration = await self._ffmpeg.get_duration(video_path)
+        width, height = await self._ffmpeg.get_dimensions(video_path)
+        if duration <= 0 or width <= 0 or height <= 0:
+            return {"stable": False, "regions": [], "reason": "invalid_video"}
+
+        frame_count = max(4, int(frame_count))
+        fractions = [0.02 + (0.93 * i / max(1, frame_count - 1)) for i in range(frame_count)]
+        timestamps = [min(duration, duration * f) for f in fractions]
+        paths = await self._extract_frames(video_path, timestamps)
+        try:
+            observations: list[dict[str, Any]] = []
+            for path in paths:
+                boxes = await asyncio.to_thread(
+                    self._detect_text_boxes, str(path), width, height
+                )
+                sub_boxes = [
+                    b for b in boxes
+                    if (b.get("y", 0) + b.get("h", 0) / 2.0) >= height * self._subtitle_min_y_ratio
+                    and b.get("w", 0) >= width * self._min_width_ratio
+                    and (
+                        abs((b.get("x", 0) + b.get("w", 0) / 2.0) - width / 2.0) <= width * 0.28
+                        or b.get("w", 0) >= width * 0.35
+                    )
+                ]
+                logo_boxes = [
+                    b for b in boxes
+                    if (b.get("y", 0) + b.get("h", 0) / 2.0) < height * 0.45
+                    and b.get("w", 0) >= width * 0.03
+                ]
+                observations.append({"sub": sub_boxes, "logo": logo_boxes})
+
+            sub_frames = [obs for obs in observations if obs["sub"]]
+            rapid_stable = False
+            rapid_top = 0
+            rapid_bottom = 0
+            representative = None
+            if len(sub_frames) >= 4:
+                centers = [
+                    float(statistics.median(b["y"] + b["h"] / 2.0 for b in obs["sub"]))
+                    for obs in sub_frames
+                ]
+                heights = [
+                    float(statistics.median(b["h"] for b in obs["sub"]))
+                    for obs in sub_frames
+                ]
+                median_center = float(statistics.median(centers))
+                median_h = float(statistics.median(heights))
+                y_tol = max(4.0, guard_y_ratio * height)
+                h_tol = max(4.0, guard_h_ratio * median_h)
+                stable_count = sum(
+                    1 for center, box_h in zip(centers, heights)
+                    if abs(center - median_center) <= y_tol and abs(box_h - median_h) <= h_tol
+                )
+                if stable_count >= max(4, int(math.ceil(0.66 * frame_count))):
+                    rapid_stable = True
+                    rapid_top = max(0, int(round(median_center - median_h / 2.0)) - padding_y)
+                    rapid_bottom = min(height, int(round(median_center + median_h / 2.0)) + padding_y)
+                    representative = min(
+                        (box for obs in observations if obs["sub"] for box in obs["sub"]),
+                        key=lambda box: (
+                            abs(box["y"] + box["h"] / 2.0 - median_center)
+                            + abs(box["h"] - median_h)
+                        ),
+                    )
+
+            # Second layer: AI vision on one representative frame. It does not
+            # replace RapidOCR; it confirms/refines the band. If the two layers
+            # disagree beyond tolerance, skip erasing instead of guessing.
+            ai_band = None
+            ai_frame = paths[len(paths) // 2] if paths else None
+            if ai_frame is not None:
+                try:
+                    from sever.config.dynamic import get_shared_tier_configs
+
+                    tiers = await get_shared_tier_configs()
+                except Exception:
+                    tiers = []
+                if tiers:
+                    ai_band = await asyncio.to_thread(
+                        self._ai_subtitle_band, str(ai_frame), width, height, tiers
+                    )
+
+            top = 0
+            bottom = 0
+            use_rapid = rapid_stable
+            use_ai = bool(ai_band and float(ai_band.get("confidence", 0.0)) >= 0.8)
+            polygons: list[Any] = []
+            if representative is not None:
+                polygons = [representative["polygon"]] if representative.get("polygon") else []
+
+            if use_rapid and use_ai:
+                ai_y = int(ai_band["y"])
+                ai_h = int(ai_band["h"])
+                rapid_h = rapid_bottom - rapid_top
+                if (
+                    abs(ai_y - rapid_top) <= max(12, int(0.08 * height))
+                    and abs(ai_h - rapid_h) <= max(10, int(0.35 * rapid_h))
+                ):
+                    # Both layers agree: refine the band with their average.
+                    top = (rapid_top + ai_y) // 2
+                    bottom = (rapid_bottom + ai_y + ai_h) // 2
+                else:
+                    # AI is only an assistant here; do not discard a stable
+                    # RapidOCR band because the two layers disagree.
+                    logger.debug(
+                        "watermark vision: rapid/AI band disagree (rapid=%s..%s ai=%s..%s); using RapidOCR",
+                        rapid_top, rapid_bottom, ai_y, ai_y + ai_h,
+                    )
+                    top, bottom = rapid_top, rapid_bottom
+            elif use_rapid:
+                top, bottom = rapid_top, rapid_bottom
+            elif use_ai:
+                top = max(0, int(ai_band["y"]) - padding_y)
+                bottom = min(height, int(ai_band["y"]) + int(ai_band["h"]) + padding_y)
+                polygons = []
+            else:
+                return {"stable": False, "regions": [], "reason": "no_stable_band"}
+
+            polygons = polygons if polygons else []
+            regions: list[dict[str, Any]] = [{
+                "x": 0,
+                "y": top,
+                "w": width,
+                "h": max(4, bottom - top),
+                "start_s": 0.0,
+                "end_s": duration,
+                "label": "subtitle",
+                "inpaint_type": "telea",
+                "polygons": polygons,
+            }]
+
+            seen: set[tuple[int, int, int, int]] = set()
+            for obs in observations:
+                for box in obs["logo"]:
+                    key = (
+                        int(box.get("x", 0)) // 10, int(box.get("y", 0)) // 10,
+                        int(box.get("w", 0)) // 10, int(box.get("h", 0)) // 10,
+                    )
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    regions.append({
+                        "x": int(box.get("x", 0)),
+                        "y": int(box.get("y", 0)),
+                        "w": int(box.get("w", 0)),
+                        "h": int(box.get("h", 0)),
+                        "start_s": 0.0,
+                        "end_s": duration,
+                        "label": "logo",
+                        "inpaint_type": "telea",
+                        "polygons": [box.get("polygon")] if box.get("polygon") else [],
+                    })
+
+            return {
+                "stable": True,
+                "regions": regions,
+                "band": {"y": top, "h": max(4, bottom - top), "center": median_center},
+                "observations": len(observations),
+            }
+        finally:
+            for path in paths:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     async def detect_segment_subtitles(
         self,

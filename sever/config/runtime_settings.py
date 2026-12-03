@@ -81,6 +81,9 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
         "duck_db": -20.0,
         "duck_pad_ms": 300.0,
         "duck_fade_ms": 150.0,
+        "youtube_demucs_enabled": True,
+        "youtube_volume": "-22dB",
+        "youtube_duck_db": -3.0,
     },
     "color_grading": {
         "enabled": False,
@@ -112,12 +115,12 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
         "enabled": True,
         "path": "data/assets/logo.png",
         "scale": 0.28,
-        "opacity": 0.3,
+        "opacity": 0.85,
         "position": "top-left",
-        "margin_h": 0,
-        "margin_v": 0,
+        "margin_h": 22,
+        "margin_v": 20,
     },
-    # Sticker ở final_concat: mặc định phông xanh full-frame, xe chạy ngang sát đáy.
+    # Sticker ở final_concat: mặc định 4 xe rác chạy ngang đáy video.
     "sticker": {
         "enabled": True,
         "mode": "sprite_trucks",
@@ -127,6 +130,21 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
         "sprite_travel_seconds": 6.0,
         "sprite_height_font_ratio": 1.88,
         "margin": 0,
+    },
+    # Nhãn AI góc trái dưới (chạy cùng pass final_concat với xe rác).
+    "ai_badge": {
+        "enabled": True,
+        "text": "Nội dung được tạo bởi AI",
+        "badge_prefix": "",
+        "badge_text": "AI",
+        "badge_color": "#0066FF",
+        "bg_opacity": 0.0,
+        "bar_height": 34,
+        "box_width_ratio": 0.24,
+        "margin_x": 18,
+        "margin_y": 18,
+        "scroll": False,
+        "cycle_seconds": 13.5,
     },
     "lip_sync": {"enabled": False},
     "workflow": {"mode": "tts_dubbed"},

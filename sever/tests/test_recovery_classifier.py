@@ -381,9 +381,39 @@ def test_job_retry_count_over_escalation_limit_terminal_fails() -> None:
     assert "job_escalation_count" in d.reason
 
 
-def test_overlay_chunk_retry_does_not_terminal_fail_from_stage_retry_count() -> None:
+def test_overlay_chunk_retries_same_stage_before_budget() -> None:
+    budget = get_stage_retry_budget("overlay_chunk")
     d = classify(_input(
         stage="overlay_chunk",
+        scope="chunk",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=max(0, budget - 1),
+        job_escalation_count=0,
+    ))
+
+    assert d.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+    assert d.stage == "overlay_chunk"
+
+
+def test_overlay_chunk_exhaustion_is_terminal_without_upstream_rollback() -> None:
+    d = classify(_input(
+        stage="overlay_chunk",
+        scope="chunk",
+        stage_state="failed",
+        readiness_ready=True,
+        retry_count=get_stage_retry_budget("overlay_chunk"),
+        job_escalation_count=0,
+    ))
+
+    assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
+    assert d.rollback_target is None
+    assert "overlay chunk exhausted retry budget" in d.reason
+
+
+def test_overlay_language_lane_obeys_the_same_retry_budget() -> None:
+    d = classify(_input(
+        stage="overlay_chunk:km",
         scope="chunk",
         stage_state="failed",
         readiness_ready=True,
@@ -391,21 +421,14 @@ def test_overlay_chunk_retry_does_not_terminal_fail_from_stage_retry_count() -> 
         job_escalation_count=0,
     ))
 
-    assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
-    assert d.rollback_target == "translate"
-
-
-def test_overlay_chunk_terminal_requires_actual_escalations() -> None:
-    d = classify(_input(
-        stage="overlay_chunk",
-        scope="chunk",
-        stage_state="failed",
-        readiness_ready=True,
-        retry_count=get_stage_retry_budget("overlay_chunk") + 1,
-        job_escalation_count=MAX_ESCALATION_COUNT + 1,
-    ))
-
     assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
+    assert d.rollback_target is None
+
+
+def test_language_retry_budget_uses_base_stage_configuration(monkeypatch) -> None:
+    monkeypatch.setenv("SEVER_STAGE_RETRY_BUDGETS", '{"overlay_chunk": 5}')
+
+    assert get_stage_retry_budget("overlay_chunk:km") == 5
 
 
 # ── TTS segment must never reset/kill the whole job ───────────────────────
@@ -639,7 +662,7 @@ def test_rollback_target_basic() -> None:
     assert _rollback_target("publish") == "final_concat"
 
 
-def test_exhausted_overlay_chunk_rolls_back_to_chunk_scope_stage() -> None:
+def test_exhausted_overlay_chunk_fails_terminal_without_upstream_rollback() -> None:
     d = classify(_input(
         stage="overlay_chunk",
         scope="chunk",
@@ -648,8 +671,8 @@ def test_exhausted_overlay_chunk_rolls_back_to_chunk_scope_stage() -> None:
         retry_count=get_stage_retry_budget("overlay_chunk") + 1,
     ))
 
-    assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
-    assert d.rollback_target == "translate"
+    assert d.decision_type == ClassifierDecisionType.TERMINAL_FAILURE
+    assert d.rollback_target is None
 
 
 def test_rollback_target_at_floor_returns_none() -> None:

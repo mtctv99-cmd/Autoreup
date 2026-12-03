@@ -46,6 +46,7 @@ def build_create_job_fields(
     now: str,
     *,
     download_type: str | None = None,
+    series_mode: str | None = None,
     render_profile_id: str | None = None,
     voice_id: str | None = None,
     target_channels: list[str] | None = None,
@@ -66,6 +67,8 @@ def build_create_job_fields(
     }
     if download_type is not None:
         fields["download_type"] = download_type
+    if series_mode is not None:
+        fields["series_mode"] = series_mode
     if render_profile_id is not None:
         fields["render_profile_id"] = render_profile_id
     if voice_id is not None:
@@ -86,6 +89,59 @@ def build_create_job_fields(
     # the item is stale-skipped forever.
     seed_language_stage_states(fields, target_languages or ["vi"])
     return fields
+
+
+async def prepare_iqiyi_job_fields(job_id: str, source_url: str, series_mode: str | None) -> dict[str, str]:
+    """iQIYI provider tải/remux + ffprobe; pipeline bắt đầu từ watermark.
+
+    download_type vẫn là 'video', chỉ có flag series_mode='merge' đổi behaviour.
+    """
+    from sever.config.static import allocate_job_output_dir
+    from sever.services.iqiyi_source_service import (
+        IqiyiSourceService,
+        album_identity,
+        episode_identity,
+    )
+
+    provider = IqiyiSourceService()
+    series = await provider.get_series(source_url)
+    album_id = str(series["album_id"])
+    episodes = series["episodes"]
+    output_dir = str(allocate_job_output_dir(f"{job_id}_iqiyi"))
+    merge = (series_mode or "").strip().lower() == "merge"
+
+    if merge:
+        media = await provider.download_series(source_url, output_dir, series_mode="merge", episodes=episodes)
+        identity = album_identity(album_id)
+        episode_number = 0
+        title = series.get("title") or identity
+    else:
+        if not episodes:
+            raise RuntimeError("iQIYI: no episodes found")
+        episode = episodes[0]
+        media = await provider.download_episode(episode, output_dir)
+        episode_number = int(episode["episode"])
+        identity = episode_identity(album_id, episode_number)
+        title = episode.get("title") or series.get("title") or identity
+
+    return {
+        "video_url": source_url,
+        "video_path": str(media["file"]),
+        "output_dir": output_dir,
+        "duration": str(media["duration_s"]),
+        "title": title,
+        "metadata_state": "done",
+        "download_state": "done",
+        "series_key": album_identity(album_id),
+        "video_identity": identity,
+        "episode_number": str(episode_number),
+        "source_type": "iqiyi",
+        "source_kind": "iqiyi",
+        "platform": "iqiyi",
+        "album_id": album_id,
+        "series_mode": "merge" if merge else "episode",
+        "iqiyi_episode_count": str(len(episodes)),
+    }
 
 
 def build_job_summary_payload(job_id: str, status: str, created_at: str, title: str | None) -> dict[str, object]:
@@ -434,6 +490,7 @@ async def create_job_payload(
     source_url: str,
     title: str | None,
     download_type: str | None = None,
+    series_mode: str | None = None,
     render_profile_id: str | None = None,
     voice_id: str | None = None,
     target_channels: list[str] | None = None,
@@ -467,22 +524,26 @@ async def create_job_payload(
                 existing_status = existing_job.get("status") or JobStatus.PENDING.value
                 return build_job_summary_payload(existing_id_str, existing_status, now, title)
 
-    await blackboard.create_job_record(
-        job_id,
-        build_create_job_fields(
-            source_url,
-            title,
-            now,
-            download_type=download_type,
-            render_profile_id=render_profile_id,
-            voice_id=voice_id,
-            target_channels=target_channels,
-            upload_immediately=upload_immediately,
-            series_title_reuse=series_title_reuse,
-            target_languages=target_languages,
-            intro_trim_seconds=intro_trim_seconds,
-        ),
+    fields = build_create_job_fields(
+        source_url,
+        title,
+        now,
+        download_type=download_type,
+        series_mode=series_mode,
+        render_profile_id=render_profile_id,
+        voice_id=voice_id,
+        target_channels=target_channels,
+        upload_immediately=upload_immediately,
+        series_title_reuse=series_title_reuse,
+        target_languages=target_languages,
+        intro_trim_seconds=intro_trim_seconds,
     )
+    from sever.services.iqiyi_source_service import IqiyiSourceService
+
+    if IqiyiSourceService.is_iqiyi_url(source_url):
+        fields.update(await prepare_iqiyi_job_fields(job_id, source_url, series_mode))
+
+    await blackboard.create_job_record(job_id, fields)
     try:
         await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
         if active_url_key:

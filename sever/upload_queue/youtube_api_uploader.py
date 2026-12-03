@@ -27,6 +27,45 @@ logger = logging.getLogger(__name__)
 MIN_SCHEDULE_LEAD = timedelta(minutes=15)
 
 
+def _classify_api_failure(error: str, explicit_code: str | None = None) -> str:
+    """Classify failures without treating generic permission errors as account bans."""
+    if explicit_code in {
+        "YOUTUBE_TARGET_BLOCKED", "YOUTUBE_QUOTA_HOLD", "YOUTUBE_VERIFY_UNKNOWN",
+    }:
+        return explicit_code
+    lowered = (error or "").lower()
+    if any(marker in lowered for marker in (
+        "quotaexceeded",
+        "uploadlimitexceeded",
+        "ratelimitexceeded",
+        "userratelimitexceeded",
+        "resource_exhausted",
+        "quota exceeded",
+        "youtube quota hold",
+    )):
+        return "YOUTUBE_QUOTA_HOLD"
+    if any(marker in lowered for marker in (
+        "reason=channelsuspended",
+        "reason=channelterminated",
+        "reason=channelclosed",
+        "reason=channeldisabled",
+        "reason=accountsuspended",
+        "reason=accountterminated",
+        "reason=accountclosed",
+        "reason=accountdisabled",
+        "account suspended",
+        "account terminated",
+        "channel suspended",
+        "channel terminated",
+        "channel closed",
+        "channel disabled",
+    )):
+        return "YOUTUBE_TARGET_BLOCKED"
+    if "could not verify uploaded video and channel" in lowered:
+        return "YOUTUBE_VERIFY_UNKNOWN"
+    return "YOUTUBE_API_FAILED"
+
+
 def _state_root() -> Path:
     raw = os.environ.get("SEVER_YT_UPLOAD_STATE_DIR", "").strip()
     return Path(raw) if raw else get_data_dir() / "yt_upload_state"
@@ -118,11 +157,27 @@ class YouTubeApiUploader:
                 tags=[str(tag) for tag in (metadata.get("tags") or []) if str(tag).strip()],
             )
         except (OAuthConfigError, youtube_resumable.UploadError, OSError, RuntimeError) as exc:
-            self.logger.error("YouTube API upload failed for job %s: %s", self.job_id, exc)
-            return self._fail(str(exc), "YOUTUBE_API_FAILED")
+            error = str(exc)
+            error_code = _classify_api_failure(error, getattr(exc, "error_code", None))
+            self.logger.error("YouTube API upload failed for job %s: %s", self.job_id, error)
+            return self._fail(error, error_code)
         video_id = str(resource.get("id") or "")
         if not video_id:
             return self._fail("YouTube upload returned no video id; reconcile manually", "YOUTUBE_API_FAILED")
+        thumb_path = str(metadata.get("thumbnail_path") or "").strip()
+        if thumb_path and Path(thumb_path).is_file():
+            try:
+                youtube_resumable.upload_thumbnail(
+                    video_id,
+                    thumb_path,
+                    client_id=client_id,
+                    client_secret=client_secret,
+                    refresh_token=token.refresh_token,
+                )
+                self.logger.info("YouTube API thumbnail set ok job=%s video=%s", self.job_id, video_id)
+            except Exception as thumb_exc:
+                # Never fail a completed video upload if custom thumbnails are disabled on the channel.
+                self.logger.warning("YouTube API thumbnail skipped job=%s video=%s: %s", self.job_id, video_id, thumb_exc)
         self.logger.info(
             "YouTube API upload ok job=%s video=%s privacy=%s scheduled=%s",
             self.job_id,

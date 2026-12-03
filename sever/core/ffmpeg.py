@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import platform
 import re
@@ -912,11 +913,454 @@ class FFmpegRunner:
         return True
 
     @staticmethod
+    def _resolve_ticker_font_path(font_path: str = "") -> str:
+        candidates = []
+        if font_path and str(font_path).strip():
+            candidates.append(str(font_path).strip())
+        candidates.extend([
+            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-SemiBold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+            "C:/Windows/Fonts/segoeuib.ttf",
+            "C:/Windows/Fonts/tahomabd.ttf",
+        ])
+        for candidate in candidates:
+            if candidate and Path(candidate).is_file():
+                return candidate
+        raise FileNotFoundError("No usable bold TrueType font found for AI ticker overlay")
+
+    @staticmethod
+    def _parse_hex_rgba(hex_color: str, alpha: int = 255) -> tuple[int, int, int, int]:
+        cleaned = str(hex_color or "").strip().lstrip("#")
+        if len(cleaned) == 6:
+            try:
+                return (
+                    int(cleaned[0:2], 16),
+                    int(cleaned[2:4], 16),
+                    int(cleaned[4:6], 16),
+                    alpha,
+                )
+            except ValueError:
+                pass
+        return (217, 31, 38, alpha)
+
+    @classmethod
+    def _build_ai_ticker_assets(
+        cls,
+        frame_w: int,
+        frame_h: int,
+        scratch_dir: str,
+        *,
+        text: str,
+        badge_prefix: str = "WARN",
+        badge_text: str = "AI",
+        badge_color: str = "#0066FF",
+        bg_opacity: float = 0.0,
+        bar_height_1080: int = 34,
+        box_width_ratio: float = 0.24,
+        margin_x_1080: int = 18,
+        margin_y_1080: int = 18,
+        font_path: str = "",
+    ) -> tuple[str, str, int, int, int, int, int, int]:
+        from PIL import Image, ImageDraw, ImageFont
+
+        font_file = cls._resolve_ticker_font_path(font_path)
+        short_side = min(frame_w, frame_h)
+        effective_scale = 0.65 * (short_side / 1080.0) + 0.35 * (frame_h / 1080.0)
+        bar_h = max(24, round(int(bar_height_1080) * effective_scale))
+        if bar_h % 2:
+            bar_h += 1
+
+        corner_scale = short_side / 1080.0
+        margin_x = max(8, round(int(margin_x_1080) * corner_scale))
+        margin_y = max(8, round(int(margin_y_1080) * corner_scale))
+
+        ratio = float(box_width_ratio)
+        if frame_w < frame_h:
+            ratio = max(ratio, 0.48)
+        raw_box_w = round(frame_w * ratio)
+        box_w = max(260, min(frame_w - margin_x * 2, raw_box_w))
+        if box_w % 2:
+            box_w += 1
+        box_w = min(box_w, max(2, frame_w - margin_x))
+
+        font_size = max(13, round(bar_h * 0.50))
+        badge_font_size = max(13, round(bar_h * 0.52))
+        font = ImageFont.truetype(font_file, font_size)
+        badge_font = ImageFont.truetype(font_file, badge_font_size)
+
+        prefix_label = str(badge_prefix or "").strip()
+        badge_label = str(badge_text or "AI").strip() or "AI"
+        tmp_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        tmp_draw = ImageDraw.Draw(tmp_img)
+
+        pad_x = max(6, round(bar_h * 0.24))
+        inner_pad = max(4, round(bar_h * 0.16))
+        pill_inset_y = max(2, round(bar_h * 0.10))
+        pill_r = max(4, round((bar_h - pill_inset_y * 2) * 0.22))
+
+        ai_bbox = tmp_draw.textbbox((0, 0), badge_label, font=badge_font)
+        ai_text_w = max(1, ai_bbox[2] - ai_bbox[0])
+        pill_w = ai_text_w + pad_x * 2
+
+        if prefix_label:
+            pref_bbox = tmp_draw.textbbox((0, 0), prefix_label, font=badge_font)
+            pref_text_w = max(1, pref_bbox[2] - pref_bbox[0])
+            prefix_w = pref_text_w + pad_x + inner_pad
+        else:
+            prefix_w = 0
+
+        gap_after_badge = max(6, round(bar_h * 0.24))
+        badge_box_w = prefix_w + pill_w + (inner_pad if prefix_label else 0)
+        ai_w = badge_box_w + gap_after_badge
+        if ai_w % 2:
+            ai_w += 1
+        ai_w = min(ai_w, max(2, (box_w // 2) & ~1))
+        content_w = max(2, box_w - ai_w)
+
+        bg_alpha = max(0, min(255, int(round(255.0 * float(bg_opacity)))))
+        badge_rgba = cls._parse_hex_rgba(badge_color, 255)
+
+        bar_bg = Image.new("RGBA", (box_w, bar_h), (0, 0, 0, bg_alpha))
+        bg_draw = ImageDraw.Draw(bar_bg)
+        outer_r = max(4, round(bar_h * 0.20))
+        if prefix_label:
+            bg_draw.rounded_rectangle(
+                [0, 0, badge_box_w - 1, bar_h - 1],
+                radius=outer_r,
+                fill=(14, 14, 14, 235),
+            )
+            bg_draw.text(
+                (pad_x + (prefix_w - pad_x - inner_pad) / 2.0, bar_h / 2.0),
+                prefix_label,
+                font=badge_font,
+                fill=(255, 255, 255, 255),
+                anchor="mm",
+            )
+            pill_x0 = prefix_w
+            pill_x1 = badge_box_w - 1 - inner_pad
+        else:
+            pill_x0 = 0
+            pill_x1 = badge_box_w - 1
+
+        bg_draw.rounded_rectangle(
+            [pill_x0, pill_inset_y if prefix_label else 0, pill_x1, bar_h - 1 - (pill_inset_y if prefix_label else 0)],
+            radius=pill_r,
+            fill=badge_rgba,
+        )
+        bg_draw.text(
+            ((pill_x0 + pill_x1) / 2.0, bar_h / 2.0),
+            badge_label,
+            font=badge_font,
+            fill=(255, 255, 255, 255),
+            anchor="mm",
+        )
+
+        clean_text = str(text or "").strip() or (
+            "VIDEO ĐƯỢC TẠO BẰNG AI • HÌNH ẢNH VÀ NHÂN VẬT ĐƯỢC MÔ PHỎNG • "
+            "KHÔNG PHẢI CẢNH QUAY THỰC TẾ • AI GENERATED CONTENT"
+        )
+        unit = f"  {clean_text}   •   "
+        unit_w = max(1, int(math.ceil(font.getlength(unit))))
+        repeats = max(1, math.ceil(content_w / unit_w))
+        loop_text = unit * repeats
+        loop_w = max(1, int(math.ceil(font.getlength(loop_text))))
+        strip_w = loop_w + content_w + 32
+
+        stroke_w = max(1, round(font_size * 0.11))
+        strip = Image.new("RGBA", (strip_w, bar_h), (0, 0, 0, 0))
+        strip_draw = ImageDraw.Draw(strip)
+        x_cursor = 0
+        while x_cursor < strip_w:
+            strip_draw.text(
+                (x_cursor, bar_h / 2.0),
+                loop_text,
+                font=font,
+                fill=(255, 255, 255, 255),
+                anchor="lm",
+                stroke_width=stroke_w,
+                stroke_fill=(0, 0, 0, 225),
+            )
+            x_cursor += loop_w
+
+        token = uuid.uuid4().hex[:8]
+        bg_path = str(Path(scratch_dir) / f"sever-ai-ticker-bg-{token}.png")
+        strip_path = str(Path(scratch_dir) / f"sever-ai-ticker-strip-{token}.png")
+        bar_bg.save(bg_path, "PNG")
+        strip.save(strip_path, "PNG")
+        return bg_path, strip_path, bar_h, ai_w, content_w, loop_w, margin_x, margin_y
+
+    @classmethod
+    def _build_ai_badge_asset(
+        cls,
+        frame_w: int,
+        frame_h: int,
+        scratch_dir: str,
+        *,
+        text: str = "Nội dung được tạo bởi AI",
+        badge_prefix: str = "",
+        badge_text: str = "AI",
+        badge_color: str = "#0066FF",
+        bg_opacity: float = 0.0,
+        bar_height_1080: int = 34,
+        margin_x_1080: int = 18,
+        margin_y_1080: int = 18,
+        font_path: str = "",
+    ) -> tuple[str, int, int, int]:
+        from PIL import Image, ImageDraw, ImageFont
+
+        font_file = cls._resolve_ticker_font_path(font_path)
+        short_side = min(frame_w, frame_h)
+        effective_scale = 0.65 * (short_side / 1080.0) + 0.35 * (frame_h / 1080.0)
+        bar_h = max(24, round(int(bar_height_1080) * effective_scale))
+        if bar_h % 2:
+            bar_h += 1
+
+        corner_scale = short_side / 1080.0
+        margin_x = max(8, round(int(margin_x_1080) * corner_scale))
+        margin_y = max(8, round(int(margin_y_1080) * corner_scale))
+
+        font_size = max(13, round(bar_h * 0.52))
+        badge_font_size = max(13, round(bar_h * 0.54))
+        font = ImageFont.truetype(font_file, font_size)
+        badge_font = ImageFont.truetype(font_file, badge_font_size)
+
+        prefix_label = str(badge_prefix or "").strip()
+        badge_label = str(badge_text or "AI").strip() or "AI"
+        clean_text = str(text or "").strip() or "Nội dung được tạo bởi AI"
+
+        tmp_img = Image.new("RGBA", (16, 16), (0, 0, 0, 0))
+        tmp_draw = ImageDraw.Draw(tmp_img)
+        pad_x = max(7, round(bar_h * 0.28))
+        inner_pad = max(4, round(bar_h * 0.16))
+        pill_inset_y = max(2, round(bar_h * 0.08))
+        pill_r = max(5, round((bar_h - pill_inset_y * 2) * 0.24))
+
+        ai_bbox = tmp_draw.textbbox((0, 0), badge_label, font=badge_font)
+        ai_text_w = max(1, ai_bbox[2] - ai_bbox[0])
+        pill_w = ai_text_w + pad_x * 2
+
+        if prefix_label:
+            pref_bbox = tmp_draw.textbbox((0, 0), prefix_label, font=badge_font)
+            pref_text_w = max(1, pref_bbox[2] - pref_bbox[0])
+            prefix_w = pref_text_w + pad_x + inner_pad
+            badge_box_w = prefix_w + pill_w + inner_pad
+        else:
+            prefix_w = 0
+            badge_box_w = pill_w
+
+        stroke_w = max(1, round(font_size * 0.12))
+        text_w = max(1, int(math.ceil(font.getlength(clean_text))) + stroke_w * 2)
+        gap = max(8, round(bar_h * 0.26))
+        total_w = min(frame_w - margin_x * 2, badge_box_w + gap + text_w + 4)
+        if total_w % 2:
+            total_w += 1
+
+        bg_alpha = max(0, min(255, int(round(255.0 * float(bg_opacity)))))
+        badge_rgba = cls._parse_hex_rgba(badge_color, 255)
+        img = Image.new("RGBA", (total_w, bar_h), (0, 0, 0, bg_alpha))
+        draw = ImageDraw.Draw(img)
+
+        if prefix_label:
+            outer_r = max(5, round(bar_h * 0.22))
+            draw.rounded_rectangle([0, 0, badge_box_w - 1, bar_h - 1], radius=outer_r, fill=(14, 14, 14, 235))
+            draw.text(
+                (pad_x + (prefix_w - pad_x - inner_pad) / 2.0, bar_h / 2.0),
+                prefix_label,
+                font=badge_font,
+                fill=(255, 255, 255, 255),
+                anchor="mm",
+            )
+            pill_x0, pill_x1 = prefix_w, badge_box_w - 1 - inner_pad
+            pill_y0, pill_y1 = pill_inset_y, bar_h - 1 - pill_inset_y
+        else:
+            pill_x0, pill_x1 = 0, badge_box_w - 1
+            pill_y0, pill_y1 = pill_inset_y, bar_h - 1 - pill_inset_y
+
+        draw.rounded_rectangle([pill_x0, pill_y0, pill_x1, pill_y1], radius=pill_r, fill=badge_rgba)
+        draw.text(
+            ((pill_x0 + pill_x1) / 2.0, (pill_y0 + pill_y1) / 2.0),
+            badge_label,
+            font=badge_font,
+            fill=(255, 255, 255, 255),
+            anchor="mm",
+        )
+        draw.text(
+            (badge_box_w + gap, bar_h / 2.0),
+            clean_text,
+            font=font,
+            fill=(255, 255, 255, 255),
+            anchor="lm",
+            stroke_width=stroke_w,
+            stroke_fill=(0, 0, 0, 225),
+        )
+
+        badge_path = str(Path(scratch_dir) / f"sever-ai-badge-{uuid.uuid4().hex[:8]}.png")
+        img.save(badge_path, "PNG")
+        return badge_path, bar_h, margin_x, margin_y
+
+    @staticmethod
+    def ai_ticker_filter(
+        bar_h: int,
+        ai_w: int,
+        content_w: int,
+        loop_w: int,
+        cycle_seconds: float = 13.5,
+        margin_x: int = 18,
+        margin_y: int = 18,
+    ) -> str:
+        """Build filter_complex for compact bottom-left AI badge + continuous R-to-L ticker."""
+        cycle = max(4.0, float(cycle_seconds))
+        y_offset = bar_h + margin_y
+        return (
+            f"[0:v][1:v]overlay={margin_x}:H-{y_offset}:format=auto[bg];"
+            f"[2:v]format=rgba,crop=w={content_w}:h={bar_h}:x='mod(t*{loop_w}/{cycle:.3f},{loop_w})':y=0[tick];"
+            f"[bg][tick]overlay=x={margin_x + ai_w}:y=H-{y_offset}:format=auto[vout]"
+        )
+
+    async def overlay_ai_ticker(
+        self,
+        input_path: str,
+        output_path: str,
+        *,
+        text: str,
+        badge_prefix: str = "",
+        badge_text: str = "AI",
+        badge_color: str = "#0066FF",
+        bg_opacity: float = 0.0,
+        bar_height: int = 34,
+        box_width_ratio: float = 0.24,
+        margin_x: int = 18,
+        margin_y: int = 18,
+        scroll: bool = False,
+        cycle_seconds: float = 13.5,
+        font_path: str = "",
+    ) -> bool:
+        """Overlay bottom-left AI warning badge (static or scrolling), keeping audio untouched."""
+        duration = await self.get_duration(input_path)
+        if duration <= 0:
+            logger.error("overlay_ai_ticker: invalid duration for %s", input_path)
+            return False
+        frame_w, frame_h = await self.get_dimensions(input_path)
+        if frame_w <= 0 or frame_h <= 0:
+            logger.error("overlay_ai_ticker: invalid dimensions for %s", input_path)
+            return False
+
+        scratch_dir = get_scratch_dir()
+        Path(scratch_dir).mkdir(parents=True, exist_ok=True)
+        bg_path = ""
+        strip_path = ""
+        tmp_output = f"{output_path}.part{Path(output_path).suffix}"
+        try:
+            if scroll:
+                bg_path, strip_path, bar_h, ai_w, content_w, loop_w, resolved_mx, resolved_my = self._build_ai_ticker_assets(
+                    frame_w,
+                    frame_h,
+                    scratch_dir,
+                    text=text,
+                    badge_prefix=badge_prefix,
+                    badge_text=badge_text,
+                    badge_color=badge_color,
+                    bg_opacity=bg_opacity,
+                    bar_height_1080=bar_height,
+                    box_width_ratio=box_width_ratio,
+                    margin_x_1080=margin_x,
+                    margin_y_1080=margin_y,
+                    font_path=font_path,
+                )
+                filter_complex = self.ai_ticker_filter(
+                    bar_h=bar_h,
+                    ai_w=ai_w,
+                    content_w=content_w,
+                    loop_w=loop_w,
+                    cycle_seconds=cycle_seconds,
+                    margin_x=resolved_mx,
+                    margin_y=resolved_my,
+                )
+            else:
+                bg_path, bar_h, resolved_mx, resolved_my = self._build_ai_badge_asset(
+                    frame_w,
+                    frame_h,
+                    scratch_dir,
+                    text=text,
+                    badge_prefix=badge_prefix,
+                    badge_text=badge_text,
+                    badge_color=badge_color,
+                    bg_opacity=bg_opacity,
+                    bar_height_1080=bar_height,
+                    margin_x_1080=margin_x,
+                    margin_y_1080=margin_y,
+                    font_path=font_path,
+                )
+                filter_complex = f"[0:v][1:v]overlay={resolved_mx}:H-{bar_h + resolved_my}:format=auto[vout]"
+            encoder = self._hw_encoder()
+
+            def _build_cmd(video_encoder: str) -> list[str]:
+                built = [self.ffmpeg_path, "-y", "-i", input_path]
+                if scroll:
+                    built.extend([
+                        "-loop", "1", "-framerate", "30", "-i", bg_path,
+                        "-loop", "1", "-framerate", "30", "-i", strip_path,
+                    ])
+                else:
+                    built.extend(["-i", bg_path])
+                built.extend([
+                    "-filter_complex", filter_complex,
+                    "-map", "[vout]", "-map", "0:a?",
+                    "-c:v", video_encoder, "-pix_fmt", "yuv420p", "-c:a", "copy",
+                    "-t", f"{duration:.3f}",
+                ])
+                if video_encoder == "libx264":
+                    built.extend(["-threads", "4"])
+                built.append(tmp_output)
+                return built
+
+            timeout = max(600, int(duration * 2.0))
+            try:
+                await self._run_command(_build_cmd(encoder), timeout=timeout)
+            except Exception as exc:
+                try:
+                    Path(tmp_output).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                if encoder != "libx264":
+                    logger.warning(
+                        "overlay_ai_ticker: %s failed for %s (%s); retrying once with libx264",
+                        encoder,
+                        input_path,
+                        exc,
+                    )
+                    try:
+                        await self._run_command(_build_cmd("libx264"), timeout=timeout)
+                    except Exception as cpu_exc:
+                        logger.error("overlay_ai_ticker: cpu fallback failed for %s: %s", input_path, cpu_exc)
+                        return False
+                else:
+                    logger.error("overlay_ai_ticker: ffmpeg failed for %s: %s", input_path, exc)
+                    return False
+
+            if not Path(tmp_output).is_file() or Path(tmp_output).stat().st_size == 0:
+                logger.error("overlay_ai_ticker: no output produced for %s", input_path)
+                return False
+            os.replace(tmp_output, output_path)
+            return True
+        finally:
+            for p in (bg_path, strip_path, tmp_output):
+                if p:
+                    try:
+                        Path(p).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+    @staticmethod
     def sprite_trucks_filter(
         count: int = 4,
         sprite_height: int = 56,
         spacing_seconds: float = 4.0,
         travel_seconds: float = 6.0,
+        output_label: str = "[vout]",
     ) -> str:
         """Four sprite copies traverse the full width, spaced by seconds."""
         count = max(1, int(count))
@@ -935,7 +1379,7 @@ class FFmpegRunner:
                 f"if(lt(t,{start:.3f}),-w,"
                 f"-w+(W+w)*(t-{start:.3f})/{travel:.3f})"
             )
-            out = "[vout]" if i == count - 1 else f"[o{i}]"
+            out = output_label if i == count - 1 else f"[o{i}]"
             chain += (
                 f"{prev}[s{i}]overlay=x='{x_expr}':y=H-h:"
                 f"enable='gte(t,{start:.3f})':eval=frame{out};"
@@ -953,42 +1397,128 @@ class FFmpegRunner:
         sprite_height: int = 56,
         spacing_seconds: float = 4.0,
         travel_seconds: float = 6.0,
+        ai_badge: dict[str, Any] | None = None,
     ) -> bool:
-        """Overlay repeated truck sprites across the full frame bottom."""
+        """Overlay repeated truck sprites (and optional AI badge) in one pass."""
         duration = await self.get_duration(input_path)
-        filter_complex = self.sprite_trucks_filter(
-            count=count,
-            sprite_height=sprite_height,
-            spacing_seconds=spacing_seconds,
-            travel_seconds=travel_seconds,
-        )
+        if duration <= 0:
+            logger.error("overlay_sprite_trucks: invalid duration for %s", input_path)
+            return False
+
+        ai_inputs: list[str] = []
+        cleanup_paths: list[str] = []
+        if isinstance(ai_badge, dict) and ai_badge.get("enabled", True):
+            frame_w, frame_h = await self.get_dimensions(input_path)
+            if frame_w <= 0 or frame_h <= 0:
+                logger.error("overlay_sprite_trucks: invalid dimensions for AI badge on %s", input_path)
+                return False
+            scratch_dir = get_scratch_dir()
+            Path(scratch_dir).mkdir(parents=True, exist_ok=True)
+            filter_complex = self.sprite_trucks_filter(
+                count=count,
+                sprite_height=sprite_height,
+                spacing_seconds=spacing_seconds,
+                travel_seconds=travel_seconds,
+                output_label="[vtrucks]",
+            )
+            if bool(ai_badge.get("scroll", False)):
+                bg_path, strip_path, bar_h, ai_w, content_w, loop_w, resolved_mx, resolved_my = self._build_ai_ticker_assets(
+                    frame_w,
+                    frame_h,
+                    scratch_dir,
+                    text=str(ai_badge.get("text") or "Nội dung được tạo bởi AI"),
+                    badge_prefix=str(ai_badge.get("badge_prefix", "")),
+                    badge_text=str(ai_badge.get("badge_text") or "AI"),
+                    badge_color=str(ai_badge.get("badge_color") or "#0066FF"),
+                    bg_opacity=float(ai_badge.get("bg_opacity", 0.0)),
+                    bar_height_1080=int(ai_badge.get("bar_height") or 34),
+                    box_width_ratio=float(ai_badge.get("box_width_ratio", 0.24)),
+                    margin_x_1080=int(ai_badge.get("margin_x", 18) or 18),
+                    margin_y_1080=int(ai_badge.get("margin_y", 18) or 18),
+                    font_path=str(ai_badge.get("font_path") or ""),
+                )
+                cleanup_paths.extend([bg_path, strip_path])
+                ai_inputs.extend(["-loop", "1", "-framerate", "30", "-i", bg_path, "-loop", "1", "-framerate", "30", "-i", strip_path])
+                cycle = max(4.0, float(ai_badge.get("cycle_seconds", 13.5)))
+                y_offset = bar_h + resolved_my
+                filter_complex += (
+                    f";[vtrucks][2:v]overlay={resolved_mx}:H-{y_offset}:format=auto[bg];"
+                    f"[3:v]format=rgba,crop=w={content_w}:h={bar_h}:x='mod(t*{loop_w}/{cycle:.3f},{loop_w})':y=0[tick];"
+                    f"[bg][tick]overlay=x={resolved_mx + ai_w}:y=H-{y_offset}:format=auto[vout]"
+                )
+            else:
+                badge_path, bar_h, resolved_mx, resolved_my = self._build_ai_badge_asset(
+                    frame_w,
+                    frame_h,
+                    scratch_dir,
+                    text=str(ai_badge.get("text") or "Nội dung được tạo bởi AI"),
+                    badge_prefix=str(ai_badge.get("badge_prefix", "")),
+                    badge_text=str(ai_badge.get("badge_text") or "AI"),
+                    badge_color=str(ai_badge.get("badge_color") or "#0066FF"),
+                    bg_opacity=float(ai_badge.get("bg_opacity", 0.0)),
+                    bar_height_1080=int(ai_badge.get("bar_height") or 34),
+                    margin_x_1080=int(ai_badge.get("margin_x", 18) or 18),
+                    margin_y_1080=int(ai_badge.get("margin_y", 18) or 18),
+                    font_path=str(ai_badge.get("font_path") or ""),
+                )
+                cleanup_paths.append(badge_path)
+                ai_inputs.extend(["-i", badge_path])
+                filter_complex += f";[vtrucks][2:v]overlay={resolved_mx}:H-{bar_h + resolved_my}:format=auto[vout]"
+        else:
+            filter_complex = self.sprite_trucks_filter(
+                count=count,
+                sprite_height=sprite_height,
+                spacing_seconds=spacing_seconds,
+                travel_seconds=travel_seconds,
+            )
+
         encoder = self._hw_encoder()
         tmp_output = f"{output_path}.part{Path(output_path).suffix}"
-        cmd = [
-            self.ffmpeg_path, "-y", "-i", input_path,
-            "-loop", "1", "-framerate", "30", "-i", sprite_path,
-            "-filter_complex", filter_complex,
-            "-map", "[vout]", "-map", "0:a?",
-            "-c:v", encoder, "-pix_fmt", "yuv420p", "-c:a", "copy",
-        ]
-        if duration > 0:
-            cmd.extend(["-t", f"{duration:.3f}"])
-        cmd.append(tmp_output)
-        timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
+        def _build_cmd(video_encoder: str) -> list[str]:
+            built = [
+                self.ffmpeg_path, "-y", "-i", input_path,
+                "-loop", "1", "-framerate", "30", "-i", sprite_path,
+                *ai_inputs,
+                "-filter_complex", filter_complex,
+                "-map", "[vout]", "-map", "0:a?",
+                "-c:v", video_encoder, "-pix_fmt", "yuv420p", "-c:a", "copy",
+                "-t", f"{duration:.3f}",
+            ]
+            if video_encoder == "libx264":
+                built.extend(["-threads", "4"])
+            built.append(tmp_output)
+            return built
+        timeout = max(600, int(duration * 2.0))
         try:
-            await self._run_command(cmd, timeout=timeout)
-        except Exception as exc:
-            logger.error("overlay_sprite_trucks: ffmpeg failed for %s: %s", input_path, exc)
             try:
-                Path(tmp_output).unlink(missing_ok=True)
-            except OSError:
-                pass
-            return False
-        if not Path(tmp_output).exists() or Path(tmp_output).stat().st_size == 0:
-            logger.error("overlay_sprite_trucks: no output produced for %s", input_path)
-            return False
-        os.replace(tmp_output, output_path)
-        return True
+                await self._run_command(_build_cmd(encoder), timeout=timeout)
+            except Exception as exc:
+                try:
+                    Path(tmp_output).unlink(missing_ok=True)
+                except OSError:
+                    pass
+                if encoder != "libx264":
+                    logger.warning("overlay_sprite_trucks: %s failed for %s (%s); retrying once with libx264", encoder, input_path, exc)
+                    try:
+                        await self._run_command(_build_cmd("libx264"), timeout=timeout)
+                    except Exception as cpu_exc:
+                        logger.error("overlay_sprite_trucks: cpu fallback failed for %s: %s", input_path, cpu_exc)
+                        return False
+                else:
+                    logger.error("overlay_sprite_trucks: ffmpeg failed for %s: %s", input_path, exc)
+                    return False
+            if not Path(tmp_output).is_file() or Path(tmp_output).stat().st_size == 0:
+                logger.error("overlay_sprite_trucks: no output produced for %s", input_path)
+                return False
+            os.replace(tmp_output, output_path)
+            return True
+        finally:
+            for p in [*cleanup_paths, tmp_output]:
+                if p:
+                    try:
+                        Path(p).unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
     async def overlay_looping_gif(
         self,

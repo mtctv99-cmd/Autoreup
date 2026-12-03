@@ -33,6 +33,7 @@ from sever.core.keys import (
 )
 from sever.core.contracts import build_job_creation_fields, seed_language_stage_states
 from sever.services.bilibili_source_service import BilibiliSourceService
+from sever.services.iqiyi_source_service import IqiyiSourceService, detect_source_provider
 from sever.data.db import get_db
 from sever.workers.watcher_command_handler import WatcherCommandHandler
 
@@ -190,14 +191,15 @@ class WatcherWorker(WorkerRuntimeBase):
             rewritten: list[str] = []
             reset = 0
             for raw in raw_items:
+                original = raw.decode() if isinstance(raw, bytes) else str(raw)
                 item = decode_watcher_video_item(raw)
                 status = str(item.get("watcher_status") or item.get("status") or "queued").strip().lower()
                 jid = str(item.get("job_id") or "").strip()
                 if status != "running" or not jid:
-                    rewritten.append(raw)
+                    rewritten.append(original)
                     continue
                 if await self._blackboard.get_job_fields(jid):
-                    rewritten.append(raw)
+                    rewritten.append(original)
                     continue
 
                 started = str(item.get("started_at") or "")
@@ -211,7 +213,7 @@ class WatcherWorker(WorkerRuntimeBase):
                     except ValueError:
                         stale = True
                 if not stale:
-                    rewritten.append(raw)
+                    rewritten.append(original)
                     continue
 
                 item["watcher_status"] = "queued"
@@ -224,6 +226,12 @@ class WatcherWorker(WorkerRuntimeBase):
             if reset:
                 await self._watcher_state.rewrite_source_queue(sid, rewritten)
                 logger.warning("Watcher: reset %d stale running item(s) for %s", reset, sid)
+
+    def _source_service_for(self, url: str):
+        """Factory chọn provider theo link; mặc định giữ nguyên service Bilibili."""
+        if detect_source_provider(url) == "iqiyi":
+            return IqiyiSourceService()
+        return self._source_service
 
     async def _scan_expired_sources(self) -> None:
         """Quét các nguồn đã quá hạn scan_interval.
@@ -280,9 +288,9 @@ class WatcherWorker(WorkerRuntimeBase):
 
         logger.info("Watcher: 🔍 Scanning source %s (%s)", source_id, url)
 
-        # 1. Khám phá video qua Service (Tier 1 API -> Tier 2 Scraper)
+        # 1. Khám phá video qua provider được chọn theo link
         try:
-            videos = await self._source_service.discover_videos(url)
+            videos = await self._source_service_for(url).discover_videos(url)
         except ScraperUnavailableError as exc:
             # The page is broken, not empty. Do not update last_scan: the next
             # cycle must retry, and operators need a visible source error.
@@ -634,7 +642,7 @@ class WatcherWorker(WorkerRuntimeBase):
                 rewritten_items.append(encode_watcher_video_item(video))
                 continue
 
-            bvid = video.get("bvid")
+            bvid = str(video.get("bvid") or "")
             url = video.get("url")
             if not bvid and not url:
                 logger.warning("Watcher: playlist item has no bvid or url, skipping")
@@ -663,6 +671,22 @@ class WatcherWorker(WorkerRuntimeBase):
                 "source_kind": "watcher",
                 "download_type": "video",
             })
+            if detect_source_provider(str(url or ""), source_data.get("source_type")) == "iqiyi":
+                # Provider owns ffmpeg/ffprobe; pipeline bắt đầu từ watermark.
+                from sever.config.static import allocate_job_output_dir
+
+                out_dir = str(allocate_job_output_dir(f"{job_id}_iqiyi"))
+                media = await IqiyiSourceService().download_episode(video, out_dir)
+                job_fields.update({
+                    "video_path": media["file"],
+                    "output_dir": out_dir,
+                    "duration": str(media["duration_s"]),
+                    "metadata_state": "done",
+                    "download_state": "done",
+                    "platform": "iqiyi",
+                    "series_key": source_id,
+                    "source_provider": "iqiyi",
+                })
             if self._is_short_film_source(source_data):
                 job_fields["content_type"] = "short_film"
                 job_fields["source_type"] = "short_film"
@@ -772,7 +796,7 @@ class WatcherWorker(WorkerRuntimeBase):
         if not url:
             return
         logger.info("Watcher: 🎬 Scanning short film %s (%s)", source_id, url)
-        videos = await self._source_service.discover_videos(url)
+        videos = await self._source_service_for(url).discover_videos(url)
         if not videos:
             await self._update_short_film_status(source_id, "empty")
             return

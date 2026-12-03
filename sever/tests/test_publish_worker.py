@@ -1071,3 +1071,34 @@ def test_tiktok_short_video_is_skipped() -> None:
     assert PublishWorker._tiktok_skip_reason(12.0) == "too_short"
     assert PublishWorker._tiktok_skip_reason(31.0) == ""
     assert PublishWorker._tiktok_skip_reason(900.0) == "too_long"
+
+
+@pytest.mark.asyncio
+async def test_write_manifest_passes_ai_thumbnail_only_to_youtube(monkeypatch, tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    video_path = tmp_path / "final.mp4"
+    video_path.write_bytes(b"final")
+    ai_thumb = tmp_path / "ai_thumbnail.jpg"
+    ai_thumb.write_bytes(b"thumb")
+    await redis.hset(
+        job_key("job-ai-thumb"),
+        mapping={
+            "final_video_path": str(video_path),
+            "title": "Drama title",
+            "target_channels": json.dumps(["yt-main", "tt-main"]),
+            "ai_thumbnail_path": str(ai_thumb),
+            "output_dir": str(tmp_path),
+        },
+    )
+    targets = {
+        "yt-main": {"platform": "youtube", "channel_name": "YouTube Main"},
+        "tt-main": {"platform": "tiktok", "channel_name": "TikTok Main"},
+    }
+    monkeypatch.setattr("sever.workers.publish_worker.get_upload_target", AsyncMock(side_effect=targets.get))
+    worker = _worker(redis)
+    stage_input = await worker.load_input({"job_id": "job-ai-thumb", "item_id": "job-ai-thumb"})
+    await worker.execute_stage(stage_input)
+
+    assert worker._service.calls[0]["thumbnail_path"] == str(ai_thumb)
+    assert worker._service.calls[0]["cleanup_paths"] == []
+    assert worker._service.calls[1]["thumbnail_path"] == ""

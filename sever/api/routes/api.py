@@ -45,6 +45,7 @@ from sever.api.services.metrics import (
     build_worker_metrics_snapshot,
 )
 from sever.api.services.profiles import ProfileService
+from sever.services.iqiyi_source_service import IqiyiSourceService
 from sever.services.translation_service import LANGUAGE_RULES
 from sever.api.services.logs import LogService
 from sever.services.tts_service import get_tts_service
@@ -108,12 +109,17 @@ class CreateJobRequest(BaseModel):
     source_url: str
     title: Optional[str] = None
     download_type: Optional[str] = None
+    series_mode: Optional[str] = None
     render_profile_id: Optional[str] = None
     voice_id: Optional[str] = None
     target_channels: Optional[List[str]] = None
     upload_immediately: Optional[bool] = None
     series_title_reuse: Optional[bool] = None
     intro_trim_seconds: Optional[float] = None
+
+
+class SourcePreviewRequest(BaseModel):
+    source_url: str
 
 
 class JobSummary(BaseModel):
@@ -334,6 +340,28 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@router.post("/sources/preview", response_model=ApiResponse[dict[str, Any]])
+async def preview_source(body: SourcePreviewRequest) -> ApiResponse[dict[str, Any]]:
+    """Tự nhận diện nguồn; trả tên nguồn + danh sách tập cho UI."""
+    url = (body.source_url or "").strip()
+    await _validate_source_url(url)
+    if not IqiyiSourceService.is_iqiyi_url(url):
+        return ok({"source": "bilibili", "source_name": "Bilibili", "episodes": []})
+    videos = await IqiyiSourceService().discover_videos(url)
+    first = videos[0] if videos else {}
+    return ok({
+        "source": "iqiyi",
+        "source_name": "iQIYI",
+        "series_identity": first.get("series_identity") or "",
+        "album_id": first.get("album_id") or "",
+        "title": first.get("series_title") or "",
+        "episodes": [
+            {"episode": item["episode"], "title": item["title"], "identity": item["identity"]}
+            for item in videos
+        ],
+    })
+
+
 # === /api/v2/jobs ============================
 
 @router.post("/jobs", response_model=ApiResponse[JobSummary], status_code=status.HTTP_201_CREATED)
@@ -343,7 +371,11 @@ async def create_job(
 ) -> ApiResponse[JobSummary]:
     now = _now_iso()
     await _validate_source_url(body.source_url)
-    if body.download_type == "short_film":
+    series_mode = (body.series_mode or "").strip().lower() or None
+    if series_mode and series_mode != "merge":
+        raise HTTPException(status_code=400, detail="Invalid series_mode: only 'merge' is supported")
+    iqiyi_merge = IqiyiSourceService.is_iqiyi_url(body.source_url) and series_mode == "merge"
+    if body.download_type == "short_film" and not iqiyi_merge:
         result = await create_short_film_source(
             redis,
             url=body.source_url,
@@ -359,7 +391,7 @@ async def create_job(
         }
         return ok(job_summary_response_from_payload(payload, JobSummary))
 
-    if body.download_type == "playlist":
+    if body.download_type == "playlist" and not iqiyi_merge:
 
         playlist_options: dict[str, Any] = {}
         if body.voice_id:
@@ -391,7 +423,8 @@ async def create_job(
         redis,
         source_url=body.source_url,
         title=body.title,
-        download_type=body.download_type,
+        download_type="video" if iqiyi_merge else body.download_type,
+        series_mode=series_mode,
         render_profile_id=body.render_profile_id,
         voice_id=body.voice_id,
         target_channels=body.target_channels,

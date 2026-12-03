@@ -350,6 +350,20 @@ class WatcherService:
         return source_data
 
     async def _resolve_source_context(self, url: str) -> dict[str, Any]:
+        from sever.services.iqiyi_source_service import IqiyiSourceService, album_identity
+
+        if IqiyiSourceService.is_iqiyi_url(url):
+            series = await IqiyiSourceService().get_series(url)
+            return {
+                "source": "iqiyi",
+                "source_type": "iqiyi",
+                "type": "series",
+                "album_id": str(series["album_id"]),
+                "series_identity": album_identity(str(series["album_id"])),
+                "title": series.get("title", ""),
+                "bvid": None,
+                "url": series.get("resolved_url") or url,
+            }
         try:
             from sever.services.bilibili_source_service import BilibiliSourceService
 
@@ -409,7 +423,9 @@ class WatcherService:
 
     @staticmethod
     def _resolve_source_type(request_source_type: str, download_type: str, url: str, ctx: dict[str, Any]) -> str:
-        """User choice (source_type/download_type) wins over context auto-detection."""
+        """User choice wins, except iQIYI links which must keep album identity."""
+        if ctx.get("series_identity") or ctx.get("source_type") == "iqiyi":
+            return "iqiyi"
         if request_source_type:
             return request_source_type
         if download_type in ("playlist", "short_film"):
@@ -419,6 +435,8 @@ class WatcherService:
         return "playlist"
 
     def _resolve_id_from_context(self, url: str, ctx: dict[str, Any]) -> str:
+        if ctx.get("series_identity"):
+            return str(ctx["series_identity"])
         if ctx.get("sid"):
             return f"bili-series-{ctx['sid']}"
         if ctx.get("bvid"):

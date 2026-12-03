@@ -72,6 +72,7 @@ LOGIN_REQUIRED_TTL_SECONDS = float(os.environ.get("SEVER_UPLOAD_LOGIN_TTL_SECOND
 # These errors must be parked, never auto-retried (duplicate-post risk).
 _AMBIGUOUS_UPLOAD_ERROR_MARKERS = (
     "post button could not be clicked or confirmed",
+    "publish button already clicked",
     "post outcome unconfirmed",
     "ai verification did not confirm publication",
     "ai verify is_done false",
@@ -80,6 +81,8 @@ _AMBIGUOUS_UPLOAD_ERROR_MARKERS = (
     "status=unknown",
     "status unknown",
     "scheduled publish completion could not be verified",
+    "facebook publish completion could not be verified",
+    "could not verify uploaded video and channel",
 )
 _RECONCILE_HINT = "reconcile manually"
 
@@ -611,11 +614,19 @@ class UploadQueueWorker(WorkerRuntimeBase):
         pending_dirs: list[Path] = []
         blocked_keys: set[tuple[str, str, str]] = set()
         blocked_series: set[tuple[str, str]] = set()
+        youtube_block_checked: set[str] = set()
+        youtube_blocked_channels: set[str] = set()
         for channel_id, entries in channel_pending.items():
-            # Sort: earliest scheduled date first, then lowest episode number first, then FIFO
             entries.sort(key=_pending_sort_key)
-
             for entry_dir, manifest in entries:
+                if str(manifest.get("platform") or "").lower() == "youtube":
+                    if channel_id not in youtube_block_checked:
+                        youtube_block_checked.add(channel_id)
+                        if await self._channel_upload_blocked(channel_id, "youtube"):
+                            youtube_blocked_channels.add(channel_id)
+                    if channel_id in youtube_blocked_channels:
+                        logger.warning("upload_queue: YouTube target %s is quarantined after a hard account/channel block", channel_id)
+                        continue
                 if str(manifest.get("move_conflict") or "").lower() == "true":
                     continue
                 series_key = str(manifest.get("series_key") or "")
@@ -1103,6 +1114,33 @@ class UploadQueueWorker(WorkerRuntimeBase):
             logger.debug("upload_queue: youtube channel count unavailable", exc_info=True)
         self._youtube_channels_cache = (count, datetime.now(tz=timezone.utc))
         return count
+
+    async def _channel_upload_blocked(self, channel_id: str, platform: str = "youtube") -> bool:
+        if not channel_id or str(platform).lower() != "youtube":
+            return False
+        if self._redis:
+            try:
+                fields = await self._redis.hgetall(f"sv2:profiles:browser:{channel_id}")
+            except Exception:
+                fields = {}
+            normalized = {(k.decode() if isinstance(k, bytes) else str(k)): (v.decode() if isinstance(v, bytes) else str(v)) for k, v in (fields or {}).items()}
+            if any(normalized.get(f, "").lower() in {"1", "true", "yes"} for f in ("youtube_upload_blocked", "upload_blocked")):
+                return True
+        failed_root = self._base / channel_id / "failed"
+        try:
+            entries = list(failed_root.iterdir()) if failed_root.is_dir() else []
+        except OSError:
+            entries = []
+        for entry_dir in entries:
+            try:
+                manifest = self._read_manifest(entry_dir)
+            except (OSError, ValueError, json.JSONDecodeError):
+                continue
+            result = manifest.get("upload_result")
+            error_code = result.get("error_code") if isinstance(result, dict) else ""
+            if str(manifest.get("platform") or "").lower() == "youtube" and (str(manifest.get("youtube_upload_blocked") or "").lower() == "true" or error_code == "YOUTUBE_TARGET_BLOCKED"):
+                return True
+        return False
 
     async def _channel_login_ready(self, channel_id: str) -> bool:
         if not channel_id or not self._redis:
@@ -1724,9 +1762,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     keep = browser_was_running or (
                         keep_alive and result is not None and _result_is_success(result)
                     )
-                    await self._close_browser_profile(profile_id, keep_alive=keep)
+                    try:
+                        await self._close_browser_profile(profile_id, keep_alive=keep)
+                    except Exception:
+                        logger.warning("upload_queue: failed to close browser profile %s after upload", profile_id, exc_info=True)
         except Exception as exc:
-            result = {"ok": False, "platform": manifest.get("platform"), "error": str(exc)}
+            if result is None or not _result_is_success(result):
+                result = {"ok": False, "platform": manifest.get("platform"), "error": str(exc)}
 
         success = _result_is_success(result)
         if success:
@@ -1764,27 +1806,43 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._write_result(final_dir, result)
         await self._set_job_upload_state(manifest, "failed", result)
         err_msg = str(result.get("error") or result.get("message") or "").lower()
-        if "quotaexceeded" in err_msg:
-            # Google rejected the call: stop claiming uploads until the quota
-            # window resets instead of burning retries on 403s.
+        error_code = str(result.get("error_code") or "")
+        platform = str(manifest.get("platform") or "").lower()
+        if platform == "youtube" and error_code == "YOUTUBE_TARGET_BLOCKED":
+            failed_manifest = self._read_manifest(final_dir)
+            failed_manifest["no_auto_retry"] = "true"
+            failed_manifest["youtube_upload_blocked"] = "true"
+            failed_manifest["youtube_upload_blocked_at"] = datetime.now(tz=timezone.utc).isoformat()
+            failed_manifest["upload_error_code"] = error_code
+            (final_dir / "manifest.json").write_text(json.dumps(failed_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            if self._redis:
+                try:
+                    cid_key = manifest.get("channel_id") or ""
+                    await self._redis.hset(f"sv2:profiles:browser:{cid_key}", mapping={"youtube_upload_blocked": "1", "youtube_upload_blocked_at": failed_manifest["youtube_upload_blocked_at"], "youtube_upload_blocked_reason": str(result.get("error") or "")[:500], "youtube_upload_blocked_error_code": error_code})
+                except Exception:
+                    logger.warning("upload_queue: failed to persist YouTube quarantine in Redis for %s", manifest.get("channel_id"), exc_info=True)
+            logger.error("upload_queue: quarantined YouTube target %s after explicit hard block (%s)", manifest.get("channel_id"), error_code)
+        elif platform == "youtube" and (error_code == "YOUTUBE_QUOTA_HOLD" or "quotaexceeded" in err_msg or "uploadlimitexceeded" in err_msg or "quota hold" in err_msg):
+            if any(m in err_msg for m in ("quotaexceeded", "quota exceeded", "resource_exhausted")):
+                await quota_budget.mark_exhausted(self._redis)
+                delay = quota_budget.seconds_to_reset()
+            elif "uploadlimitexceeded" in err_msg:
+                delay = 24 * 60 * 60
+            else:
+                delay = 30 * 60
+            retry_manifest = self._read_manifest(final_dir)
+            retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=delay)).isoformat()
+            retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
+            (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        elif "quotaexceeded" in err_msg:
             await quota_budget.mark_exhausted(self._redis)
             retry_manifest = self._read_manifest(final_dir)
-            retry_manifest["next_attempt_at"] = (
-                datetime.now(tz=timezone.utc) + timedelta(seconds=quota_budget.seconds_to_reset())
-            ).isoformat()
-            (final_dir / "manifest.json").write_text(
-                json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+            retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=quota_budget.seconds_to_reset())).isoformat()
+            (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         elif "quota hold" in err_msg:
-            # Fair-share cap reached for this channel today: retry later, do
-            # not poison the project-wide flag.
             retry_manifest = self._read_manifest(final_dir)
-            retry_manifest["next_attempt_at"] = (
-                datetime.now(tz=timezone.utc) + timedelta(minutes=30)
-            ).isoformat()
-            (final_dir / "manifest.json").write_text(
-                json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
+            retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(minutes=30)).isoformat()
+            (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         if "profile busy" in err_msg or "did not start on port" in err_msg:
             # Orphan Chrome holds the profile dir; back off (5-60 min) instead
             # of letting Phase 1 recover the entry on the very next cycle.

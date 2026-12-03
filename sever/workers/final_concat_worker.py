@@ -46,7 +46,7 @@ def cleanup_job_artifacts(job_output_dir: str) -> None:
     output_dir = Path(job_output_dir)
     if not output_dir.exists():
         return
-    keep_names = {"cover.jpg", "upload_thumbnail.jpg", "thumbnail.jpg"}
+    keep_names = {"cover.jpg", "upload_thumbnail.jpg", "thumbnail.jpg", "ai_thumbnail.jpg"}
     for path in output_dir.iterdir():
         if path.name in keep_names or not path.is_file():
             continue
@@ -151,9 +151,29 @@ class FinalConcatWorker(StageWorkerBase):
 
             if target_src and Path(target_src).exists():
                 sticker = await self._resolve_sticker_config(stage_input.job_id)
+                ai_badge = await self._resolve_ai_badge_config(stage_input.job_id)
+                ai_applied = False
                 if sticker:
                     tmp_sticker = str(Path(get_scratch_dir()) / f"sever-sticker-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
-                    if sticker["mode"] == "sprite_trucks":
+                    if sticker["mode"] == "ai_ticker":
+                        ok = await self._ffmpeg.overlay_ai_ticker(
+                            target_src,
+                            tmp_sticker,
+                            text=sticker["text"],
+                            badge_prefix=sticker["badge_prefix"],
+                            badge_text=sticker["badge_text"],
+                            badge_color=sticker["badge_color"],
+                            bg_opacity=sticker["bg_opacity"],
+                            bar_height=sticker["bar_height"],
+                            box_width_ratio=sticker["box_width_ratio"],
+                            margin_x=sticker["margin_x"],
+                            margin_y=sticker["margin_y"],
+                            scroll=sticker["scroll"],
+                            cycle_seconds=sticker["cycle_seconds"],
+                            font_path=sticker.get("font_path", ""),
+                        )
+                        ai_applied = True
+                    elif sticker["mode"] == "sprite_trucks":
                         try:
                             dims = await self._ffmpeg.get_dimensions(target_src)
                             out_w, out_h = int(dims[0]), int(dims[1])
@@ -164,14 +184,20 @@ class FinalConcatWorker(StageWorkerBase):
                             sprite_height = max(18, round(scaled_font * float(sticker.get("sprite_height_font_ratio", 1.88))))
                         else:
                             sprite_height = max(18, round(float(out_h or 720) * 0.055))
+                        truck_kwargs: dict[str, Any] = {
+                            "count": int(sticker.get("count", 4)),
+                            "sprite_height": sprite_height,
+                            "spacing_seconds": float(sticker.get("spacing_seconds", 4.0)),
+                            "travel_seconds": float(sticker.get("travel_seconds", 6.0)),
+                        }
+                        if ai_badge:
+                            truck_kwargs["ai_badge"] = ai_badge
+                            ai_applied = True
                         ok = await self._ffmpeg.overlay_sprite_trucks(
                             target_src,
                             sticker["path"],
                             tmp_sticker,
-                            count=int(sticker.get("count", 4)),
-                            sprite_height=sprite_height,
-                            spacing_seconds=float(sticker.get("spacing_seconds", 4.0)),
-                            travel_seconds=float(sticker.get("travel_seconds", 6.0)),
+                            **truck_kwargs,
                         )
                     elif sticker["mode"] == "full_frame":
                         ok = await self._ffmpeg.overlay_full_frame_chroma(
@@ -194,7 +220,7 @@ class FinalConcatWorker(StageWorkerBase):
                             position=sticker["position"],
                             margin=sticker["margin"],
                         )
-                    if ok and Path(tmp_sticker).exists():
+                    if ok and Path(tmp_sticker).is_file() and Path(tmp_sticker).stat().st_size > 0:
                         try:
                             Path(target_src).unlink(missing_ok=True)
                         except OSError:
@@ -205,11 +231,45 @@ class FinalConcatWorker(StageWorkerBase):
                             tmp_speed = None
                         target_src = tmp_sticker
                     else:
-                        logger.warning("final_concat: sticker overlay failed for %s, keeping plain video", stage_input.job_id)
                         try:
                             Path(tmp_sticker).unlink(missing_ok=True)
                         except OSError:
                             pass
+                        raise RuntimeError(f"Required sticker overlay failed for job {stage_input.job_id} lang={stage_input.language}; refusing to publish plain video")
+                if ai_badge and not ai_applied:
+                    tmp_ai = str(Path(get_scratch_dir()) / f"sever-ai-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
+                    ok_ai = await self._ffmpeg.overlay_ai_ticker(
+                        target_src,
+                        tmp_ai,
+                        text=ai_badge["text"],
+                        badge_prefix=ai_badge["badge_prefix"],
+                        badge_text=ai_badge["badge_text"],
+                        badge_color=ai_badge["badge_color"],
+                        bg_opacity=ai_badge["bg_opacity"],
+                        bar_height=ai_badge["bar_height"],
+                        box_width_ratio=ai_badge["box_width_ratio"],
+                        margin_x=ai_badge["margin_x"],
+                        margin_y=ai_badge["margin_y"],
+                        scroll=ai_badge["scroll"],
+                        cycle_seconds=ai_badge["cycle_seconds"],
+                        font_path=ai_badge.get("font_path", ""),
+                    )
+                    if ok_ai and Path(tmp_ai).is_file() and Path(tmp_ai).stat().st_size > 0:
+                        try:
+                            Path(target_src).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        if target_src == tmp_concat:
+                            tmp_concat = None
+                        elif target_src == tmp_speed:
+                            tmp_speed = None
+                        target_src = tmp_ai
+                    else:
+                        try:
+                            Path(tmp_ai).unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        raise RuntimeError(f"Required AI badge overlay failed for job {stage_input.job_id} lang={stage_input.language}; refusing to publish without AI disclosure")
 
             if target_src and Path(target_src).exists():
                 # move trước khi tắt tên tạm: final output có thể trùng tên scratch
@@ -290,6 +350,27 @@ class FinalConcatWorker(StageWorkerBase):
             if not isinstance(cfg, dict) or not cfg.get("enabled", False):
                 return None
             mode = str(cfg.get("mode") or "corner").lower()
+            if mode not in {"ai_ticker", "sprite_trucks", "full_frame", "corner"}:
+                raise ValueError(f"unsupported enabled sticker mode {mode!r}")
+            if mode == "ai_ticker":
+                font_path = str(cfg.get("font_path") or "").strip()
+                from sever.core.ffmpeg import FFmpegRunner
+                FFmpegRunner._resolve_ticker_font_path(font_path)
+                return {
+                    "mode": "ai_ticker",
+                    "text": str(cfg.get("text") or "Nội dung được tạo bởi AI"),
+                    "badge_prefix": str(cfg.get("badge_prefix", "")),
+                    "badge_text": str(cfg.get("badge_text") or "AI"),
+                    "badge_color": str(cfg.get("badge_color") or "#0066FF"),
+                    "bg_opacity": float(cfg.get("bg_opacity", 0.0)),
+                    "bar_height": int(cfg.get("bar_height") or 34),
+                    "box_width_ratio": float(cfg.get("box_width_ratio", 0.24)),
+                    "margin_x": int(cfg.get("margin_x", 18) or 18),
+                    "margin_y": int(cfg.get("margin_y", 18) or 18),
+                    "scroll": bool(cfg.get("scroll", False)),
+                    "cycle_seconds": float(cfg.get("cycle_seconds", 13.5)),
+                    "font_path": font_path,
+                }
             default_path = (
                 "data/assets/truck_sprite.png" if mode == "sprite_trucks"
                 else "data/assets/xe_rac_green.mp4" if mode == "full_frame"
@@ -300,7 +381,7 @@ class FinalConcatWorker(StageWorkerBase):
             if not path.is_absolute():
                 path = Path.cwd() / path
             if not path.is_file():
-                return None
+                raise FileNotFoundError(f"Enabled sticker asset is missing: {path}")
             result = {
                 "mode": mode,
                 "path": str(path),
@@ -326,9 +407,43 @@ class FinalConcatWorker(StageWorkerBase):
                     "blend": float(cfg.get("blend", 0.06)),
                 })
             return result
-        except Exception as e:
-            logger.warning("final_concat: sticker config unavailable for %s: %s", job_id, e)
+        except Exception as exc:
+            logger.warning("final_concat: required sticker config unavailable for %s: %s", job_id, exc)
+            raise RuntimeError(f"Required sticker configuration unavailable for job {job_id}") from exc
+
+    async def _resolve_ai_badge_config(self, job_id: str) -> dict[str, Any] | None:
+        """Resolve bottom-left AI disclosure badge; enabled without usable font fails closed."""
+        if not job_id:
             return None
+        try:
+            job_data = await self._blackboard.get_job_fields(job_id)
+            profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
+            from sever.config.runtime_settings import get_render_config
+            profile = await get_render_config(str(profile_id))
+            cfg = profile.get("ai_badge") if isinstance(profile, dict) else None
+            if not isinstance(cfg, dict) or not cfg.get("enabled", False):
+                return None
+            font_path = str(cfg.get("font_path") or "").strip()
+            from sever.core.ffmpeg import FFmpegRunner
+            FFmpegRunner._resolve_ticker_font_path(font_path)
+            return {
+                "enabled": True,
+                "text": str(cfg.get("text") or "Nội dung được tạo bởi AI"),
+                "badge_prefix": str(cfg.get("badge_prefix", "")),
+                "badge_text": str(cfg.get("badge_text") or "AI"),
+                "badge_color": str(cfg.get("badge_color") or "#0066FF"),
+                "bg_opacity": float(cfg.get("bg_opacity", 0.0)),
+                "bar_height": int(cfg.get("bar_height") or 34),
+                "box_width_ratio": float(cfg.get("box_width_ratio", 0.24)),
+                "margin_x": int(cfg.get("margin_x", 18) or 18),
+                "margin_y": int(cfg.get("margin_y", 18) or 18),
+                "scroll": bool(cfg.get("scroll", False)),
+                "cycle_seconds": float(cfg.get("cycle_seconds", 13.5)),
+                "font_path": font_path,
+            }
+        except Exception as exc:
+            logger.warning("final_concat: required AI badge config unavailable for %s: %s", job_id, exc)
+            raise RuntimeError(f"Required AI badge configuration unavailable for job {job_id}") from exc
 
     async def _concat_short_film_series(self, stage_input: FinalConcatInput) -> str:
         episodes = await self._short_film_episode_jobs(stage_input.series_key)

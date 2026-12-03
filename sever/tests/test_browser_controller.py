@@ -748,3 +748,14 @@ async def test_page_id_commands_target_parent_profile(tmp_path: Path) -> None:
 
     await worker.handle_command({"action": "close", "profile_id": "fb-page"})
     assert closed == ["fb-login"]
+
+
+def test_ensure_display_env_replaces_dead_display(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.browser_controller.worker import _ensure_display_env
+
+    fake_env = {"DISPLAY": ":10.0", "XAUTHORITY": "/tmp/xauth"}
+    fake_path = SimpleNamespace(exists=lambda p: p in {"/tmp/.X11-unix/X1", "/tmp/xauth"}, expanduser=lambda p: p)
+    monkeypatch.setattr("os.environ", fake_env)
+    monkeypatch.setattr("os.path", fake_path)
+    _ensure_display_env()
+    assert fake_env["DISPLAY"] == ":1"

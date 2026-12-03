@@ -290,6 +290,88 @@ async def test_prepare_dynamic_subtitle_regions_disabled_when_remove_sub_false(t
     mock_watermark.detect_segment_subtitles.assert_not_called()
 
 
+def test_per_chunk_subtitle_erase_skip_requires_success_or_explicit_opt_out() -> None:
+    should_skip = OverlayChunkWorker._should_skip_per_chunk_subtitle_erase
+
+    assert should_skip({"subtitle_erase_done": "true"})
+    assert should_skip({
+        "subtitle_erase_skipped": "true",
+        "subtitle_erase_reason": "remove_sub_disabled",
+    })
+    assert not should_skip({
+        "subtitle_erase_skipped": "true",
+        "subtitle_erase_reason": "inpaint_error:inpaint produced no usable file",
+    })
+    assert not should_skip({
+        "subtitle_erase_skipped": "true",
+        "subtitle_erase_reason": "band_not_stable",
+    })
+    assert not should_skip({
+        "subtitle_erase_skipped": "true",
+        "subtitle_erase_reason": "erase_once_disabled",
+    })
+
+
+@pytest.mark.asyncio
+async def test_overlay_chunk_falls_back_to_per_chunk_subtitle_detection_after_erase_failure(tmp_path: Path) -> None:
+    worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
+    watermark = AsyncMock()
+    watermark.detect_segment_subtitles.return_value = [
+        {"x": 10, "y": 80, "w": 100, "h": 20, "label": "subtitle"},
+    ]
+    worker._watermark_service = watermark
+    stage_input = OverlayChunkInput(
+        job_id="job-erase-fallback",
+        chunk_index=0,
+        source_video=str(tmp_path / "chunk.mp4"),
+        segments=[{"abs_start_ms": 100, "abs_end_ms": 900}],
+        detection_segments=[{"abs_start_ms": 100, "abs_end_ms": 900}],
+        output_path=str(tmp_path / "out.mp4"),
+        render_config={"remove_sub": True, "_once_subtitle_erase": False},
+        duration_ms=1000.0,
+    )
+
+    result = await worker._prepare_dynamic_subtitle_regions(stage_input)
+
+    watermark.detect_segment_subtitles.assert_awaited_once()
+    assert result["blur_regions"] == [
+        {"x": 10, "y": 80, "w": 100, "h": 20, "label": "subtitle"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_inpaint_telea_returns_noop_when_all_regions_are_outside_visible_crop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from unittest.mock import MagicMock, patch
+    import cv2
+    from sever.services.overlay_render_service import OverlayRenderService
+
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"source")
+    output = tmp_path / "inpainted.mp4"
+    capture = MagicMock()
+    capture.isOpened.return_value = True
+    capture.get.side_effect = lambda prop: {
+        cv2.CAP_PROP_FPS: 25.0,
+        cv2.CAP_PROP_FRAME_WIDTH: 1920.0,
+        cv2.CAP_PROP_FRAME_HEIGHT: 1080.0,
+        cv2.CAP_PROP_FRAME_COUNT: 100.0,
+    }.get(prop, 0.0)
+    service = OverlayRenderService.__new__(OverlayRenderService)
+    service._visible_source_rect = lambda width, height, config: (0, 140, width, 800)
+
+    with patch("cv2.VideoCapture", return_value=capture):
+        result = await service._inpaint_video_with_telea(
+            source_video=str(source),
+            regions=[{"x": 1352, "y": 0, "w": 554, "h": 66, "label": "logo"}],
+            output_path=str(output),
+            render_config={"zoom": 1.35},
+        )
+
+    assert result is None
+    assert not output.exists()
+    capture.release.assert_called_once()
+
+
 @pytest.mark.asyncio
 async def test_inpaint_telea_uses_tempfile_for_stderr_to_prevent_deadlock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Verify that _inpaint_video_with_telea sets -loglevel error and avoids PIPE on stderr."""

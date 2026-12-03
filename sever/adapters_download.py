@@ -5,9 +5,13 @@ import logging
 import math
 import os
 import random
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 import re
+from typing import Any
+
+from sever.services.iqiyi_source_service import IqiyiSourceService, detect_source_provider
 
 logger = logging.getLogger(__name__)
 
@@ -67,8 +71,26 @@ class DownloadAdapter:
         cookie_path: str | None,
         profile_id: str | None,
         estimated_duration: float | None,
+        source_provider: str | None = None,
+        series_mode: str | None = None,
+        video_identity: str | None = None,
+        source_account_id: str | None = None,
+        **extra: Any,
     ) -> DownloadResult:
         os.makedirs(output_dir, exist_ok=True)
+        if extra:
+            logger.debug("download: ignored extra fields %s", sorted(extra))
+
+        provider = detect_source_provider(video_url, source_provider)
+        # iQIYI has its own CLI+ffmpeg path: no Bili account pool, BBDown or UA.
+        if provider == "iqiyi":
+            return await self._download_iqiyi(
+                job_id=job_id,
+                video_url=video_url,
+                output_dir=output_dir,
+                series_mode=series_mode,
+                video_identity=video_identity,
+            )
 
         _TIER_PRIORITY = {"master": 4, "vip": 3, "member": 2, "guest": 1}
         resolved_cookie = cookie_path
@@ -137,8 +159,8 @@ class DownloadAdapter:
                         os.replace(file_path, destination)
                     return DownloadResult(video_path=str(destination), duration=cand_duration)
 
-                # Tier 1: BBDown (for Bilibili)
-                if "bilibili.com" in video_url or "BV" in video_url:
+                # Tier 1: BBDown (Bilibili only — provider detection, not substring guessing)
+                if provider == "bilibili":
                     bbdown_result = await self._download_bbdown(
                         video_url=video_url, output_dir=attempt_output,
                         cookie_path=cookie, profile_id=profile,
@@ -217,6 +239,62 @@ class DownloadAdapter:
                 f"Bilibili VIP required: Video yêu cầu tài khoản VIP Bilibili (thời lượng ước tính {estimated_duration:.0f}s nhưng chỉ tải được bản xem thử). Đã bỏ qua job {job_id}."
             )
         raise RuntimeError(f"Download failed for job {job_id}: {detail}")
+
+    async def _iqiyi_episode(
+        self,
+        service: IqiyiSourceService,
+        video_url: str,
+        video_identity: str | None,
+    ) -> dict[str, Any]:
+        episodes = await service.discover_videos(video_url)
+        if video_identity:
+            for item in episodes:
+                if item.get("identity") == video_identity:
+                    return item
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(video_url).query)
+        requested = (query.get("tvid") or query.get("entity_id") or [None])[0]
+        if requested:
+            for item in episodes:
+                if item.get("tvid") == str(requested):
+                    return item
+        for item in episodes:
+            if video_url in (item.get("page_url"), item.get("url")):
+                return item
+        if len(episodes) == 1:
+            return episodes[0]
+        raise RuntimeError(f"iQIYI: episode not found for identity={video_identity!r} url={video_url!r}")
+
+    async def _download_iqiyi(
+        self,
+        *,
+        job_id: str,
+        video_url: str,
+        output_dir: str,
+        series_mode: str | None,
+        video_identity: str | None,
+    ) -> DownloadResult:
+        mode = str(getattr(series_mode, "value", series_mode) or "").strip().lower()
+        service = IqiyiSourceService()
+        try:
+            if mode == "merge":
+                result = await service.download_series(video_url, output_dir, series_mode="merge")
+            elif not mode:
+                episode = await self._iqiyi_episode(service, video_url, video_identity)
+                result = await service.download_episode(episode, output_dir)
+            else:
+                raise RuntimeError(f"iQIYI: unsupported series_mode={series_mode!r}")
+        except ImportError as exc:
+            raise RuntimeError(
+                f"iQIYI download failed for job {job_id}: playwright is required to resolve signed media links"
+            ) from exc
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError(f"iQIYI download failed for job {job_id}: {exc}") from exc
+        duration = float(result["duration_s"])
+        logger.info("download: iQIYI job_id=%s identity=%s duration=%.1fs file=%s",
+                    job_id, video_identity or result.get("identity", ""), duration, result["file"])
+        return DownloadResult(video_path=result["file"], duration=duration)
 
     @staticmethod
     def _clean_output_dir(output_dir: str) -> None:
@@ -301,7 +379,7 @@ class DownloadAdapter:
         output_template = os.path.join(output_dir, "%(title).50s.%(ext)s")
         timeout, stall_timeout = self._calculate_timeouts(estimated_duration)
 
-        cmd = self._ytdlp_command()
+        cmd = self._ytdlp_command(video_url=video_url)
         if cookie_path:
             cmd.extend(["--cookies", cookie_path])
         cmd.extend([
@@ -350,7 +428,9 @@ class DownloadAdapter:
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
     ]
 
-    def _ytdlp_command(self) -> list[str]:
+    def _ytdlp_command(
+        self, *, video_url: str | None = None, source_provider: str | None = None
+    ) -> list[str]:
         from sever.config.static import get_tools_dir
 
         local_ytdlp = get_tools_dir() / "yt-dlp"
@@ -358,7 +438,15 @@ class DownloadAdapter:
             cmd = [str(local_ytdlp)]
         else:
             cmd = ["yt-dlp"]
-        # Rotate user-agent to bypass BiliBili anti-scraping (HTTP 412)
+        provider = detect_source_provider(video_url or "", source_provider)
+        if provider == "iqiyi":
+            cmd.extend([
+                "--user-agent", IqiyiSourceService.UA,
+                "--add-headers", f"Referer:{IqiyiSourceService.REFERER}",
+                "--add-headers", "Origin:https://www.iqiyi.com",
+            ])
+            return cmd
+        # BiliBili UA rotation + headers bypass HTTP 412 — leave untouched.
         cmd.extend([
             "--user-agent", random.choice(self._USER_AGENTS),
             "--add-headers", "Referer:https://www.bilibili.com/",

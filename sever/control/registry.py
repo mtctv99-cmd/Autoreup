@@ -40,6 +40,7 @@ WORKER_TYPE_DEFINITIONS: tuple[WorkerTypeDefinition, ...] = (
     WorkerTypeDefinition("observer", "control"),
     WorkerTypeDefinition("recovery", "control", supports_scale=False, default_scale=1, singleton=True),
     WorkerTypeDefinition("telemetry_delivery", "control"),
+    WorkerTypeDefinition("thumbnail", "control", default_scale=1),
 )
 
 WORKER_TYPE_NAMES: tuple[str, ...] = tuple(defn.name for defn in WORKER_TYPE_DEFINITIONS)

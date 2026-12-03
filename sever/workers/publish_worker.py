@@ -47,6 +47,7 @@ class PublishInput:
     content_type: str
     output_dir: str
     language: str = "vi"
+    ai_thumbnail_path: str = ""
 
 @dataclass
 class PublishOutput:
@@ -184,6 +185,12 @@ class PublishWorker(StageWorkerBase):
 
         title_field = lang_field("translated_title", language)
         title = job_data.get(title_field) or job_data.get("translated_title") or job_data.get("title", "Untitled")
+        output_dir = job_data.get("output_dir", "")
+        ai_thumbnail_path = str(job_data.get("ai_thumbnail_path") or "").strip()
+        if not ai_thumbnail_path and output_dir:
+            candidate_ai = Path(output_dir) / "ai_thumbnail.jpg"
+            if candidate_ai.exists():
+                ai_thumbnail_path = str(candidate_ai)
 
         return PublishInput(
             job_id=job_id,
@@ -199,8 +206,9 @@ class PublishWorker(StageWorkerBase):
             series_key=job_data.get("series_key") or job_data.get("source_id") or "",
             episode_number=self._parse_episode_number(job_data.get("episode_number")),
             content_type=self._content_type(job_data),
-            output_dir=job_data.get("output_dir", ""),
+            output_dir=output_dir,
             language=language,
+            ai_thumbnail_path=ai_thumbnail_path,
         )
 
     async def validate_preconditions(self, stage_input: PublishInput) -> None:
@@ -400,6 +408,8 @@ class PublishWorker(StageWorkerBase):
     ) -> str:
         platform = self._target_platform(target, stage_input)
         thumbnail_path = ""
+        if platform == "youtube" and stage_input.ai_thumbnail_path and Path(stage_input.ai_thumbnail_path).exists():
+            thumbnail_path = stage_input.ai_thumbnail_path
         platform_metadata = {}
         if platform == "tiktok":
             platform_metadata = {
@@ -625,7 +635,7 @@ class PublishWorker(StageWorkerBase):
         return stage_input.series_key
 
     def _thumbnail_cleanup_paths(self, stage_input: PublishInput, thumbnail_path: str) -> list[str]:
-        if not thumbnail_path or thumbnail_path == stage_input.thumbnail_path:
+        if not thumbnail_path or thumbnail_path == stage_input.thumbnail_path or thumbnail_path == stage_input.ai_thumbnail_path:
             return []
         if stage_input.content_type in {"playlist", "short_film"}:
             return []

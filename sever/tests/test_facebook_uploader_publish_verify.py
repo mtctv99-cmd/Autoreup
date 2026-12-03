@@ -253,3 +253,35 @@ def test_verify_scheduled_posts_returns_scheduled_posts_url() -> None:
     sched_url = uploader._verify_scheduled_posts("61565768766719", "Caption here")
     assert sched_url == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
     assert "scheduled_posts?asset_id=61565768766719" in fake_page.visited[0]
+
+
+def test_step_publish_confirm_refuses_double_click_on_replay() -> None:
+    uploader = FacebookManifestUploader("profile")
+    clicks = 0
+    def fake_click() -> bool:
+        nonlocal clicks
+        clicks += 1
+        return True
+    uploader._assert_target_page_active = lambda *a, **kw: None  # type: ignore[method-assign]
+    uploader._click_blue_publish_button = fake_click  # type: ignore[method-assign]
+    uploader._click_publish_confirmation_popup = lambda: (_ for _ in ()).throw(RuntimeError("popup timeout"))  # type: ignore[method-assign]
+    uploader._publish_clicked_for_current_upload = False
+    with pytest.raises(RuntimeError, match="popup timeout"):
+        uploader._step_publish_confirm("123", "cap", privacy="schedule", scheduled_time="2026-12-05T10:00:00+07:00")
+    with pytest.raises(RuntimeError, match="already clicked"):
+        uploader._step_publish_confirm("123", "cap", privacy="schedule", scheduled_time="2026-12-05T10:00:00+07:00")
+    assert clicks == 1
+
+
+def test_video_already_uploaded_public_ignores_slot_rows_without_caption_match() -> None:
+    uploader = FacebookManifestUploader("profile")
+    class FakePage:
+        def goto(self, *a: Any, **kw: Any) -> None: pass
+        def evaluate(self, script: str, arg: Any = None) -> Any:
+            return {"captionHit": 0, "slotRows": 3} if isinstance(arg, dict) else False
+    uploader._page = FakePage()  # type: ignore[assignment]
+    uploader._dismiss_all_popups = lambda: None  # type: ignore[method-assign]
+    uploader._navigate_composer = lambda *a, **kw: None  # type: ignore[method-assign]
+    uploader._active_privacy = "public"
+    uploader._active_scheduled_time = None
+    assert uploader._video_already_uploaded("123", "Video moi chua tung dang") is None

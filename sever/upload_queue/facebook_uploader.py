@@ -156,6 +156,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 privacy = "schedule"
             self._active_privacy = privacy
             self._active_scheduled_time = scheduled_time
+            self._publish_clicked_for_current_upload = False
 
             # Step 1: Connect & Navigate Composer
             self.execute_step(
@@ -288,6 +289,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 "platform": "facebook",
                 "status": "failed",
                 "error": str(exc),
+                "no_auto_retry": bool(getattr(self, "_publish_clicked_for_current_upload", False)),
                 "timestamp": datetime.now().isoformat(),
             }
         finally:
@@ -561,7 +563,11 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         # Fail-closed: if mismatch, personal profile, or unverified -> abort immediately and take screenshot.
         self._assert_target_page_active(target_id, target_name, stage="pre_publish")
 
+        if getattr(self, "_publish_clicked_for_current_upload", False):
+            raise RuntimeError("Publish button already clicked; post outcome unconfirmed — reconcile manually")
+        self._publish_clicked_for_current_upload = True
         if not self._click_blue_publish_button():
+            self._publish_clicked_for_current_upload = False
             raise RuntimeError("Facebook share/publish button not found or not clickable")
 
         is_schedule = (
@@ -674,11 +680,11 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 self.logger.info("facebook_uploader: fallback verification confirmed publish on wall: %s", fallback_url)
                 return fallback_url
 
-            # Truly unverified: raise
+            # Truly unverified: raise fail-closed so the queue parks it for manual reconciliation.
             raise RuntimeError(
                 "Facebook publish completion could not be verified: "
                 "no post URL extracted, wall scrape returned no match, no async-publish dialog. "
-                "Will retry on next upload queue cycle."
+                "Failing closed to prevent duplicate uploads — reconcile manually before retry."
             )
 
         return published_url
@@ -1609,7 +1615,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
             # Two rows in our slot can only mean a previous retry already scheduled
             # this video twice; upload again would add a third.
-            found_bs = bool(counts_bs.get("captionHit")) or int(counts_bs.get("slotRows") or 0) >= 2
+            slot_match = bool(is_schedule and target_date_str and target_time_str and int(counts_bs.get("slotRows") or 0) >= 2)
+            found_bs = bool(counts_bs.get("captionHit")) or slot_match
             if counts_bs.get("slotRows"):
                 self.logger.info(
                     "facebook_uploader: dedup look — captionHit=%s slotRows=%s (duplicate=%s)",

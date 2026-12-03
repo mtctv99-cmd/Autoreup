@@ -27,6 +27,7 @@ from sever.workers.metadata_worker import MetadataWorker
 from sever.workers.overlay_chunk_worker import OverlayChunkWorker
 from sever.workers.publish_worker import PublishWorker
 from sever.workers.stt_worker import STTWorker
+from sever.workers.thumbnail_worker import ThumbnailWorker
 from sever.workers.translate_worker import TranslateWorker
 from sever.workers.tts_worker import TTSWorker
 from sever.workers.watcher_worker import WatcherWorker
@@ -147,6 +148,13 @@ def build_worker_runtime(worker_name: str, redis: aioredis.Redis):
             worker_id=worker_id,
             redis=redis,
             wrapped=TelemetryDeliveryWorker(redis=redis),
+        )
+    if worker_name == "thumbnail":
+        return ControlWorkerRuntime(
+            worker_name=worker_name,
+            worker_id=worker_id,
+            redis=redis,
+            wrapped=ThumbnailWorker(redis=redis),
         )
 
     raise ValueError(f"Worker type {worker_name} is not buildable yet")

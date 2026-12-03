@@ -151,8 +151,8 @@ def _base_stage(stage: str) -> str:
 
 
 def get_stage_retry_budget(stage: str) -> int:
-    """Return the same-stage retry budget for *stage* (config-driven)."""
-    return _static_get_stage_retry_budget(stage)
+    """Return the configured same-stage retry budget for *stage*."""
+    return _static_get_stage_retry_budget(_base_stage(stage))
 
 
 ROLLBACK_FLOOR = "audio_chunk"  # inclusive lower bound — cannot rollback past this
@@ -504,6 +504,19 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
             "translate",
             f"tts segment missing translated text (retry_count={input.retry_count}) — rolling back to translate",
             rollback_target="translate",
+        )
+
+    if _base_stage(input.stage) == "overlay_chunk":
+        if input.retry_count < budget:
+            return ClassifierDecision(
+                ClassifierDecisionType.REQUEUE_SAME_STAGE,
+                input.stage,
+                f"overlay chunk failed (retry_count={input.retry_count}, budget={budget}) — retrying the same chunk",
+            )
+        return ClassifierDecision(
+            ClassifierDecisionType.TERMINAL_FAILURE,
+            input.stage,
+            f"overlay chunk exhausted retry budget ({input.retry_count} >= {budget}) — terminal failure; upstream rollback cannot repair the render",
         )
 
     if input.retry_count < budget:

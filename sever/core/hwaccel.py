@@ -13,12 +13,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Tuple
 
-from sever.config.static import (
-    get_max_nvenc_sessions,
-    get_nvenc_probe_timeout_seconds,
-    get_nvenc_vram_floor_mb,
-    get_render_gpu,
-)
+from sever.config.static import get_render_gpu
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +49,7 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
             ["nvidia-smi", "--query-gpu=index,memory.free,utilization.encoder", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
-            timeout=get_nvenc_probe_timeout_seconds(),
+            timeout=2.0,
         )
         if proc.returncode != 0:
             if fallback is not None and (not exclude or fallback not in exclude):
@@ -73,12 +68,11 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
         eligible = [
             c for c in candidates
             if c[0] not in (exclude or set())
-            and c[1] >= get_nvenc_vram_floor_mb(c[0])
+            and ((c[0] == 0 and c[1] >= 2000.0) or (c[0] == 1 and c[1] >= 1200.0))
         ]
-        # Prefer the GPU with the lowest encoder load, then the most free
-        # VRAM. Ties go to GPU 0 (x16 on this host), so a busy or narrow-link
-        # GPU 1 does not keep attracting new sessions.
-        eligible.sort(key=lambda c: (c[2], -c[1], 0 if c[0] == 0 else 1))
+        # Balance NVENC load across both GPUs instead of always preferring GPU 1.
+        # Encoder utilization is primary; free VRAM breaks ties.
+        eligible.sort(key=lambda c: (c[2], -c[1], c[0]))
         res = [c[0] for c in eligible]
         if not res and fallback is not None and (not exclude or fallback not in exclude):
             return [fallback]
@@ -91,38 +85,8 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
 
 
 def pick_best_nvenc_gpu(fallback: int = 1) -> int:
-    """Pick the least-loaded eligible NVENC GPU.
-
-    The candidate list is already ordered by encoder load and free VRAM;
-    ties keep that order (GPU 0 first). Without the slot check every render
-    pins one GPU even when its slot pool is full.
-    """
     candidates = get_nvenc_candidate_gpus()
-    if not candidates:
-        return fallback
-    if len(candidates) == 1:
-        return candidates[0]
-    try:
-        import redis
-
-        client = redis.Redis(host='127.0.0.1', port=6379, decode_responses=True, socket_timeout=1.0)
-        max_slots = get_max_nvenc_sessions()
-        best_gpu, best_used = candidates[0], None
-        used_map = {}
-        for gpu in candidates:
-            pipe = client.pipeline(transaction=False)
-            for slot in range(1, max_slots + 1):
-                pipe.exists(f"ffmpeg_nvenc:slot:gpu{gpu}:{slot}")
-            used = sum(1 for hit in pipe.execute() if hit)
-            used_map[gpu] = used
-            # Least-loaded GPU; ties keep the candidate order.
-            if best_used is None or used < best_used:
-                best_gpu, best_used = gpu, used
-        logger.info("NVENC picker: candidates=%s used=%s picked=%s", candidates, used_map, best_gpu)
-        return best_gpu
-    except Exception:
-        pass
-    return candidates[0]
+    return candidates[0] if candidates else fallback
 
 
 @dataclass(frozen=True)

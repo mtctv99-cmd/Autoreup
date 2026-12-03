@@ -34,7 +34,9 @@ SCHEDULE_BUFFER = timedelta(minutes=15)
 
 
 class UploadError(RuntimeError):
-    pass
+    def __init__(self, message: str, error_code: str | None = None) -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -68,24 +70,40 @@ def _quota_exhausted(body) -> bool:
         return False
 
 
-def _init_error(code, body):
-    # Only report known reason codes; Google response text may contain secrets.
-    known = {
-        "uploadLimitExceeded", "quotaExceeded", "rateLimitExceeded",
-        "userRateLimitExceeded", "forbidden", "youtubeSignupRequired",
-        "badRequest", "invalidMetadata", "invalidTitle", "invalidDescription",
-        "invalidTags", "invalidScheduledPublishingTime",
-        "insufficientPermissions", "authError", "backendError", "serviceUnavailable",
-    }
+def _safe_api_reason(body) -> str | None:
     try:
         data = json.loads(body)
-        reasons = [item.get("reason") for item in data.get("error", {}).get("errors", [])
-                   if isinstance(item, dict)]
-        reason = next((item for item in reasons if item in known), None)
+        reasons = [item.get("reason") for item in data.get("error", {}).get("errors", []) if isinstance(item, dict)]
     except (ValueError, TypeError, AttributeError):
-        reason = None
-    if _quota_exhausted(body):
-        return f"quotaExceeded: YouTube API daily quota exhausted (HTTP {code}); reconcile manually"
+        return None
+    known = {
+        "uploadLimitExceeded", "quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded",
+        "forbidden", "youtubeSignupRequired",
+        "channelSuspended", "channelTerminated", "channelClosed", "channelDisabled",
+        "accountSuspended", "accountTerminated", "accountClosed", "accountDisabled",
+        "badRequest", "invalidMetadata", "invalidTitle", "invalidDescription",
+        "invalidTags", "invalidScheduledPublishingTime", "insufficientPermissions",
+        "authError", "backendError", "serviceUnavailable",
+    }
+    return next((r for r in reasons if r in known), None)
+
+
+def _api_error_code(reason: str | None, body) -> str | None:
+    if _quota_exhausted(body) or reason in {"uploadLimitExceeded", "quotaExceeded", "rateLimitExceeded", "userRateLimitExceeded"}:
+        return "YOUTUBE_QUOTA_HOLD"
+    if reason in {"channelSuspended", "channelTerminated", "channelClosed", "channelDisabled", "accountSuspended", "accountTerminated", "accountClosed", "accountDisabled"}:
+        return "YOUTUBE_TARGET_BLOCKED"
+    return None
+
+
+def _init_error(code, body):
+    reason = _safe_api_reason(body)
+    error_code = _api_error_code(reason, body)
+    if error_code == "YOUTUBE_TARGET_BLOCKED":
+        return f"YouTube target blocked (reason={reason}); operator action required"
+    if error_code == "YOUTUBE_QUOTA_HOLD":
+        detail = reason or "quotaExceeded"
+        return f"YouTube quota hold (reason={detail}, HTTP {code})"
     detail = f", reason={reason}" if reason else ""
     return f"Session creation outcome unknown (HTTP {code}{detail}); reconcile manually"
 
@@ -268,7 +286,8 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                 except (OSError, TimeoutError) as exc:
                     raise UploadError("Session creation outcome unknown; reconcile manually") from exc
                 if code not in (200, 201):
-                    raise UploadError(_init_error(code, init_body))
+                    reason = _safe_api_reason(init_body)
+                    raise UploadError(_init_error(code, init_body), error_code=_api_error_code(reason, init_body))
                 state["session_url"] = _session_url(_header(headers, "Location"))
                 state["phase"] = "uploading"
                 save()
@@ -291,8 +310,12 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
                         if offset > size:
                             raise UploadError("Invalid upload progress offset")
                         state["offset"] = offset
-                    elif _quota_exhausted(body):
-                        raise UploadError("quotaExceeded: YouTube API daily quota exhausted")
+                    elif code in (403, 429):
+                        reason = _safe_api_reason(body)
+                        error_code = _api_error_code(reason, body)
+                        if error_code:
+                            raise UploadError(_init_error(code, body), error_code=error_code)
+                        raise UploadError(f"Upload session returned HTTP {code}; reconcile before restarting")
                     else:
                         raise UploadError(f"Upload session returned HTTP {code}; reconcile before restarting")
                     save()
@@ -356,3 +379,46 @@ def upload(video_path, state_path, *, client_id, client_secret, refresh_token,
             return verified
     finally:
         lock.close()
+
+
+def upload_thumbnail(
+    video_id: str,
+    thumbnail_path: str | Path,
+    *,
+    client_id: str,
+    client_secret: str,
+    refresh_token: str,
+    request=_request,
+) -> dict:
+    """Set a custom JPEG/PNG thumbnail on an already-uploaded YouTube video."""
+    path = Path(thumbnail_path).resolve(strict=True)
+    data = path.read_bytes()
+    if not data or len(data) > 2 * 1024 * 1024:
+        raise UploadError("Thumbnail must be non-empty and <= 2 MiB")
+    mime = "image/png" if path.suffix.lower() == ".png" else "image/jpeg"
+    form = urllib.parse.urlencode(
+        {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "refresh_token": refresh_token,
+            "grant_type": "refresh_token",
+        }
+    ).encode()
+    code, _, body = request("POST", TOKEN_URL, {"Content-Type": "application/x-www-form-urlencoded"}, form)
+    token = _json(body).get("access_token") if code == 200 else None
+    if not isinstance(token, str) or not token:
+        raise UploadError("OAuth token refresh failed for thumbnail")
+    url = (
+        "https://www.googleapis.com/upload/youtube/v3/thumbnails/set?"
+        + urllib.parse.urlencode({"videoId": video_id, "uploadType": "media"})
+    )
+    code, _, resp_body = request(
+        "POST",
+        url,
+        {"Authorization": f"Bearer {token}", "Content-Type": mime, "Content-Length": str(len(data))},
+        data,
+    )
+    if code not in (200, 201):
+        reason = _safe_api_reason(resp_body)
+        raise UploadError(f"Thumbnail upload failed (HTTP {code}, reason={reason})")
+    return _json(resp_body)

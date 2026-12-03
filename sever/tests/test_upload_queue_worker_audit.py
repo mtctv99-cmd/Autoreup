@@ -679,3 +679,61 @@ async def test_ensure_browser_open_reports_started_when_port_opens(monkeypatch: 
 
     assert calls["count"] >= 2
     assert len(sleeps) <= 1  # breaks out of the wait loop on first port hit
+
+
+def test_classify_youtube_api_failure_distinguishes_quota_from_hard_block() -> None:
+    from sever.upload_queue.youtube_api_uploader import _classify_api_failure
+    assert _classify_api_failure("Session creation outcome unknown (HTTP 400, reason=uploadLimitExceeded); reconcile manually") == "YOUTUBE_QUOTA_HOLD"
+    assert _classify_api_failure("Session creation outcome unknown (HTTP 403, reason=channelSuspended); reconcile manually") == "YOUTUBE_TARGET_BLOCKED"
+    assert _classify_api_failure("Could not verify uploaded video and channel") == "YOUTUBE_VERIFY_UNKNOWN"
+    assert _classify_api_failure("OAuth token refresh failed") == "YOUTUBE_API_FAILED"
+
+
+@pytest.mark.asyncio
+async def test_youtube_target_blocked_quarantines_channel_without_blocking_others(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    base = tmp_path / "uq"
+    e1 = _write_entry(base, "job-1", "yt-dead")
+    e2 = _write_entry(base, "job-2", "yt-dead")
+    e3 = _write_entry(base, "job-3", "yt-live")
+    _set_manifest(e1, platform="youtube", upload_immediately=True)
+    _set_manifest(e2, platform="youtube", upload_immediately=True)
+    _set_manifest(e3, platform="youtube", upload_immediately=True)
+    monkeypatch.setattr("sever.upload_queue.quota_budget.can_upload", lambda *a, **kw: asyncio.sleep(0, result=(True, "ok")))
+    monkeypatch.setattr("sever.upload_queue.quota_budget.reserve", lambda *a, **kw: asyncio.sleep(0, result=True))
+    monkeypatch.setattr("sever.upload_queue.quota_budget.release", lambda *a, **kw: asyncio.sleep(0))
+    monkeypatch.setattr("sever.upload_queue.worker._youtube_token_ready", lambda _m: True)
+    attempted = []
+    def fake_uploader(manifest: dict) -> dict:
+        ch = manifest["channel_id"]
+        attempted.append(f"{ch}:{manifest['job_id']}")
+        if ch == "yt-dead":
+            return {"ok": False, "platform": "youtube", "status": "failed", "error": "Session creation outcome unknown (HTTP 403, reason=channelSuspended); reconcile manually", "error_code": "YOUTUBE_TARGET_BLOCKED"}
+        return {"ok": True, "platform": "youtube", "status": "published", "url": "https://youtu.be/ok"}
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base, uploader=fake_uploader)
+    worker._youtube_channel_count = lambda: 2  # type: ignore[method-assign]
+    await worker.process_once()
+    await worker.process_once()
+    assert "yt-dead:job-1" in attempted and "yt-dead:job-2" not in attempted and "yt-live:job-3" in attempted
+    assert await worker._channel_upload_blocked("yt-dead", "youtube") is True
+    assert await worker._channel_upload_blocked("yt-live", "youtube") is False
+
+
+@pytest.mark.asyncio
+async def test_unverified_youtube_video_is_auto_parked_not_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    base = tmp_path / "uq"
+    entry = _write_entry(base, "job-unverified", "yt-ch")
+    _set_manifest(entry, platform="youtube", upload_immediately=True)
+    monkeypatch.setattr("sever.upload_queue.quota_budget.can_upload", lambda *a, **kw: asyncio.sleep(0, result=(True, "ok")))
+    monkeypatch.setattr("sever.upload_queue.quota_budget.reserve", lambda *a, **kw: asyncio.sleep(0, result=True))
+    monkeypatch.setattr("sever.upload_queue.quota_budget.release", lambda *a, **kw: asyncio.sleep(0))
+    monkeypatch.setattr("sever.upload_queue.worker._youtube_token_ready", lambda _m: True)
+    calls = 0
+    def fake_uploader(_manifest: dict) -> dict:
+        nonlocal calls; calls += 1
+        return {"ok": False, "platform": "youtube", "status": "failed", "error": "Could not verify uploaded video and channel", "error_code": "YOUTUBE_VERIFY_UNKNOWN"}
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base, uploader=fake_uploader)
+    worker._youtube_channel_count = lambda: 1  # type: ignore[method-assign]
+    await worker.process_once()
+    await worker.process_once()
+    assert calls == 1
+    assert _read_manifest(base, "yt-ch", "job-unverified", "failed")["no_auto_retry"] == "true"

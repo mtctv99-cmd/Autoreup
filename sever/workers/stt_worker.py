@@ -160,5 +160,11 @@ class STTWorker(StageWorkerBase):
             }
             logger.info("stt_worker: all chunks STT done for job %s, emitting to translate", output.job_id)
             await self._queue_consumer.enqueue("queue:translate", item)
+            try:
+                redis_client = getattr(self._blackboard, "redis", None) or getattr(self._blackboard, "_redis", None)
+                if redis_client is not None:
+                    await redis_client.rpush("queue:thumbnail", output.job_id)
+            except Exception as exc:
+                logger.warning("stt_worker: failed to enqueue thumbnail for %s: %s", output.job_id, exc)
         else:
             logger.info("stt_worker: waiting for other chunks STT for job %s (reason: %s)", output.job_id, readiness.reason)

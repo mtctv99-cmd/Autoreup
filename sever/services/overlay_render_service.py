@@ -66,12 +66,15 @@ def _bright_glyph_mask(roi, kernel, limit=None):
     hat_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 5))
     dark = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, hat_kernel)
     dark_bin = ((dark > 30).astype(np.uint8)) * 255
-    bright_near = cv2.dilate(bright, kernel, iterations=1)
+    bright_near = cv2.dilate(bright, kernel, iterations=2)
     stroke = cv2.bitwise_and(dark_bin, bright_near)
-    core = cv2.bitwise_and(bright, cv2.dilate(dark_bin, kernel, iterations=2))
+    core = cv2.bitwise_and(bright, cv2.dilate(dark_bin, kernel, iterations=3))
     glyphs = cv2.bitwise_or(core, stroke)
-    if np.count_nonzero(glyphs) == 0:
-        glyphs = bright
+    if np.count_nonzero(glyphs) == 0 and np.count_nonzero(bright) > 0:
+        # Keep a dark outline around a real bright core. When the core is empty
+        # (coloured/dark text), leave the mask empty so the caller fills the
+        # detection band instead of shipping the text.
+        glyphs = cv2.bitwise_or(bright, cv2.dilate(dark_bin, kernel, iterations=2))
     if limit is not None:
         glyphs = cv2.bitwise_and(glyphs, limit)
     mask = cv2.dilate(glyphs, kernel, iterations=2)
@@ -121,11 +124,16 @@ def _glyph_mask_from_roi(
         if limit_area == 0:
             return None
         mask = _bright_glyph_mask(roi, kernel, limit)
-        # Threshold missed (coloured or very thin text): keep the old guarantee
-        # by filling the detection box, which erases the line at the cost of a
-        # smear, rather than shipping the text.
+        # Fill the band only when no glyph or outline survives thresholding.
+        # A sparse-but-real mask is widened by _bright_glyph_mask; replacing it
+        # with the full band is what produced the visible smear.
         if np.count_nonzero(mask) < 0.02 * limit_area and (fill_when_empty or not bright_fallback):
-            return cv2.dilate(limit, kernel, iterations=1)
+            gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+            bright = cv2.bitwise_and(cv2.threshold(gray, 195, 255, cv2.THRESH_BINARY)[1], limit)
+            # Coloured/dark text misses the 195 gate entirely; fill the band for
+            # it. Bright-but-sparse glyphs are handled by the widened mask.
+            if np.count_nonzero(bright) == 0:
+                return cv2.dilate(limit, kernel, iterations=1)
         return mask
 
     gray = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
@@ -761,13 +769,18 @@ class OverlayRenderService:
                 render_config.get("subtitle"), dict
             ) else {}
             subtitle_timeline = str(subtitle_config.get("timeline", "source")).lower()
+            plain = bool(subtitle_config.get("plain", True))
 
             font_family = str(subtitle_config.get("font_family", "Arial")).replace(",", "\\,")
             font_size = int(subtitle_config.get("font_size") or 32)
-            font_color = self._html_to_ass(str(subtitle_config.get("font_color") or "#FFFFFF"))
+            font_color = self._html_to_ass(
+                "#FFFFFF" if plain else str(subtitle_config.get("font_color") or "#FFFFFF")
+            )
             secondary_color = self._html_to_ass(str(subtitle_config.get("secondary_color") or "#0000FF"))
             outline_color = self._html_to_ass(str(subtitle_config.get("outline_color") or "#000000"))
-            back_color = self._html_to_ass(str(subtitle_config.get("back_color") or "#90181818"))
+            back_color = self._html_to_ass(
+                "#00000000" if plain else str(subtitle_config.get("back_color") or "#90181818")
+            )
             outline_width = float(subtitle_config.get("outline_width") or 2.0)
             shadow = float(subtitle_config.get("shadow") or 2.5)
             margin_l = int(subtitle_config.get("margin_l") or 10)
@@ -783,7 +796,7 @@ class OverlayRenderService:
             angle = int(subtitle_config.get("angle") or 0)
             border_style = int(subtitle_config.get("border_style") or 1)
             encoding = int(subtitle_config.get("encoding") or 1)
-            position = str(subtitle_config.get("position", "bottom"))
+            position = "bottom" if plain else str(subtitle_config.get("position", "bottom"))
             alignment_str = str(subtitle_config.get("alignment", "center"))
             alignment = self._ass_alignment(position, alignment_str)
 
@@ -813,6 +826,24 @@ class OverlayRenderService:
             else:
                 outline_width = max(3.0, round(font_size * 0.28, 1))
             shadow = 0.0  # Zero shadow to eliminate blurry bleed behind dilated stroke
+            if plain:
+                outline_width = 0.0
+                back_color = self._html_to_ass("#00000000")
+            sticker_cfg = render_config.get("sticker")
+            ai_badge_cfg = render_config.get("ai_badge")
+            active_ai_cfg = None
+            if isinstance(ai_badge_cfg, dict) and ai_badge_cfg.get("enabled", False):
+                active_ai_cfg = ai_badge_cfg
+            elif (
+                isinstance(sticker_cfg, dict)
+                and sticker_cfg.get("enabled", False)
+                and str(sticker_cfg.get("mode") or "").lower() == "ai_ticker"
+            ):
+                active_ai_cfg = sticker_cfg
+            if active_ai_cfg is not None:
+                ticker_bar_h = max(24, int(active_ai_cfg.get("bar_height") or 34))
+                ticker_margin_y = int(active_ai_cfg.get("margin_y", 18) or 18)
+                margin_v = max(margin_v, ticker_bar_h + ticker_margin_y + 10)
             margin_v = max(35, round(margin_v * scale_vertical))
             margin_l = max(20, round(margin_l * scale_horizontal))
             margin_r = max(20, round(margin_r * scale_horizontal))
@@ -821,7 +852,7 @@ class OverlayRenderService:
             # _subtitle_auto_box is projected from source to output pixels in
             # _render_single_pass. Use it at any zoom; the safe-area clamp below
             # keeps the line inside the canvas.
-            auto_box = render_config.get("_subtitle_auto_box")
+            auto_box = render_config.get("_subtitle_auto_box") if not plain and subtitle_config.get("use_auto_box", False) else None
             sub_inside_box = False
             box_x = 0
             box_y = 0
@@ -873,7 +904,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 # 1. Manual position from config (bottom/middle/text inside blur box)
                 # 2. Auto-detect: if no zoom/crop, render text INSIDE the detected blur box
                 # 3. Default: at style margin (ASS alignment)
-                if position == "manual":
+                if not plain and position == "manual":
                     x_raw = subtitle_config.get("x")
                     y_raw = subtitle_config.get("y")
                     x_base = int(x_raw) if x_raw is not None else 960
@@ -881,7 +912,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     x = round(x_base * scale_horizontal)
                     y = round(y_base * scale_vertical)
                     dialogue_text = f"{{\\pos({x},{y})}}{dialogue_text}"
-                elif sub_inside_box:
+                elif not plain and sub_inside_box:
                     # Use the detected band's own centre.  Forcing the frame
                     # centre put subtitles under the wrong part of an off-centre
                     # or letterboxed band.  Clamp to the safe text area so a
@@ -991,6 +1022,47 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return target_w - target_w % 2, target_h - target_h % 2
 
     @staticmethod
+    def _visible_source_rect(src_w: int, src_h: int, config: dict[str, Any] | None) -> tuple[int, int, int, int]:
+        """Source-space region that survives zoom/crop, used before inpaint.
+
+        Inpainting runs on raw source frames, before any zoom/crop filter. A
+        region outside the visible rect would be erased needlessly (and, after
+        zoom, can drag background into the visible picture). Clip masks to this
+        rect instead.
+        """
+        if src_w <= 0 or src_h <= 0:
+            return (0, 0, 0, 0)
+        if not config:
+            return (0, 0, src_w, src_h)
+
+        crop_w = config.get("crop_w")
+        crop_h = config.get("crop_h")
+        if crop_w not in (None, "") and crop_h not in (None, "") and int(crop_w) > 0 and int(crop_h) > 0:
+            cw, ch = int(crop_w), int(crop_h)
+            cx, cy = int(config.get("crop_x") or 0), int(config.get("crop_y") or 0)
+            x0, y0 = max(0, cx), max(0, cy)
+            x1, y1 = min(src_w, cx + cw), min(src_h, cy + ch)
+            return (x0, y0, max(0, x1 - x0), max(0, y1 - y0))
+
+        target_w, target_h = OverlayRenderService._target_dimensions(config)
+        zoom = float(config.get("zoom", 1.0)) or 1.0
+        if zoom <= 1.01:
+            zoom = 1.0
+        scale_factor = max(target_w * zoom / src_w, target_h * zoom / src_h)
+        if scale_factor <= 0:
+            return (0, 0, src_w, src_h)
+        scaled_w, scaled_h = src_w * scale_factor, src_h * scale_factor
+        off_x = (scaled_w - target_w) / 2.0 / scale_factor
+        off_y = (scaled_h - target_h) / 2.0 / scale_factor
+        vis_w = target_w / scale_factor
+        vis_h = target_h / scale_factor
+        x0 = max(0, int(round(off_x)))
+        y0 = max(0, int(round(off_y)))
+        x1 = min(src_w, int(round(off_x + vis_w)))
+        y1 = min(src_h, int(round(off_y + vis_h)))
+        return (x0, y0, max(0, x1 - x0), max(0, y1 - y0))
+
+    @staticmethod
     def _manual_crop_filter(config: dict[str, Any]) -> str:
         crop_w = config.get("crop_w")
         crop_h = config.get("crop_h")
@@ -1067,24 +1139,55 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         }
 
     @staticmethod
-    def _logo_filter_chain(config: dict[str, Any], video_label: str = "[vbase]") -> tuple[str, str]:
+    def _logo_filter_chain(
+        config: dict[str, Any],
+        video_label: str = "[vbase]",
+        frame_width: int = 0,
+        frame_height: int = 0,
+    ) -> tuple[str, str]:
         logo_config = config.get("logo", {})
         if not isinstance(logo_config, dict) or not logo_config.get("enabled", True):
             return "", ""
         logo_path = str(logo_config.get("path") or "data/assets/logo.png")
         if not os.path.isabs(logo_path):
-            logo_path = str(Path.cwd() / logo_path)
+            cwd_candidate = Path.cwd() / logo_path
+            if cwd_candidate.exists():
+                logo_path = str(cwd_candidate)
+            else:
+                from sever.config.static import get_project_root
+                logo_path = str(get_project_root() / logo_path)
         if not os.path.exists(logo_path):
             return "", ""
 
-        scale = float(logo_config.get("scale", 0.28))
         opacity = float(logo_config.get("opacity", 1.0))
         margin_h = int(logo_config.get("margin_h", 8))
         margin_v = int(logo_config.get("margin_v", 8))
         position = str(logo_config.get("position", "top-right"))
 
-        # Fixed logo size: default 140px (reduced 30% from legacy 200px)
-        fixed_size = int(logo_config.get("size") or 140)
+        raw_size = logo_config.get("size")
+        crop_prefix = ""
+        try:
+            from PIL import Image
+            with Image.open(logo_path) as logo_im:
+                im_w, im_h = logo_im.size
+                bbox = logo_im.convert("RGBA").getbbox()
+                if bbox and (bbox[0] > 0 or bbox[1] > 0 or bbox[2] < im_w or bbox[3] < im_h):
+                    bw = bbox[2] - bbox[0]
+                    bh = bbox[3] - bbox[1]
+                    if bw > 0 and bh > 0:
+                        crop_prefix = f"crop={bw}:{bh}:{bbox[0]}:{bbox[1]},"
+        except Exception:
+            crop_prefix = ""
+
+        if raw_size:
+            fixed_size = int(raw_size)
+        elif frame_width > 0:
+            if crop_prefix:
+                fixed_size = max(170, min(230, round(frame_width * 0.115)))
+            else:
+                fixed_size = max(210, min(300, round(frame_width * 0.145)))
+        else:
+            fixed_size = 240
 
         if position == "top-left":
             overlay_pos = f"{margin_h}:{margin_v}"
@@ -1102,8 +1205,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         escaped = logo_path.replace("\\", "/").replace("'", "\\'").replace(":", "\\:")
         logo_filter = (
-            f"movie='{escaped}',scale={fixed_size}:{fixed_size},format=rgba,"
-            f"colorchannelmixer=aa={opacity}[logo]"
+            f"movie='{escaped}',{crop_prefix}scale={fixed_size}:{fixed_size}:force_original_aspect_ratio=decrease,"
+            f"format=rgba,colorchannelmixer=aa={opacity}[logo]"
         )
         return logo_filter, f"{video_label}[logo]overlay={overlay_pos}[vlogo]"
 
@@ -1246,16 +1349,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             render_source_video = source_video
             if telea_regions:
                 inpainted_path = str(temp_dir / "inpainted_source.mp4")
-                inpaint_ok = await self._inpaint_video_with_telea(
+                inpaint_result = await self._inpaint_video_with_telea(
                     source_video=source_video,
                     regions=telea_regions,
                     output_path=inpainted_path,
+                    render_config=render_config,
                 )
-                if not (inpaint_ok and os.path.exists(inpainted_path)):
+                if inpaint_result is None:
+                    logger.info("overlay_render: Telea no-op; no regions remain in the visible crop")
+                elif not (inpaint_result and os.path.exists(inpainted_path)):
                     raise RuntimeError(
                         f"overlay_render: Telea inpaint failed for {len(telea_regions)} region(s)"
                     )
-                render_source_video = inpainted_path
+                else:
+                    render_source_video = inpainted_path
 
             vis_parts: list[str] = []
             video_label_in = "[0:v]"
@@ -1308,16 +1415,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if color_parts:
                 vis_parts.extend(color_parts)
 
-            logo_source, logo_overlay = self._logo_filter_chain(render_config, video_label_post_color)
+            logo_source, logo_overlay = self._logo_filter_chain(
+                render_config,
+                video_label_post_color,
+                frame_width=target_w,
+                frame_height=target_h,
+            )
             escaped_ass = ass_path.replace("\\", "/").replace(":", "\\:")
             escaped_ass = escaped_ass.replace("'", "\\'")
+
+            bg_audio_raw = str(render_config.get("_background_audio_path") or "").strip()
+            use_external_bg = bool(
+                bg_audio_raw and os.path.isfile(bg_audio_raw) and bg_enabled and mute_filter != "volume=0"
+            )
 
             has_clean_tts_track = False
             if mute_filter == "volume=0" or not bg_enabled:
                 audio_part = "[1:a]anull[audio_out]"
             else:
+                bg_input_label = "[2:a]" if use_external_bg else "[0:a]"
                 audio_part = (
-                    f"[0:a]{mute_filter}[muted_orig];"
+                    f"{bg_input_label}{mute_filter}[muted_orig];"
                     f"[1:a]anull[tts];"
                     f"[muted_orig][tts]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.98:attack=5:release=50[audio_out];"
                     f"[1:a]anull[tts_clean]"
@@ -1376,10 +1494,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     *active_hw.pre_flags,
                     "-i", render_source_video,
                     "-i", tts_track_path,
+                ]
+                if use_external_bg:
+                    cmd.extend(["-i", bg_audio_raw])
+                cmd.extend([
                     "-filter_complex", active_filter,
                     "-map", "[video_out]",
                     "-map", "[audio_out]",
-                ]
+                ])
                 if has_clean_tts_track:
                     cmd.extend(["-map", "[tts_clean]"])
                 cmd.extend([
@@ -1547,7 +1669,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         source_video: str,
         regions: list[dict[str, Any]],
         output_path: str,
-    ) -> bool:
+        render_config: dict[str, Any] | None = None,
+    ) -> bool | None:
         """Inpaint subtitle/watermark regions per-frame using OpenCV Telea.
 
         Optimised pipeline (v2):
@@ -1578,6 +1701,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 cap.release()
                 return False
 
+            # Inpaint modifies source frames before zoom/crop. Restrict every mask
+            # to the source-space rect that actually survives the output filters.
+            vx, vy, vw, vh = self._visible_source_rect(width, height, render_config)
+            visible_mask = np.zeros((height, width), dtype=np.uint8)
+            if vw > 0 and vh > 0:
+                visible_mask[vy:vy + vh, vx:vx + vw] = 255
+
             # Separate static regions (watermarks/logos) and dynamic subtitle regions
             static_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
             # Glyph masks are dilated just enough to swallow anti-aliased edges.
@@ -1601,14 +1731,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 rw = min(width - rx, int(reg.get("w", 0)))
                 rh = min(height - ry, int(reg.get("h", 0)))
 
-                if rw <= 0 or rh <= 0:
-                    continue
-
                 # Subtitle regions use dynamic per-frame text glyph masking.
                 # Classify by the producer's label only: a wide logo (36-44% of
                 # the frame) is still a logo, and the 25% width shortcut sent
                 # it through the subtitle branch.
                 is_subtitle = label in ("subtitle", "sub")
+
+                # Clip logos to the visible source rect; a logo removed only
+                # outside the crop is pure wasted encode. The subtitle band is
+                # intentionally left whole: clipping it mid-glyph caused dark
+                # stroke remnants and smear in the visible area after zoom.
+                if not is_subtitle:
+                    clip_x0, clip_y0 = max(rx, vx), max(ry, vy)
+                    clip_x1, clip_y1 = min(rx + rw, vx + vw), min(ry + rh, vy + vh)
+                    rx, ry, rw, rh = clip_x0, clip_y0, clip_x1 - clip_x0, clip_y1 - clip_y0
+
+                if rw <= 0 or rh <= 0:
+                    continue
+
                 if is_subtitle:
                     dynamic_subtitle_regions.append({
                         "start_s": start_s,
@@ -1630,6 +1770,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                             except Exception:
                                 continue
                         mask = cv2.dilate(mask, static_kernel, iterations=1)
+                        mask = cv2.bitwise_and(mask, visible_mask)
                         if np.count_nonzero(mask) > 0:
                             static_region_masks.append((start_s, end_s, mask))
                     else:
@@ -1645,7 +1786,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
             if not static_region_masks and not dynamic_subtitle_regions and not dynamic_logo_regions:
                 cap.release()
-                return False
+                return None
             cap.release()
 
             # ── Pre-compute static-region ROI bounding boxes ─────────────
@@ -1782,7 +1923,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                         roi, glyph_kernel, sub.get("polygons"), sx, sy,
                                         bright_fallback=True, fill_when_empty=True,
                                     )
-                                    if mask is not None:
+                                    if mask is not None and np.count_nonzero(mask) > 0:
                                         frame[sy:sy+sh, sx:sx+sw] = cv2.inpaint(roi, mask, 4, cv2.INPAINT_TELEA)
 
                                 # ── 3. Dynamic logo regions — ROI-crop inpaint ───────
@@ -1799,7 +1940,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
                                     mask = _glyph_mask_from_roi(roi, logo_kernel, None, lx, ly)
                                     if mask is not None:
-                                        frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
+                                        mask = cv2.bitwise_and(mask, visible_mask[ly:ly+lh, lx:lx+lw])
+                                        if np.count_nonzero(mask) > 0:
+                                            frame[ly:ly+lh, lx:lx+lw] = cv2.inpaint(roi, mask, 3, cv2.INPAINT_TELEA)
 
                                 # Write frame to FFmpeg pipe
                                 try:

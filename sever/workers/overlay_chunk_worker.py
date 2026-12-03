@@ -34,6 +34,7 @@ class OverlayChunkInput:
     # Spans for every spoken line, including lines whose TTS audio is missing.
     # Detection needs them so the source subtitle band is still erased there.
     detection_segments: list[dict[str, Any]] | None = None
+    no_vocals_path: str = ""
 
 
 @dataclass
@@ -248,7 +249,14 @@ class OverlayChunkWorker(StageWorkerBase):
                         if first_plat in ("tiktok", "facebook") or has_short_form:
                             render_config["background_audio"] = {"enabled": True, "volume": "-20dB"}
                         elif first_plat == "youtube" or "youtube" in platforms:
-                            render_config["background_audio"] = {"enabled": False, "volume": "0"}
+                            bg_defaults = render_config.get("background_audio") if isinstance(render_config.get("background_audio"), dict) else {}
+                            render_config["background_audio"] = {
+                                "enabled": False,
+                                "volume": "0",
+                                "_youtube_demucs": bool(bg_defaults.get("youtube_demucs_enabled", True)),
+                                "_youtube_volume": str(bg_defaults.get("youtube_volume") or "-22dB"),
+                                "_youtube_duck_db": float(bg_defaults.get("youtube_duck_db", -3.0)),
+                            }
 
                         if first_target.get("remove_sub") is not None:
                             render_config["remove_sub"] = bool(first_target["remove_sub"])
@@ -271,11 +279,27 @@ class OverlayChunkWorker(StageWorkerBase):
 
         # Platform-specific anti-copyright filters:
         # YouTube defaults to flip=True; TikTok/Facebook/others default to flip=False
+        job_plat = str(job_data.get("platform") or "").lower()
         if "flip" not in render_config:
-            job_plat = str(job_data.get("platform") or "").lower()
             render_config["flip"] = True if job_plat == "youtube" else False
+        if not raw_targets and job_plat == "youtube":
+            bg_defaults = render_config.get("background_audio") if isinstance(render_config.get("background_audio"), dict) else {}
+            if "_youtube_demucs" not in bg_defaults:
+                render_config["background_audio"] = {
+                    "enabled": False,
+                    "volume": "0",
+                    "_youtube_demucs": bool(bg_defaults.get("youtube_demucs_enabled", True)),
+                    "_youtube_volume": str(bg_defaults.get("youtube_volume") or "-22dB"),
+                    "_youtube_duck_db": float(bg_defaults.get("youtube_duck_db", -3.0)),
+                }
         render_config.setdefault("remove_sub", True)
         render_config.setdefault("remove_watermark", True)
+        # Skip per-chunk subtitle erasure only after a successful one-pass erase
+        # or when subtitle removal was explicitly disabled. Detection/inpaint
+        # failures must retain the per-chunk fallback.
+        if job_data.get("subtitle_erase_reason") == "remove_sub_disabled":
+            render_config["remove_sub"] = False
+        render_config["_once_subtitle_erase"] = self._should_skip_per_chunk_subtitle_erase(job_data)
         if "subtitle" not in render_config or not isinstance(render_config["subtitle"], dict):
             render_config["subtitle"] = {"enabled": True}
         else:
@@ -283,6 +307,7 @@ class OverlayChunkWorker(StageWorkerBase):
 
         render_config = self._merge_detected_blur_regions(render_config, job_data)
         output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}.mp4")
+        no_vocals_path = str(Path(output_dir) / f"audio_chunk_{chunk_index}_no_vocals.wav")
 
         return OverlayChunkInput(
             job_id=job_id,
@@ -294,6 +319,7 @@ class OverlayChunkWorker(StageWorkerBase):
             duration_ms=chunk_duration_ms,
             language=language,
             detection_segments=sorted(detection_segments, key=lambda seg: seg["abs_start_ms"]),
+            no_vocals_path=no_vocals_path,
         )
 
     async def validate_preconditions(self, stage_input: OverlayChunkInput) -> None:
@@ -315,6 +341,27 @@ class OverlayChunkWorker(StageWorkerBase):
                 stage_input.job_id, stage_input.chunk_index,
             )
         render_config = await self._prepare_dynamic_subtitle_regions(stage_input)
+        bg_cfg = render_config.get("background_audio")
+        if isinstance(bg_cfg, dict) and bg_cfg.get("_youtube_demucs"):
+            no_vocals_target = stage_input.no_vocals_path or str(
+                output_path.parent.parent / f"audio_chunk_{stage_input.chunk_index}_no_vocals.wav"
+            )
+            separated = await self._separate_no_vocals(source_video, no_vocals_target)
+            if separated:
+                render_config = {
+                    **render_config,
+                    "_background_audio_path": separated,
+                    "background_audio": {
+                        "enabled": True,
+                        "volume": str(bg_cfg.get("_youtube_volume") or "-22dB"),
+                        "duck_db": float(bg_cfg.get("_youtube_duck_db", -3.0)),
+                    },
+                }
+            else:
+                render_config = {
+                    **render_config,
+                    "background_audio": {"enabled": False, "volume": "0"},
+                }
 
         # Safe cache reuse: check output exists (>1MB) and matches content fingerprint
         src_path = Path(source_video)
@@ -384,9 +431,29 @@ class OverlayChunkWorker(StageWorkerBase):
             language=stage_input.language,
         )
 
+    @staticmethod
+    def _should_skip_per_chunk_subtitle_erase(job_data: dict[str, str]) -> bool:
+        if job_data.get("subtitle_erase_done") == "true":
+            return True
+        return (
+            job_data.get("subtitle_erase_skipped") == "true"
+            and job_data.get("subtitle_erase_reason") == "remove_sub_disabled"
+        )
+
+    async def _separate_no_vocals(self, source_video: str, output_path: str) -> str | None:
+        from sever.services.audio_separation_service import separate_no_vocals
+
+        return await separate_no_vocals(source_video, output_path, gpu_index=0)
+
     async def _prepare_dynamic_subtitle_regions(self, stage_input: OverlayChunkInput) -> dict[str, Any]:
         render_config = dict(stage_input.render_config)
         remove_sub = bool(render_config.get("remove_sub", True))
+        if render_config.get("_once_subtitle_erase"):
+            logger.info(
+                "overlay_chunk: skip per-chunk subtitle detection for job %s chunk %d (one-pass erase)",
+                stage_input.job_id, stage_input.chunk_index,
+            )
+            return render_config
         if not remove_sub or not (stage_input.detection_segments or stage_input.segments):
             return render_config
 
@@ -489,12 +556,22 @@ class OverlayChunkWorker(StageWorkerBase):
         detected_regions = self._parse_blur_regions(job_data.get("watermark_blur_regions") or "[]")
         remove_sub = bool(config.get("remove_sub", True))
         remove_watermark = bool(config.get("remove_watermark", True))
+        once_erase = bool(config.get("_once_subtitle_erase"))
+        logo_labels = ("logo", "ad_text", "watermark_logo")
+
+        if once_erase:
+            profile_regions = [
+                r for r in profile_regions
+                if isinstance(r, dict) and str(r.get("label", "")).lower() in logo_labels
+            ]
 
         active_detected = []
         for r in detected_regions:
             label = str(r.get("label", "")).lower()
-            is_logo = label in ("logo", "ad_text", "watermark_logo")
+            is_logo = label in logo_labels
             is_sub = label == "subtitle" or not label
+            if once_erase and is_sub:
+                continue
             if is_sub and not remove_sub:
                 continue
             if is_logo and not remove_watermark:
@@ -502,7 +579,10 @@ class OverlayChunkWorker(StageWorkerBase):
             active_detected.append(r)
 
         config["blur_regions"] = [*profile_regions, *active_detected]
-        sub_regions = [r for r in active_detected if str(r.get("label", "")).lower() not in ("logo", "ad_text", "watermark_logo")]
+        if once_erase:
+            config.pop("_subtitle_auto_box", None)
+            return config
+        sub_regions = [r for r in active_detected if str(r.get("label", "")).lower() not in logo_labels]
         if sub_regions:
             bottom = max(sub_regions, key=lambda r: int(r.get("y", 0)) + int(r.get("h", 0)))
             config["_subtitle_auto_box"] = {
