@@ -6,13 +6,14 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 from sever.services.watermark_vision_service import WatermarkVisionService
-from sever.services.overlay_render_service import OverlayRenderService
+from sever.services.overlay_render_service import OverlayRenderService, _glyph_mask_from_roi
 
 
 @pytest.mark.asyncio
 async def test_watermark_vision_detect_segment_subtitles_includes_telea_polygons(tmp_path: Path):
     ffmpeg = MagicMock()
     ffmpeg.get_duration = AsyncMock(return_value=10.0)
+    ffmpeg.get_video_stream_duration = AsyncMock(return_value=10.0)
     ffmpeg.get_dimensions = AsyncMock(return_value=(1920, 1080))
     
     # Fake detector returning box with polygon
@@ -31,6 +32,7 @@ async def test_watermark_vision_detect_segment_subtitles_includes_telea_polygons
         "polygon": [[600, 900], [1320, 900], [1320, 960], [600, 960]],
     }
     service._detect_text_boxes = MagicMock(return_value=[fake_box])
+    service._get_ocr = MagicMock(return_value=object())
 
     segments = [
         {"abs_start_ms": 1000.0, "abs_end_ms": 3000.0},
@@ -138,7 +140,11 @@ async def test_overlay_render_text_glyph_masking_leaves_clean_frames_untouched(t
     cap.release()
 
     assert ret0 and ret1
-    # Frame 1 had no text, so the subtitle ROI must be identical to un-inpainted background
+    # Verify the clean frame receives no inpainting mask before lossy encoding.
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    mask = _glyph_mask_from_roi(f1[170:210, 40:260], kernel, bright_fallback=True)
+    assert mask is None or np.count_nonzero(mask) == 0
+    # The MP4 round-trip can shift otherwise identical background pixels by 1-2 levels.
     roi_f1 = read_f1[170:210, 40:260]
     non_roi_f1 = read_f1[10:50, 40:260]
-    assert np.max(np.abs(roi_f1.astype(int) - non_roi_f1.astype(int))) == 0
+    assert np.max(np.abs(roi_f1.astype(int) - non_roi_f1.astype(int))) <= 2

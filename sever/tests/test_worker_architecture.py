@@ -104,6 +104,13 @@ _WORKER_RESPONSIBILITY_MATRIX: dict[str, dict[str, str]] = {
         "config_resolution": "TranslateAdapter owns tier config lookup",
         "supervisory_recovery": "forbidden",
     },
+    "thumbnail_worker.py": {
+        "business_logic": "thumbnail queue processing, cancellation and retry, image generation handoff",
+        "storage_query_glue": "Redis job/chunk/segment reads and thumbnail result persistence",
+        "adapter_bridge": "thumbnail generation helpers own image/provider mechanics",
+        "config_resolution": "tier and thumbnail settings resolve provider endpoints",
+        "supervisory_recovery": "not a StageWorker; no recovery/control ownership",
+    },
     "tts_worker.py": {
         "business_logic": "translated-text/output preconditions, audio path persistence, segment-render handoff",
         "storage_query_glue": "segment/job reader helpers plus BlackboardClient segment writes",
@@ -144,7 +151,7 @@ class _ParentAnnotator(ast.NodeVisitor):
 
 
 def _parse(path: Path) -> ast.Module:
-    tree = ast.parse(path.read_text())
+    tree = ast.parse(path.read_text(encoding="utf-8"))
     _ParentAnnotator().visit(tree)
     return tree
 

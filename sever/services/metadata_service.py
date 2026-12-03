@@ -39,6 +39,8 @@ class MetadataResult:
         error: Optional[str] = None,
         tvid: Optional[str] = None,
         source_provider: Optional[str] = None,
+        series_identity: Optional[str] = None,
+        episode_number: Optional[int] = None,
     ):
         self.title = title
         self.video_id = video_id
@@ -50,6 +52,8 @@ class MetadataResult:
         self.error = error
         self.tvid = tvid
         self.source_provider = source_provider
+        self.series_identity = series_identity
+        self.episode_number = episode_number
 
 
 async def fetch_metadata(
@@ -113,6 +117,8 @@ async def _try_iqiyi(video_url: str) -> Optional[MetadataResult]:
         thumbnail="",
         tvid=info.get("tvid"),
         source_provider="iqiyi",
+        series_identity=info.get("series_identity"),
+        episode_number=info.get("episode"),
     )
 
 

@@ -254,6 +254,10 @@ def test_process_manager_external_worker_processes_ignores_grep_and_bash(monkeyp
     monkeypatch.setattr(psutil, "process_iter", lambda attrs: fake_procs)
 
     pm = ProcessWorkerManager.__new__(ProcessWorkerManager)
+    import os
+    pm._project_root = os.getcwd()
+    for proc in fake_procs:
+        proc.info["cwd"] = os.getcwd()
     matches = pm._external_worker_processes("recovery")
     pids = [m.pid for m in matches]
 

@@ -5,13 +5,13 @@ import asyncio
 import contextlib
 import logging
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import uuid
 import wave
 from pathlib import Path
-from typing import Iterator
 
 from sever.config.static import resolve_ffmpeg_path, resolve_ffprobe_path
 
@@ -30,25 +30,40 @@ def _get_inproc_lock(gpu_index: int) -> asyncio.Lock:
     return lock
 
 
-@contextlib.contextmanager
-def _cross_process_gpu_lock(gpu_index: int) -> Iterator[None]:
-    """Serialize Demucs GPU usage across worker processes on Linux."""
+@contextlib.asynccontextmanager
+async def _cross_process_gpu_lock(gpu_index: int):
+    """Poll a nonblocking file lock so waiting is cancellable and deadline-bound."""
     lock_path = Path(tempfile.gettempdir()) / f"sever_demucs_gpu{gpu_index}.lock"
-    try:
-        import fcntl
-    except ImportError:
-        yield
-        return
-
     fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o666)
+    locked = False
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if os.name == "nt":
+            import msvcrt
+            if os.fstat(fd).st_size == 0:
+                os.write(fd, b"0")
+            def acquire():
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            def release():
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            def acquire():
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            def release():
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        while not locked:
+            try:
+                acquire()
+                locked = True
+            except (BlockingIOError, PermissionError):
+                await asyncio.sleep(0.1)
         yield
     finally:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
+        if locked:
+            release()
+        os.close(fd)
 
 
 def _has_audio_stream(source_path: str) -> bool:
@@ -166,6 +181,21 @@ def separate_no_vocals_sync(
     return str(out)
 
 
+async def _stop_separation_process(proc) -> None:
+    """Reap the child and stop its decoder descendants before releasing the GPU.
+
+    POSIX children are launched in a new session whose group is exactly their
+    PID. Windows retains direct-child cleanup (production runs on Linux).
+    """
+    if os.name == "posix" and getattr(proc, "pid", None):
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    elif proc.returncode is None:
+        with contextlib.suppress(ProcessLookupError):
+            proc.kill()
+    await proc.wait()
+
+
 async def separate_no_vocals(
     source_path: str,
     output_path: str,
@@ -179,55 +209,58 @@ async def separate_no_vocals(
         return str(out)
     if not source_path or not Path(source_path).is_file():
         return None
-    if not await asyncio.to_thread(_has_audio_stream, source_path):
-        return None
-
-    async with _get_inproc_lock(gpu_index):
-        if out.is_file() and out.stat().st_size > 44:
-            return str(out)
-
-        def _run_locked() -> int:
-            env = os.environ.copy()
-            if gpu_index >= 0:
-                env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
-            cmd = [
-                sys.executable,
-                "-m",
-                "sever.services.audio_separation_service",
-                "--input", source_path,
-                "--output", str(out),
-            ]
-            with _cross_process_gpu_lock(gpu_index):
-                if out.is_file() and out.stat().st_size > 44:
-                    return 0
-                proc = subprocess.run(
-                    cmd,
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout,
-                    check=False,
-                )
-                if proc.returncode != 0:
-                    logger.warning(
-                        "demucs separation failed (rc=%s) for %s: %s",
-                        proc.returncode,
-                        source_path,
-                        (proc.stderr or proc.stdout or "")[-400:],
-                    )
-                return proc.returncode
-
+    async def run() -> str | None:
+        # The probe is an async child too; cancellation must not leave work behind.
+        probe = await asyncio.create_subprocess_exec(
+            resolve_ffprobe_path(), "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=codec_type", "-of", "csv=p=0", source_path,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
         try:
-            rc = await asyncio.to_thread(_run_locked)
-        except subprocess.TimeoutExpired:
-            logger.warning("demucs separation timed out after %.0fs for %s", timeout, source_path)
+            stdout, _ = await probe.communicate()
+        finally:
+            if probe.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    probe.kill()
+                await probe.wait()
+        if not stdout.strip():
             return None
-        except Exception as exc:
-            logger.warning("demucs separation error for %s: %s", source_path, exc)
-            return None
+        async with _get_inproc_lock(gpu_index):
+            async with _cross_process_gpu_lock(gpu_index):
+                if out.is_file() and out.stat().st_size > 44:
+                    return str(out)
+                env = os.environ.copy()
+                if gpu_index >= 0:
+                    env["CUDA_VISIBLE_DEVICES"] = str(gpu_index)
+                # Use a unique target: cancelled or failed output never becomes cache.
+                temporary = out.with_name(f".{out.stem}.{uuid.uuid4().hex}.wav")
+                proc = None
+                try:
+                    proc = await asyncio.create_subprocess_exec(
+                        sys.executable, "-m", "sever.services.audio_separation_service",
+                        "--input", source_path, "--output", str(temporary), env=env,
+                        start_new_session=(os.name == "posix"),
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    )
+                    stdout, stderr = await proc.communicate()
+                    if proc.returncode == 0 and temporary.is_file() and temporary.stat().st_size > 44:
+                        os.replace(temporary, out)
+                        return str(out)
+                    logger.warning("demucs separation failed for %s: %s", source_path,
+                                   (stderr or stdout or b"")[-400:].decode(errors="replace"))
+                    return None
+                finally:
+                    if proc is not None:
+                        await _stop_separation_process(proc)
+                    temporary.unlink(missing_ok=True)
 
-        if rc == 0 and out.is_file() and out.stat().st_size > 44:
-            return str(out)
+    try:
+        return await asyncio.wait_for(run(), timeout=timeout)
+    except asyncio.TimeoutError:
+        logger.warning("demucs separation timed out after %.0fs for %s", timeout, source_path)
+        return None
+    except Exception as exc:
+        logger.warning("demucs separation error for %s: %s", source_path, exc)
         return None
 
 

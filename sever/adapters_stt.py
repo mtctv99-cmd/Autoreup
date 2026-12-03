@@ -115,6 +115,8 @@ class STTTranscriber:
         else:
             env_dev = _read_env_stt_device()
             self._device = env_dev if env_dev else get_stt_device()
+        self._configured_device = self._device
+        self._gpu_retry_after = 0.0
         self._infer_lock = threading.Lock()
         self._torch = self._import_torch()
         self._model: Any = None
@@ -131,7 +133,27 @@ class STTTranscriber:
             )
             self._cleaner_thread.start()
 
-    def _load_model(self) -> None:
+    def _gpu_has_headroom(self, requested: str) -> bool:
+        cuda = self._torch.cuda
+        if not cuda.is_available():
+            return False
+        device = int(requested.split(":", 1)[1]) if ":" in requested else cuda.current_device()
+        free_bytes, _ = cuda.mem_get_info(device)
+        # Observed STT footprint is ~2.3GiB, excluding competing encoders and
+        # provider growth. Admission is conservative, not a VRAM reservation.
+        return free_bytes >= 4 * 1024 ** 3
+
+    def _load_model(self, *, allow_cpu_fallback: bool = True) -> None:
+        requested = self._device
+        if requested.startswith("cuda") and allow_cpu_fallback:
+            try:
+                admitted = self._gpu_has_headroom(requested)
+            except Exception:
+                admitted = False
+            if not admitted:
+                logger.warning("stt_adapter: insufficient GPU headroom on %s; starting on CPU", requested)
+                self._gpu_retry_after = time.monotonic() + 300.0
+                self._device = "cpu"
         from funasr import AutoModel  # type: ignore
 
         try:
@@ -144,12 +166,13 @@ class STTTranscriber:
                 disable_update=True,
             )
         except Exception as exc:
-            if self._device != "cpu":
+            if self._device != "cpu" and allow_cpu_fallback:
                 logger.warning(
                     "stt_adapter: failed to load STT model on device %s (%s) — falling back to CPU",
                     self._device,
                     exc,
                 )
+                self._gpu_retry_after = time.monotonic() + 300.0
                 self._device = "cpu"
                 self._model = AutoModel(
                     model=str(self._model_path),
@@ -222,8 +245,45 @@ class STTTranscriber:
         result = self._generate(Path(audio_path))
         return self._parse_result(result)
 
+    def _maybe_restore_gpu(self) -> None:
+        """Retry the requested GPU only when a cooldown and memory headroom permit.
+
+        Called under the inference lock. CPU remains usable if probing/loading
+        fails; provider allocation is never modified.
+        """
+        requested = getattr(self, "_configured_device", getattr(self, "_device", "cpu"))
+        if getattr(self, "_device", "cpu") != "cpu" or not requested.startswith("cuda"):
+            return
+        if time.monotonic() < getattr(self, "_gpu_retry_after", 0.0):
+            return
+        self._gpu_retry_after = time.monotonic() + 300.0
+        try:
+            if not self._gpu_has_headroom(requested):
+                return
+            cpu_model = self._model
+            self._model = None
+            self._device = requested
+            try:
+                self._load_model(allow_cpu_fallback=False)
+            except Exception:
+                self._model = cpu_model
+                raise
+            if self._device == requested:
+                logger.info("stt_adapter: restored configured device %s", requested)
+        except Exception:
+            self._device = "cpu"
+            # Drop failed constructor temporaries before a later admission probe.
+            import gc
+            gc.collect()
+            try:
+                self._torch.cuda.empty_cache()
+            except Exception:
+                pass
+            logger.warning("stt_adapter: GPU recovery failed; retaining CPU", exc_info=True)
+
     def _generate(self, audio_path: Path) -> Any:
         with self._infer_lock:
+            self._maybe_restore_gpu()
             active_model = self._get_model()
             try:
                 if self._torch is not None:
@@ -258,6 +318,7 @@ class STTTranscriber:
                         self._device,
                         exc,
                     )
+                    self._gpu_retry_after = time.monotonic() + 300.0
                     self._device = "cpu"
                     self._unload_model()
                     fallback_model = self._get_model()

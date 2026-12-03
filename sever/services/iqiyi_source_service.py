@@ -253,15 +253,15 @@ class IqiyiSourceService:
         episodes = series["episodes"]
         if not episodes:
             raise RuntimeError(f"iQIYI: no episodes found for {url}")
-        _, query = (
-            await asyncio.to_thread(self._resolve_url, url)
-            if IqiyiSourceService.is_iqiyi_url(url) else (url, {})
-        )
-        requested_tvid = (query.get("tvid") or query.get("entity_id") or [None])[0]
-        episode = next(
-            (item for item in episodes if str(requested_tvid) == item["tvid"]),
-            episodes[0],
-        )
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        requested_tvid = (query.get("tvid") or query.get("entity_id") or [series.get("tvid")])[0]
+        episode = next((item for item in episodes if str(requested_tvid) == item["tvid"]), None)
+        if episode is None:
+            episode = next((item for item in episodes if url in (item.get("page_url"), item.get("url"))), None)
+        if episode is None and requested_tvid and str(requested_tvid) != str(series["album_id"]):
+            raise RuntimeError(f"iQIYI: requested episode {requested_tvid} is absent from album")
+        if episode is None:
+            episode = episodes[0]  # Album-level links intentionally start at episode one.
         duration = int(episode.get("duration") or 0)
         if not duration:
             media = await self.resolve_media(episode["page_url"], episode["tvid"])

@@ -10,12 +10,15 @@ import logging
 import os
 import urllib.error
 import urllib.request
+import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 import redis.asyncio as aioredis
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
+from sever.config.static import get_sever_provider_api_key
 from sever.core.keys import chunk_key, job_key, segment_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import SettingsDB
@@ -67,7 +70,7 @@ def _resolve_endpoints_from_tiers(
     if not url_18080:
         url_18080 = _DEFAULT_18080_URL
     if not key_18080:
-        key_18080 = os.environ.get("SEVER_PROVIDER_API_KEY", "").strip()
+        key_18080 = get_sever_provider_api_key()
     if not opencode_candidates:
         opencode_candidates.append((_DEFAULT_20128_URL, "ocg/beam-contributor"))
     return url_18080, key_18080, vision_model, opencode_candidates
@@ -322,6 +325,32 @@ def _default_hook_from_title(title: str) -> dict[str, str]:
     }
 
 
+class ThumbnailAlreadyClaimed(RuntimeError):
+    """Another live or recently crashed generation still holds the job lock."""
+
+
+async def _renew_thumbnail_lock(redis: aioredis.Redis, key: str, token: str) -> None:
+    while True:
+        await asyncio.sleep(60)
+        renewed = await redis.eval("""
+            if redis.call('get', KEYS[1]) == ARGV[1] then
+                return redis.call('expire', KEYS[1], 300)
+            end
+            return 0
+        """, 1, key, token)
+        if not renewed:
+            raise RuntimeError("thumbnail generation lock ownership lost")
+
+
+async def _release_thumbnail_lock(redis: aioredis.Redis, key: str, token: str) -> None:
+    await redis.eval("""
+        if redis.call('get', KEYS[1]) == ARGV[1] then
+            return redis.call('del', KEYS[1])
+        end
+        return 0
+    """, 1, key, token)
+
+
 async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> str | None:
     """Summarize transcript + original cover via AI and produce `{output_dir}/ai_thumbnail.jpg`."""
     job = _decode_map(await redis.hgetall(job_key(job_id)))
@@ -339,10 +368,17 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
             return str(candidate)
 
     lock_key = f"lock:thumbnail:{job_id}"
-    acquired = await redis.set(lock_key, "1", nx=True, ex=300)
+    lock_token = uuid.uuid4().hex
+    acquired = await redis.set(lock_key, lock_token, nx=True, ex=300)
     if not acquired:
-        return None
+        raise ThumbnailAlreadyClaimed(job_id)
 
+    lock_renewal = asyncio.create_task(_renew_thumbnail_lock(redis, lock_key, lock_token))
+    owner = asyncio.current_task()
+    def lock_finished(task: asyncio.Task) -> None:
+        if not task.cancelled() and task.exception() is not None and owner is not None:
+            owner.cancel()  # Only this generation task loses permission to proceed.
+    lock_renewal.add_done_callback(lock_finished)
     try:
         cover_path = job.get("thumbnail_path") or job.get("cover_path") or ""
         if not cover_path and output_dir:
@@ -497,16 +533,38 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
 
         dest_dir = Path(output_dir) if output_dir else Path(cover_path).parent
         dest_path = dest_dir / "ai_thumbnail.jpg"
-        await asyncio.to_thread(
+        temp_path = dest_dir / f".ai_thumbnail.{lock_token}.tmp.jpg"
+        compose_task = asyncio.create_task(asyncio.to_thread(
             compose_drama_thumbnail,
             source_bytes,
-            dest_path,
+            temp_path,
             badge=hook_data["badge"],
             line1=hook_data["line1"],
             line2=hook_data["line2"],
             line3=hook_data["line3"],
             crop_gemini_watermark=from_gemini,
-        )
+        ))
+        def discard_temporary(task: asyncio.Task) -> None:
+            # A cancelled await cannot stop the executor thread. Keep its writes
+            # private and remove them only after that thread has finished.
+            if not task.cancelled():
+                task.exception()
+            with suppress(OSError):
+                temp_path.unlink(missing_ok=True)
+
+        try:
+            await asyncio.shield(compose_task)
+            current_token = await redis.get(lock_key)
+            if isinstance(current_token, bytes):
+                current_token = current_token.decode()
+            if current_token != lock_token:
+                raise RuntimeError("thumbnail generation lock ownership lost before publish")
+            os.replace(temp_path, dest_path)
+        finally:
+            if compose_task.done():
+                discard_temporary(compose_task)
+            else:
+                compose_task.add_done_callback(discard_temporary)
 
         updates = {"ai_thumbnail_path": str(dest_path)}
         if summary:
@@ -515,7 +573,10 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
         logger.info("thumbnail_worker: generated %s (gemini=%s) for job %s", dest_path, from_gemini, job_id)
         return str(dest_path)
     finally:
-        await redis.delete(lock_key)
+        lock_renewal.cancel()
+        with suppress(asyncio.CancelledError, Exception):
+            await lock_renewal
+        await _release_thumbnail_lock(redis, lock_key, lock_token)
 
 
 class ThumbnailWorker(WorkerRuntimeBase):
@@ -525,27 +586,103 @@ class ThumbnailWorker(WorkerRuntimeBase):
         super().__init__()
         self._redis = redis
 
+    _LEASE_SECONDS = 120
+    _MAX_ATTEMPTS = 3
+
+    async def _renew_lease(self, lease: str) -> None:
+        while True:
+            if not await self._redis.expire(lease, self._LEASE_SECONDS):
+                raise RuntimeError("thumbnail processing lease expired")
+            await asyncio.sleep(self._LEASE_SECONDS / 3)
+
+    async def _recover_expired(self) -> None:
+        # Each process owns a list. An atomic lease check prevents reclaiming
+        # another live instance; crashed instances become recoverable on expiry.
+        async for key in self._redis.scan_iter(match="thumbnail:processing:*"):
+            name = key.decode() if isinstance(key, bytes) else key
+            if name.endswith(":lease"):
+                continue
+            await self._redis.eval("""
+                if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
+                local n = redis.call('LLEN', KEYS[1])
+                for i = 1, n do
+                    redis.call('RPUSH', KEYS[3], redis.call('LPOP', KEYS[1]))
+                end
+                return n
+            """, 3, name, name + ":lease", THUMBNAIL_QUEUE_KEY)
+
+    async def _ack(self, processing: str, raw: Any, retry: str | None = None) -> None:
+        await self._redis.eval("""
+            local removed = redis.call('LREM', KEYS[1], 1, ARGV[1])
+            if removed > 0 and ARGV[2] ~= '' then
+                redis.call('RPUSH', KEYS[2], ARGV[2])
+            end
+            return removed
+        """, 2, processing, THUMBNAIL_QUEUE_KEY, raw, retry or "")
+
     async def run(self) -> None:
-        logger.info("ThumbnailWorker started")
-        while self._running:
-            try:
-                popped = await self._redis.blpop(THUMBNAIL_QUEUE_KEY, timeout=2)
-                if not popped:
-                    continue
-                _, raw_item = popped
-                job_id = raw_item.decode("utf-8") if isinstance(raw_item, bytes) else str(raw_item)
-                job_id = job_id.strip()
-                if not job_id:
-                    continue
-                if job_id.startswith("{"):
-                    try:
-                        job_id = str(json.loads(job_id).get("job_id") or "").strip()
-                    except json.JSONDecodeError:
+        processing = "thumbnail:processing:" + uuid.uuid4().hex
+        lease = processing + ":lease"
+        await self._redis.set(lease, "1", ex=self._LEASE_SECONDS)
+        renew = asyncio.create_task(self._renew_lease(lease))
+        owner = asyncio.current_task()
+        def lease_finished(task: asyncio.Task) -> None:
+            if not task.cancelled() and task.exception() is not None and owner is not None:
+                owner.cancel()  # Never keep generating after losing the claim lease.
+        renew.add_done_callback(lease_finished)
+        try:
+            while self._running:
+                raw = None
+                try:
+                    await self._recover_expired()
+                    # Atomic dequeue + durable claim. No pop/claim crash window.
+                    raw = await self._redis.lmove(THUMBNAIL_QUEUE_KEY, processing, "LEFT", "RIGHT")
+                    if raw is None:
+                        await asyncio.sleep(1)
                         continue
-                if job_id:
-                    await generate_ai_thumbnail_for_job(self._redis, job_id)
-            except asyncio.CancelledError:
-                break
-            except Exception as exc:
-                logger.error("ThumbnailWorker error: %s", exc, exc_info=True)
-                await asyncio.sleep(1.0)
+                    text = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+                    try:
+                        payload = json.loads(text) if text.strip().startswith("{") else {"job_id": text.strip()}
+                        job_id = str(payload.get("job_id") or "").strip()
+                        attempt = max(0, int(payload.get("attempt", 0)))
+                    except (ValueError, TypeError, AttributeError):
+                        logger.warning("ThumbnailWorker discarded malformed payload")
+                        await self._ack(processing, raw)
+                        continue
+                    # Store the attempt before provider work so repeated process
+                    # deaths are bounded just like ordinary generation failures.
+                    claimed = json.dumps({"job_id": job_id, "attempt": attempt + 1})
+                    await self._redis.lset(processing, 0, claimed)
+                    raw = claimed
+                    if not job_id or attempt >= self._MAX_ATTEMPTS:
+                        logger.warning("ThumbnailWorker discarded exhausted/empty request job=%s attempts=%s", job_id, attempt)
+                        await self._ack(processing, raw)
+                        continue
+                    job = _decode_map(await self._redis.hgetall(job_key(job_id)))
+                    if job.get("status") in {"cancelled", "failed", "uploaded", "completed", "upload_failed"}:
+                        await self._ack(processing, raw)
+                        continue
+                    result = await generate_ai_thumbnail_for_job(self._redis, job_id)
+                    if not result:
+                        raise RuntimeError("thumbnail generation unavailable or already claimed")
+                    await self._ack(processing, raw)
+                except ThumbnailAlreadyClaimed:
+                    # A crashed process's job lock can outlive its processing
+                    # lease. Contention is not a failed provider attempt.
+                    retry = json.dumps({"job_id": job_id, "attempt": attempt})
+                    await self._ack(processing, raw, retry)
+                    await asyncio.sleep(5)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("ThumbnailWorker generation/queue error")
+                    if raw is not None:
+                        # The durable payload carries its incremented attempt.
+                        # If ack fails it remains claimed for lease recovery.
+                        await self._ack(processing, raw, str(raw.decode() if isinstance(raw, bytes) else raw))
+                    await asyncio.sleep(1)
+        finally:
+            renew.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await renew
+            await self._redis.delete(lease)

@@ -83,12 +83,16 @@ async def test_download_worker_permanent_error_marks_failed():
 
 
 @pytest.mark.asyncio
-async def test_download_worker_apply_default_speed_passes_intro_trim(tmp_path):
+async def test_download_worker_apply_default_speed_passes_intro_trim(tmp_path, monkeypatch):
+    monkeypatch.setattr("sever.workers.download_worker.get_download_speed", lambda: 0.9)
     worker = DownloadWorker.__new__(DownloadWorker)
     worker._read_job_fields = AsyncMock(return_value={"intro_trim_seconds": "33.5"})
     worker._ffmpeg = AsyncMock()
     worker._ffmpeg.get_duration = AsyncMock(return_value=100.0)
-    worker._ffmpeg.apply_speed = AsyncMock()
+    async def render_speed(source, speed, output, **kwargs):
+        from pathlib import Path
+        Path(output).write_bytes(b"rendered-video")
+    worker._ffmpeg.apply_speed = AsyncMock(side_effect=render_speed)
     worker._blackboard = AsyncMock()
 
     in_file = tmp_path / "raw_video.mp4"
@@ -103,12 +107,16 @@ async def test_download_worker_apply_default_speed_passes_intro_trim(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_download_worker_rerenders_unreadable_cached_speed_file(tmp_path):
+async def test_download_worker_rerenders_unreadable_cached_speed_file(tmp_path, monkeypatch):
+    monkeypatch.setattr("sever.workers.download_worker.get_download_speed", lambda: 0.9)
     worker = DownloadWorker.__new__(DownloadWorker)
     worker._read_job_fields = AsyncMock(return_value={})
     worker._ffmpeg = AsyncMock()
     worker._ffmpeg.get_duration = AsyncMock(side_effect=[0.0, 100.0])
-    worker._ffmpeg.apply_speed = AsyncMock()
+    async def render_speed(source, speed, output, **kwargs):
+        from pathlib import Path
+        Path(output).write_bytes(b"rendered-video")
+    worker._ffmpeg.apply_speed = AsyncMock(side_effect=render_speed)
     worker._blackboard = AsyncMock()
 
     in_file = tmp_path / "raw_video.mp4"
@@ -120,6 +128,6 @@ async def test_download_worker_rerenders_unreadable_cached_speed_file(tmp_path):
     assert dur == 100.0
     assert out_path == str(stale)
     worker._ffmpeg.apply_speed.assert_awaited_once()
-    assert not stale.exists()  # discarded, not reused
+    assert stale.read_bytes() == b"rendered-video"  # unreadable cache replaced, not reused
 
 

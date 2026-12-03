@@ -15,6 +15,13 @@ from sever.upload_queue.facebook_uploader import FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
 
 
+@pytest.fixture(autouse=True)
+def isolate_sentinel_provider_calls(monkeypatch):
+    """Exercise local detector contracts without contacting configured providers."""
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(AISentinel, "_get_tiers", AsyncMock(return_value=[]))
+
+
 @pytest.mark.asyncio
 async def test_ai_sentinel_channel_verification_matching() -> None:
     """Test Gate 1: Channel matches expected name."""

@@ -144,7 +144,7 @@ def test_step_publish_confirm_scheduled_maps_composer_url_to_scheduled_posts() -
         )
 
 
-def test_step_publish_confirm_detects_composer_accepted_dialog_before_wall() -> None:
+def test_step_publish_confirm_parks_processing_without_post_identity() -> None:
     uploader = FacebookManifestUploader("profile")
     wall_scraped = False
 
@@ -169,8 +169,9 @@ def test_step_publish_confirm_detects_composer_accepted_dialog_before_wall() -> 
     uploader._extract_post_url = lambda target: None  # type: ignore[method-assign]
     uploader._verify_published_on_wall = fake_verify_wall  # type: ignore[method-assign]
 
-    res = uploader._step_publish_confirm(page_target="123", caption="Test caption")
-    assert res == FakePage.url
+    with pytest.raises(RuntimeError, match="no correlated post ID"):
+        uploader._step_publish_confirm(page_target="123", caption="Test caption")
+    assert uploader._publish_clicked_for_current_upload is True
     assert wall_scraped is False
 
 
@@ -215,44 +216,28 @@ def test_verify_published_on_wall_extracts_reel_url() -> None:
     assert "https://www.facebook.com/fanpage123/reels/" in fake_page.visited[0]
 
 
-def test_scheduled_row_verification_rejects_unrelated_processing() -> None:
-    source = Path(__file__).resolve().parents[1] / "upload_queue" / "facebook_uploader.py"
-    scripts = re.findall(r'self\._page\.evaluate\("""(\(args\) => \{.*?\})""", \{"key": key, "target_date": target_date_str, "target_time": target_time_str\}\)', source.read_text(encoding="utf-8"), re.S)
-    assert len(scripts) == 2
-    rows = [
-        "đang xử lý 14 tháng 11 10:00 unrelated video",
-        "video chính xác 14 tháng 11 11:00",
-        "video chính xác 15 tháng 11 10:00",
-        "video chính xác 14 tháng 11 10:00 đang xử lý",
-    ]
-    args = {"key": "video chính xác", "target_date": "14 Tháng 11", "target_time": "10:00"}
-    for script in scripts:
-        js = "const fn = " + script + "; const args = " + json.dumps(args) + "; const rows = " + json.dumps(rows) + "; for (const text of rows) { global.document = {querySelectorAll: () => [{innerText: text}]}; console.log(fn(args)); }"
-        result = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True)
-        assert result.stdout.splitlines() == ["false", "false", "false", "true"]
-
-
-def test_verify_scheduled_posts_returns_scheduled_posts_url() -> None:
+@pytest.mark.parametrize("rows, expected", [
+    ([{"text": "unrelated 14 tháng 11 10:00", "url": "https://www.facebook.com/reel/2"}], None),
+    ([{"text": "caption here 14 tháng 11 10:00", "url": "https://www.facebook.com/reel/1"}], None),
+    ([{"text": "caption here 14 tháng 11 10:00", "url": "https://www.facebook.com/reel/2"}], "https://www.facebook.com/reel/2"),
+    ([{"text": "caption here 14 tháng 11 10:00", "url": "https://www.facebook.com/reel/2"},
+      {"text": "caption here 14 tháng 11 10:00", "url": "https://www.facebook.com/reel/3"}], None),
+])
+def test_verify_scheduled_posts_requires_new_correlated_identity(monkeypatch, rows, expected):
     uploader = FacebookManifestUploader("profile")
-
-    class FakeSchedPage:
-        def __init__(self) -> None:
-            self.visited: list[str] = []
-
-        def goto(self, url: str, timeout: int = 0, wait_until: str = "") -> None:
-            self.visited.append(url)
-
-        def evaluate(self, script: str, arg: Any = None) -> Any:
-            return True
-
-    fake_page = FakeSchedPage()
-    uploader._page = fake_page  # type: ignore[assignment]
-    uploader._dismiss_all_popups = lambda: None  # type: ignore[method-assign]
+    uploader._page = MagicMock()
+    uploader._scheduled_before_ids = {"1"}
     uploader._active_scheduled_time = "2026-11-14T10:00:00+07:00"
+    uploader._scheduled_rows = lambda page: rows
+    uploader._dismiss_all_popups = lambda: None
+    monkeypatch.setattr("sever.upload_queue.facebook_uploader.time.sleep", lambda _: None)
+    assert uploader._verify_scheduled_posts("61565768766719", "Caption here") == expected
 
-    sched_url = uploader._verify_scheduled_posts("61565768766719", "Caption here")
-    assert sched_url == "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61565768766719"
-    assert "scheduled_posts?asset_id=61565768766719" in fake_page.visited[0]
+
+def test_verify_scheduled_posts_requires_identity_baseline():
+    uploader = FacebookManifestUploader("profile")
+    uploader._page = MagicMock()
+    assert uploader._verify_scheduled_posts("page", "Caption") is None
 
 
 def test_step_publish_confirm_refuses_double_click_on_replay() -> None:

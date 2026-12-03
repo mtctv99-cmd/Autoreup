@@ -7,6 +7,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import IO, Any
 
@@ -66,50 +67,67 @@ class ManagedProcess:
     terminating_since: float | None = None
 
 
-def adopt_orphan_workers() -> int:
-    """Kill any worker processes left over from a previous server run.
+def _same_project_process(proc: psutil.Process, project_root: str) -> bool:
+    """Fail closed when cwd cannot prove ownership of this exact checkout."""
+    try:
+        cwd = proc.info.get("cwd") or proc.cwd()
+        return os.path.normcase(str(Path(cwd).resolve())) == os.path.normcase(str(Path(project_root).resolve()))
+    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError, TypeError):
+        return False
 
-    Uses ``SEVER_SESSION_TAG`` from each process's environment to identify
-    workers.  Called at startup **before** the supervisor spawns new workers,
-    so it safely targets ALL tagged processes (parent, siblings, children
-    from prior runs).  Returns the number of orphan processes that were
-    killed.
+
+def _signal_owned_process(proc: psutil.Process, sig: signal.Signals) -> None:
+    # Only a group leader owns its entire group. An external worker launched
+    # from a shell must never cause that shell or siblings to receive signals.
+    try:
+        if hasattr(os, "getpgid") and os.getpgid(proc.pid) == proc.pid:
+            os.killpg(proc.pid, sig)
+        elif sig == getattr(signal, "SIGKILL", 9):
+            proc.kill()
+        else:
+            proc.terminate()
+    except (psutil.NoSuchProcess, psutil.AccessDenied, ProcessLookupError, PermissionError, OSError):
+        pass
+
+
+def adopt_orphan_workers() -> int:
+    """Stop tagged orphan workers belonging only to this resolved checkout.
+
+    Match cwd before reading a candidate environment. Other checkouts and
+    inaccessible processes are never adopted, even with identical tags.
     """
     tagged: list[psutil.Process] = []
+    project_root = str(Path.cwd().resolve())
     try:
-        for proc in psutil.process_iter(["pid", "environ"]):
+        for proc in psutil.process_iter(["pid", "cwd", "cmdline"]):
             try:
-                env = proc.info.get("environ")
-                if env is None:
+                if proc.pid == os.getpid() or not _same_project_process(proc, project_root):
                     continue
-                if env.get("SEVER_SESSION_TAG") != SEVER_SESSION_TAG:
+                cmdline = proc.info.get("cmdline") or []
+                if not any(cmdline[i:i+3] == ["-m", "sever.runtime", "worker"] for i in range(len(cmdline)-2)):
+                    continue
+                # Environment is inspected only after exact checkout/worker match.
+                if proc.environ().get("SEVER_SESSION_TAG") != SEVER_SESSION_TAG:
                     continue
                 tagged.append(proc)
             except (psutil.NoSuchProcess, psutil.AccessDenied):
                 continue
     except Exception:
-        logger.warning("adopt_orphan_workers: psutil.process_iter() failed", exc_info=True)
+        logger.warning("adopt_orphan_workers: process inspection failed", exc_info=True)
         return 0
-
     if not tagged:
         return 0
-
-    logger.warning("Adopting %d tagged process(es): %s", len(tagged), [p.pid for p in tagged])
+    logger.warning("Adopting %d worker(s) in %s: %s", len(tagged), project_root, [p.pid for p in tagged])
     for proc in tagged:
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError, OSError):
-            pass
+        _signal_owned_process(proc, signal.SIGTERM)
     time.sleep(1)
-    killed = 0
     for proc in tagged:
         try:
             if proc.is_running():
-                os.killpg(proc.pid, signal.SIGKILL)
-            killed += 1
-        except (psutil.NoSuchProcess, ProcessLookupError, PermissionError, OSError):
-            killed += 1
-    return killed
+                _signal_owned_process(proc, getattr(signal, "SIGKILL", 9))
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    return len(tagged)
 
 
 class ProcessWorkerManager:
@@ -128,6 +146,7 @@ class ProcessWorkerManager:
     """
 
     def __init__(self, *, redis_url: str | None = None) -> None:
+        self._project_root = str(Path.cwd().resolve())
         self._redis_url = redis_url or os.environ.get("REDIS_URL", "")
         self._workers: dict[str, list[ManagedProcess]] = {}
         self._log_dir = os.path.join(os.getcwd(), "logs")
@@ -145,12 +164,13 @@ class ProcessWorkerManager:
         env = os.environ.copy()
         if self._redis_url:
             env["REDIS_URL"] = self._redis_url
-        project_root = str(os.getcwd())
+        project_root = self._project_root
         existing_pythonpath = env.get("PYTHONPATH", "")
         if project_root not in existing_pythonpath.split(os.pathsep):
             env["PYTHONPATH"] = f"{project_root}{os.pathsep}{existing_pythonpath}" if existing_pythonpath else project_root
         env.pop("SEVER_WORKER_CONSOLE", None)
         env["SEVER_SESSION_TAG"] = SEVER_SESSION_TAG
+        env["SEVER_PROJECT_ROOT"] = self._project_root
         return env
 
     def _detect_terminal_emulator(self) -> str | None:
@@ -215,6 +235,7 @@ class ProcessWorkerManager:
             stdout=log_file,
             stderr=log_file,
             env=env,
+            cwd=self._project_root,
             preexec_fn=getattr(os, "setsid", None),
         )
 
@@ -247,7 +268,7 @@ class ProcessWorkerManager:
         env: dict[str, str],
         worker_pid: int | None = None,
     ) -> None:
-        title = f"sever:{worker_name}"
+        title = f"sever:{worker_name}:{os.getpid()}"
         pid_flag = f"--pid={worker_pid} " if worker_pid else ""
         bash_code = (
             f"echo -ne '\\033]0;{title}\\007'; "
@@ -424,8 +445,10 @@ class ProcessWorkerManager:
         matches: list[psutil.Process] = []
         target = ["-m", "sever.runtime", "worker", worker_name]
         target_len = len(target)
-        for proc in psutil.process_iter(["pid", "cmdline", "status"]):
+        for proc in psutil.process_iter(["pid", "cmdline", "status", "cwd"]):
             try:
+                if not _same_project_process(proc, self._project_root):
+                    continue
                 cmdline = proc.info.get("cmdline") or []
                 if not cmdline or proc.pid == os.getpid():
                     continue
@@ -449,23 +472,11 @@ class ProcessWorkerManager:
             return False
         proc = sorted(candidates, key=lambda p: p.create_time(), reverse=True)[0]
         logger.warning("Stopping unmanaged worker %s pid=%d", worker_name, proc.pid)
-        try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
-        except (ProcessLookupError, PermissionError, OSError):
-            try:
-                proc.terminate()
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                return True
+        _signal_owned_process(proc, signal.SIGTERM)
         try:
             proc.wait(timeout=_KILL_TIMEOUT)
         except (psutil.TimeoutExpired, psutil.NoSuchProcess):
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError, OSError):
-                try:
-                    proc.kill()
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    pass
+            _signal_owned_process(proc, getattr(signal, "SIGKILL", 9))
         return True
 
     def _kill_process_group(self, managed: ManagedProcess, sig: signal.Signals) -> None:

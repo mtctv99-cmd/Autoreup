@@ -251,17 +251,25 @@ class DownloadAdapter:
             for item in episodes:
                 if item.get("identity") == video_identity:
                     return item
+            raise RuntimeError(f"iQIYI: episode not found for identity={video_identity!r}")
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(video_url).query)
         requested = (query.get("tvid") or query.get("entity_id") or [None])[0]
         if requested:
             for item in episodes:
                 if item.get("tvid") == str(requested):
                     return item
+            raise RuntimeError(f"iQIYI: episode not found for tvid={requested!r}")
         for item in episodes:
             if video_url in (item.get("page_url"), item.get("url")):
                 return item
         if len(episodes) == 1:
             return episodes[0]
+        # Short/album links need the resolved playback identity, never episodes[0]
+        # merely because discovery returned several episodes.
+        metadata = await service.get_metadata(video_url)
+        for item in episodes:
+            if item.get("identity") == metadata.get("identity"):
+                return item
         raise RuntimeError(f"iQIYI: episode not found for identity={video_identity!r} url={video_url!r}")
 
     async def _download_iqiyi(
@@ -278,7 +286,7 @@ class DownloadAdapter:
         try:
             if mode == "merge":
                 result = await service.download_series(video_url, output_dir, series_mode="merge")
-            elif not mode:
+            elif mode in {"", "episode"}:
                 episode = await self._iqiyi_episode(service, video_url, video_identity)
                 result = await service.download_episode(episode, output_dir)
             else:
@@ -619,10 +627,17 @@ class DownloadAdapter:
                         pass
                     raise RuntimeError("yt-dlp monitor failed") from exc
             finally:
+                if process.returncode is None:
+                    try:
+                        process.kill()
+                    except ProcessLookupError:
+                        pass
+                    await process.wait()
                 if not stderr_task.done():
                     stderr_task.cancel()
                 if not stdout_task.done():
                     stdout_task.cancel()
+                await asyncio.gather(stderr_task, stdout_task, return_exceptions=True)
 
             if process.returncode != 0:
                 stderr_text = "".join(captured_stderr)

@@ -46,6 +46,9 @@ class DownloadInput:
     platform: str
     profile_name: str
     estimated_duration: Optional[float]
+    source_provider: Optional[str] = None
+    series_mode: Optional[str] = None
+    video_identity: Optional[str] = None
 
 
 @dataclass
@@ -88,7 +91,9 @@ class DownloadWorker(StageWorkerBase):
         video_url = job_data.get("video_url", "")
         output_dir = job_data.get("output_dir", "")
         download_type = job_data.get("download_type", "video").strip().lower() or "video"
-        platform = job_data.get("platform", "bilibili").lower()
+        from sever.services.iqiyi_source_service import detect_source_provider
+        provider = detect_source_provider(video_url, job_data.get("source_provider"))
+        platform = "iqiyi" if provider == "iqiyi" else job_data.get("platform", "bilibili").lower()
         profile_name = job_data.get("profile_name", "default")
         override = await get_worker_bilibili_profile_override("download")
         if override:
@@ -131,6 +136,9 @@ class DownloadWorker(StageWorkerBase):
             platform=platform,
             profile_name=profile_name,
             estimated_duration=estimated_duration,
+            source_provider=provider if provider != "unknown" else None,
+            series_mode=job_data.get("series_mode") or None,
+            video_identity=job_data.get("video_identity") or None,
         )
 
     async def validate_preconditions(self, stage_input: DownloadInput) -> None:
@@ -172,6 +180,11 @@ class DownloadWorker(StageWorkerBase):
             cookie_path=stage_input.cookie_path,
             profile_id=stage_input.profile_id,
             estimated_duration=stage_input.estimated_duration,
+            **{key: value for key, value in {
+                "source_provider": stage_input.source_provider,
+                "series_mode": stage_input.series_mode,
+                "video_identity": stage_input.video_identity,
+            }.items() if value is not None},
         )
         video_path, duration = await self._apply_default_speed(result.video_path, job_id=stage_input.job_id)
         return DownloadOutput(
@@ -234,6 +247,12 @@ class DownloadWorker(StageWorkerBase):
             "updated_at": now,
         }
         await self._blackboard.set_job_fields(output.job_id, fields)
+        # Erase once before watermark/audio chunking on the fresh-download path.
+        from sever.workers.job_init_worker import ensure_once_subtitle_erase
+        job_fields = await self._blackboard.get_job_fields(output.job_id)
+        output.video_path = await ensure_once_subtitle_erase(
+            self._blackboard, output.job_id, job_fields, output.video_path
+        )
 
 
     async def persist_failed(self, error: Exception) -> None:

@@ -251,7 +251,7 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(uploader, "_click_share_tab", lambda: calls.append("share_tab") or True)
     monkeypatch.setattr(uploader, "_ensure_share_to_feed_enabled", lambda: calls.append("feed_toggle"))
     monkeypatch.setattr(uploader, "_click_blue_publish_button", lambda: calls.append("publish") or True)
-    monkeypatch.setattr(uploader, "_wait_publish_success", lambda page_target, timeout_seconds: calls.append("wait_publish") or "https://www.facebook.com/reel/123")
+    monkeypatch.setattr(uploader, "_click_publish_confirmation_popup", lambda: calls.append("confirm_post") or "https://www.facebook.com/reel/123")
     monkeypatch.setattr(uploader, "_dismiss_processing_notification", lambda: calls.append("dismiss_processing"))
     monkeypatch.setattr(uploader, "_disconnect", lambda: calls.append("disconnect"))
 
@@ -271,8 +271,7 @@ def test_facebook_uploader_publishes_video_to_page(monkeypatch: pytest.MonkeyPat
         "share_tab",
         "feed_toggle",
         "publish",
-        "wait_publish",
-        "dismiss_processing",
+        "confirm_post",
         "disconnect",
     ]
 
@@ -669,6 +668,8 @@ async def test_upload_queue_worker_limits_concurrency(tmp_path: Path) -> None:
     worker = UploadQueueWorker.__new__(UploadQueueWorker)
     worker._max_concurrent_uploads = 1
     worker._upload_semaphore = None
+    worker._api_upload_semaphore = None
+    worker._active_upload_tasks = {}
     concurrent_count = 0
     max_observed = 0
 
@@ -772,6 +773,9 @@ def test_facebook_video_already_uploaded_dedup() -> None:
 def test_tiktok_uploader_closes_browser_after_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     uploader = TikTokManifestUploader(str(tmp_path / "profile"))
     closed: list[bool] = []
+    uploader.page = type("Page", (), {"url": "https://www.tiktok.com/tiktokstudio/content"})()
+    monkeypatch.setattr(uploader, "_page_body_text", lambda: "Published")
+    monkeypatch.setattr(uploader, "ai_verify_upload_done", lambda **kw: {"is_done": True, "status": "PUBLISHED"})
 
     monkeypatch.setattr(uploader, "_open_page", lambda: None)
     monkeypatch.setattr(uploader, "_ensure_upload_page", lambda: True)
@@ -1236,10 +1240,10 @@ async def test_upload_queue_worker_requeues_stale_uploading_entry_with_retry_cou
     worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
     await worker.process_once()
 
-    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
-    stored = json.loads(pending_manifest.read_text(encoding="utf-8"))
-    assert stored["status"] == "pending"
-    assert stored["upload_retry_count"] == "1"
+    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
+    stored = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert stored["status"] == "failed"
+    assert stored["no_auto_retry"] == "true"
 
 
 @pytest.mark.asyncio
@@ -1574,10 +1578,11 @@ async def test_upload_queue_worker_requeues_stale_uploading_manifest_to_pending(
 
     assert processed == 1  # stale recovery counts as processed
     assert uploads == []
-    pending_manifest = base / "channel-1" / "pending" / "job-1_final" / "manifest.json"
-    assert pending_manifest.exists()
-    stored_manifest = json.loads(pending_manifest.read_text(encoding="utf-8"))
-    assert stored_manifest["last_error"] == "stale uploading recovered, requeued to pending"
+    failed_manifest = base / "channel-1" / "failed" / "job-1_final" / "manifest.json"
+    assert failed_manifest.exists()
+    stored_manifest = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert stored_manifest["no_auto_retry"] == "true"
+    assert "reconcile manually" in stored_manifest["last_error"]
 
 
 @pytest.mark.asyncio
@@ -1843,7 +1848,7 @@ def test_drain_run_loop_claims_nothing_while_drain_key_set(monkeypatch, tmp_path
     worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
     calls: list[bool] = []
 
-    async def spy_process_once(*, claim_new: bool = True) -> int:
+    async def spy_process_once(*, claim_new: bool = True, wait_for_uploads: bool = True) -> int:
         calls.append(claim_new)
         return 0
 
@@ -1870,7 +1875,7 @@ def test_drain_run_loop_resumes_after_drain_released(monkeypatch, tmp_path: Path
     worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
     calls: list[bool] = []
 
-    async def spy_process_once(*, claim_new: bool = True) -> int:
+    async def spy_process_once(*, claim_new: bool = True, wait_for_uploads: bool = True) -> int:
         calls.append(claim_new)
         return 0
 
@@ -2079,13 +2084,14 @@ def test_recover_stale_uploading_handles_missing_started_at(tmp_path: Path) -> N
 
     asyncio.run(worker.process_once())
 
-    # Entry should have been moved back to pending.
+    # Uncertain legacy upload must be retained for manual reconciliation.
     assert not uploading_dir.exists()
-    pending_dir = tmp_path / "uq" / "channel-x" / "pending" / "job-old_final"
+    pending_dir = tmp_path / "uq" / "channel-x" / "failed" / "job-old_final"
     assert pending_dir.exists()
     written = json.loads((pending_dir / "manifest.json").read_text(encoding="utf-8"))
     assert "uploading_started_at" not in written
-    assert "stale uploading recovered" in (written.get("last_error") or "")
+    assert written["no_auto_retry"] == "true"
+    assert "reconcile manually" in (written.get("last_error") or "")
 
 def test_recover_stale_uploading_skips_recent_legacy_entry(tmp_path: Path) -> None:
     """A legacy entry younger than the stale timeout must stay in uploading."""

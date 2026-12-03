@@ -546,7 +546,7 @@ async def test_legacy_browser_profile_routes_use_runtime_settings_store(monkeypa
     assert opened["data"] == {
         "profile_id": "yt-default",
         "controller_profile_id": "yt-default",
-        "profile_path": "data\\browser_profiles\\yt-default",
+        "profile_path": str(Path("data") / "browser_profiles" / "yt-default"),
         "tiktok_session_synced": False,
         "browser_controller_requested": True,
     }

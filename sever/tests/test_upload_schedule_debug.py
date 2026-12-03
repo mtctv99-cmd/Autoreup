@@ -7,6 +7,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -19,6 +20,15 @@ from sever.services.upload_schedule import (
 )
 from sever.tests.test_blackboard import _FakeRedis
 from sever.upload_queue.worker import UploadQueueWorker
+
+
+@pytest.fixture(autouse=True)
+def isolate_upload_dependencies(monkeypatch):
+    """Scheduling tests use local credentials and quota doubles only."""
+    monkeypatch.setattr("sever.upload_queue.worker._youtube_token_ready", lambda _: True)
+    monkeypatch.setattr("sever.upload_queue.quota_budget.can_upload", AsyncMock(return_value=(True, "ok")))
+    monkeypatch.setattr("sever.upload_queue.quota_budget.reserve", AsyncMock(return_value=True))
+    monkeypatch.setattr("sever.upload_queue.quota_budget.release", AsyncMock())
 
 
 @pytest.fixture

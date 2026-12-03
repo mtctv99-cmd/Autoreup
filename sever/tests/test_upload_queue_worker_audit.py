@@ -483,10 +483,11 @@ async def test_recover_stale_uploading_increments_retry_count(tmp_path: Path) ->
     processed = await worker.process_once()
 
     assert processed == 1
-    pending = _read_manifest(base, "channel-1", "job-1", "pending")
-    assert pending["status"] == "pending"
-    assert pending["upload_retry_count"] == "3"
-    assert "stale uploading recovered" in pending["last_error"]
+    failed = _read_manifest(base, "channel-1", "job-1", "failed")
+    assert failed["status"] == "failed"
+    assert failed["upload_retry_count"] == "2"
+    assert failed["no_auto_retry"] == "true"
+    assert "reconcile manually" in failed["last_error"]
 
 
 # ---------------------------------------------------------------------------

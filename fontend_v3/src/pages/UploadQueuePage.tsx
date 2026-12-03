@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "rea
 import { useSearchParams, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Card, Button, SkeletonTable, EmptyState,
+  Card, CardTitle, Button, SkeletonTable, EmptyState,
 } from "../components/ui";
 import { PlatformIcon } from "../components/ui/PlatformIcon";
 import { getLanguageFlag } from "../lib/utils";
@@ -10,7 +10,7 @@ import {
   UploadCloud, RefreshCw, ExternalLink, Trash2,
   Search, X, CheckSquare, Filter, CaretDown, CaretUp,
   Folder, Clock, Film, CheckCircle2, AlertCircle,
-  LoaderCircle,
+  LoaderCircle, Plus,
 } from "../lib/icons";
 import {
   getUploadQueue, getQueueStats, getUploadProfiles,

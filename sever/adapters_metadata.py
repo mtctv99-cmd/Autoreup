@@ -32,7 +32,7 @@ class MetadataAdapter:
         from sever.services.translation_service import translate_title
 
         cookie_path = stage_input.cookie_path
-        if not cookie_path and stage_input.profile_id:
+        if not cookie_path and stage_input.profile_id and stage_input.platform == "bilibili":
             from sever.services.bilibili_service import BilibiliService
             from sever.data.db import BilibiliAccountDB
             
@@ -82,6 +82,9 @@ class MetadataAdapter:
                 "description": metadata.description,
                 "uploader": metadata.uploader,
                 "webpage_url": metadata.webpage_url,
+                "source_provider": getattr(metadata, "source_provider", None),
+                "series_identity": getattr(metadata, "series_identity", None),
+                "episode_number": getattr(metadata, "episode_number", None),
             },
             source_language=source_language,
         )

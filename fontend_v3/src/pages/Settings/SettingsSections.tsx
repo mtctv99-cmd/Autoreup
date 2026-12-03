@@ -35,7 +35,7 @@ import {
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import { BilibiliLoginCard } from "../../components/BilibiliLoginCard";
 import { showToast } from "../../components/Toast";
-import type { BrowserProfile as CanonicalBrowserProfile } from "../../lib/types";
+import type { BrowserProfile } from "../../lib/types";
 
 // TODO: Section line ranges — TTSSection (153-617),
 // BrowserIdentitiesSection, DefaultConfigSection,
@@ -556,15 +556,15 @@ function BrowserIdentitiesSection({
               >
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-content truncate flex items-center gap-1.5">
-                    <PlatformIcon platform={p.platform} size="sm" />
+                    <PlatformIcon platform={p.platform ?? ""} size="sm" />
                     {p.name}
                   </p>
                   <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <PlatformIcon platform={p.platform} showLabel size="sm" />
+                    <PlatformIcon platform={p.platform ?? ""} showLabel size="sm" />
                     <span className="text-xs text-content-subtle">{p.type}</span>
                     <span className="text-xs text-content-subtle">&middot;</span>
                     <span className="text-xs text-content-muted">
-                      Status: {p.status}
+                      Status: {p.health ?? "unknown"}
                     </span>
                   </div>
                 </div>
@@ -757,7 +757,7 @@ function deepMerge<T>(base: T, override: Partial<T>): T {
     return (override !== undefined ? override : base) as T;
   }
   const out: Record<string, unknown> = Array.isArray(base)
-    ? [...(base as unknown[])]
+    ? [...(base as unknown[])] as unknown as Record<string, unknown>
     : { ...(base as Record<string, unknown>) };
   for (const key of Object.keys(override ?? {})) {
     const bv = (base as Record<string, unknown>)[key];

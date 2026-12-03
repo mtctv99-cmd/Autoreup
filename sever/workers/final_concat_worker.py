@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import shutil
 import uuid
@@ -291,14 +292,9 @@ class FinalConcatWorker(StageWorkerBase):
                     except OSError:
                         pass
 
-        full_series_path = ""
-        if stage_input.content_type == "short_film" and stage_input.series_key:
-            full_series_path = await self._concat_short_film_series(stage_input)
-
         return FinalConcatOutput(
             job_id=stage_input.job_id,
             final_video_path=stage_input.output_path,
-            full_series_video_path=full_series_path,
             language=stage_input.language,
         )
 
@@ -464,7 +460,7 @@ class FinalConcatWorker(StageWorkerBase):
         # Per-series lock so N episodes' final_concat racing the same series
         # converge to one concat instead of N parallel ffmpeg jobs.
         lock_id = f"{stage_input.series_key}:{stage_input.language}"
-        acquired = await self._blackboard.acquire_lock("full_series", lock_id, self.worker_id, ttl=600)
+        acquired = await self._blackboard.acquire_lock("full_series", lock_id, self.worker_id, ttl=7200)
         if not acquired:
             logger.info("final_concat: series %s full_series concat already in progress by another worker", stage_input.series_key)
             return ""
@@ -479,7 +475,13 @@ class FinalConcatWorker(StageWorkerBase):
                 if int(ep["_episode_number"]) not in excluded
                 and (ep.get(f"final_video_path:{lang}") or ep.get("final_video_path", ""))
             ]
-            success = await self._ffmpeg.concat_videos(episode_paths, output_path, reencode=False)
+            temporary = f"{output_path}.{uuid.uuid4().hex}.tmp.mp4"
+            try:
+                success = await self._ffmpeg.concat_videos(episode_paths, temporary, reencode=False)
+                if success:
+                    os.replace(temporary, output_path)
+            finally:
+                Path(temporary).unlink(missing_ok=True)
             if not success:
                 raise RuntimeError(f"short film series concat failed for {stage_input.series_key} lang={stage_input.language}")
             return output_path
@@ -587,6 +589,21 @@ class FinalConcatWorker(StageWorkerBase):
             fields[full_series_field] = output.full_series_video_path
             await self._persist_short_film_full_series(output.job_id, output.full_series_video_path, lang)
         await self._blackboard.set_job_fields(output.job_id, fields)
+
+        # Readiness must see this episode's persisted path, including on its first run.
+        job_data = await self._blackboard.get_job_fields(output.job_id)
+        series_key = job_data.get("series_key") or job_data.get("source_id")
+        if self._content_type(job_data) == "short_film" and series_key:
+            stage_input = FinalConcatInput(
+                job_id=output.job_id, chunk_paths=[], output_path=output.final_video_path,
+                content_type="short_film", series_key=series_key, language=lang,
+            )
+            full_path = await self._concat_short_film_series(stage_input)
+            if full_path:
+                output.full_series_video_path = full_path
+                field = lang_field("full_series_video_path", lang)
+                await self._blackboard.set_job_fields(output.job_id, {field: full_path})
+                await self._persist_short_film_full_series(output.job_id, full_path, lang)
 
         # persist_done runs before _mark_stage_done, so treat this language as
         # DONE for the completion check.  Keep the release limited to the

@@ -20,6 +20,17 @@ TTS_SERVICE_PATH = REPO_ROOT / "services" / "tts_service.py"
 TTS_WORKER_PATH = REPO_ROOT / "workers" / "tts_worker.py"
 
 _ALLOWED_DIRECT_REDIS_MUTATIONS = {
+    # Observer terminal cleanup only clears its own alert deferral counter.
+    (OBSERVER_WORKER_PATH, "cleanup_failed_jobs", "PipelineObserverWorker", "delete"),
+    # Thumbnail owns its renewable generation lock, claim lease and cover metadata.
+    (REPO_ROOT / "workers" / "thumbnail_worker.py", "generate_ai_thumbnail_for_job", None, "set"),
+    (REPO_ROOT / "workers" / "thumbnail_worker.py", "generate_ai_thumbnail_for_job", None, "hset"),
+    (REPO_ROOT / "workers" / "thumbnail_worker.py", "run", "ThumbnailWorker", "set"),
+    (REPO_ROOT / "workers" / "thumbnail_worker.py", "run", "ThumbnailWorker", "delete"),
+    # Broker owns browser-profile leases; reconciler owns its TTL-scoped throttle.
+    (REPO_ROOT / "services" / "browser_broker.py", "acquire", None, "set"),
+    (REPO_ROOT / "services" / "browser_broker.py", "reconcile", None, "delete"),
+    (REPO_ROOT / "recovery" / "tts_gap_reconciler.py", "reconcile_active_jobs", None, "set"),
     # NVENC OOM cooldown flag: a host-level throttle, not pipeline job state.
     (FFMPEG_PATH, "_set_nvenc_oom_cooldown", "FFmpegRunner", "set"),
     (BLACKBOARD_PATH, "create_inflight", "BlackboardClient", "set"),

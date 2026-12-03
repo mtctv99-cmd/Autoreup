@@ -19,7 +19,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
-from sever.config.static import get_max_concurrent_uploads
+from sever.config.static import get_max_concurrent_uploads, get_max_concurrent_api_uploads, get_max_concurrent_browser_uploads
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
@@ -388,6 +388,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._active_reservation_tokens: dict[str, str] = {}
         self._max_concurrent_uploads = get_max_concurrent_uploads()
         self._upload_semaphore: asyncio.Semaphore | None = None
+        self._api_upload_semaphore: asyncio.Semaphore | None = None
+        self._active_upload_tasks: dict[Path, tuple[str, asyncio.Task]] = {}
         # Series-block watch: key -> first cycle the block was seen. Warns once
         # per key when the block outlives SERIES_BLOCK_WARN_SECONDS; keys are
         # forgotten as soon as the entry is no longer blocked.
@@ -405,9 +407,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._running = True
         while self._running:
             drain = await self._drain_requested()
-            await self.process_once(claim_new=not drain)
+            await self.process_once(claim_new=not drain, wait_for_uploads=False)
             await self._update_drain_ack(drain)
             await asyncio.sleep(self._scan_interval_seconds)
+        if self._active_upload_tasks:
+            await asyncio.gather(*(task for _, task in self._active_upload_tasks.values()), return_exceptions=True)
 
     async def _drain_requested(self) -> bool:
         """Return True while the operator-requested drain key exists.
@@ -422,6 +426,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
 
     def _has_inflight_uploads(self) -> bool:
+        if any(not task.done() for _, task in getattr(self, "_active_upload_tasks", {}).values()):
+            return True
         if self._active_reservation_tokens:
             return True
         try:
@@ -448,14 +454,23 @@ class UploadQueueWorker(WorkerRuntimeBase):
         except Exception:
             logger.warning("upload_queue: drain ack update failed", exc_info=True)
 
-    async def process_once(self, *, claim_new: bool = True) -> int:
+    async def process_once(self, *, claim_new: bool = True, wait_for_uploads: bool = True) -> int:
         processed = 0
+        for path, (_, task) in list(self._active_upload_tasks.items()):
+            if task.done():
+                del self._active_upload_tasks[path]
+                try:
+                    processed += bool(task.result())
+                except asyncio.CancelledError:
+                    logger.warning("upload_queue: interrupted upload retained for reconciliation: %s", path)
+                except Exception:
+                    logger.exception("upload_queue: background upload failed for %s", path)
 
         # Auto-compact pending schedules per channel so slots stay continuous without gaps
         base = getattr(self, "_base", None)
         if base and base.exists():
             for p_dir in base.glob("*/pending"):
-                if p_dir.is_dir():
+                if p_dir.is_dir() and not any(path.parent.parent.name == p_dir.parent.name for path in self._active_upload_tasks):
                     try:
                         compact_channel_pending(base, p_dir.parent.name)
                     except Exception as exc:
@@ -466,7 +481,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # Track which channels are already busy with an upload in this cycle.
         # We only want at most one active upload per channel to avoid
         # browser profile / session contention.
-        busy_channels = set()
+        busy_channels = {path.parent.parent.name for path in self._active_upload_tasks}
 
         manifests = []
         for entry_dir in entry_dirs:
@@ -497,6 +512,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
             channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
 
             if entry_dir.parent.name == "uploading":
+                if any(path.parent.parent.name == entry_dir.parent.parent.name
+                       for path in self._active_upload_tasks):
+                    busy_channels.add(channel_id)
+                    continue
                 # If it's stale, recover it. If not, it marks the channel as busy.
                 if self._recover_stale_uploading_entry(entry_dir, manifest):
                     processed += 1
@@ -580,6 +599,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         channel_pending: dict[str, list[tuple[Path, dict[str, Any]]]] = defaultdict(list)
         for entry_dir, manifest in manifests:
+            if entry_dir in self._active_upload_tasks:
+                continue
             if entry_dir.parent.name != "pending":
                 continue
             channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
@@ -697,15 +718,31 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._prune_series_block_watch(blocked_keys)
 
         if self._upload_semaphore is None:
-            self._upload_semaphore = asyncio.Semaphore(self._max_concurrent_uploads)
+            self._upload_semaphore = asyncio.Semaphore(get_max_concurrent_browser_uploads())
+        if self._api_upload_semaphore is None:
+            self._api_upload_semaphore = asyncio.Semaphore(get_max_concurrent_api_uploads())
 
         async def _run_guarded(d: Path) -> bool:
             assert self._upload_semaphore is not None
-            async with self._upload_semaphore:
+            manifest = self._read_manifest(d)
+            semaphore = self._api_upload_semaphore if str(manifest.get("platform") or "").lower() == "youtube" else self._upload_semaphore
+            async with semaphore:
                 return await self._process_entry(d)
 
-        results = await asyncio.gather(*(_run_guarded(d) for d in pending_dirs))
-        processed += sum(1 for r in results if r)
+        if wait_for_uploads:
+            results = await asyncio.gather(*(_run_guarded(d) for d in pending_dirs))
+            processed += sum(1 for r in results if r)
+        else:
+            # Refill independent API/browser pools every scan; never wait for the
+            # slowest browser before discovering the next API upload.
+            limits = {"api": get_max_concurrent_api_uploads(), "browser": get_max_concurrent_browser_uploads()}
+            used = {pool: sum(p == pool for p, _ in self._active_upload_tasks.values()) for pool in limits}
+            for path in pending_dirs:
+                pool = "api" if str(self._read_manifest(path).get("platform") or "").lower() == "youtube" else "browser"
+                if used[pool] >= limits[pool]:
+                    continue
+                used[pool] += 1
+                self._active_upload_tasks[path] = (pool, asyncio.create_task(_run_guarded(path)))
 
         # Cleanup old upload logs (>7 days)
         try:
@@ -1660,7 +1697,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if uploading_dir is None:
             # Move failed — release the profile reservation so other uploads
             # on this profile are not blocked for the full 30min TTL.
-            if profile_id:
+            if profile_id and str(pre_manifest.get("platform") or "").lower() != "youtube":
                 await self._close_browser_profile(profile_id, keep_alive=True)
             return False
 
@@ -1690,8 +1727,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
             # Only close browsers we actually started: one pre-opened by the
             # API/session-sync (already listening before our upload) is not
             # ours to kill — just release the reservation.
-            browser_was_running = await self._browser_was_running_before(profile_id)
             platform = str(manifest.get("platform") or "").lower()
+            browser_was_running = (
+                await self._browser_was_running_before(profile_id) if platform != "youtube" else False
+            )
             keep_alive = platform == "facebook" or browser_was_running
             refresh_task: asyncio.Task | None = None
             try:
@@ -1755,7 +1794,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         await refresh_task
                     except asyncio.CancelledError:
                         pass
-                if profile_id:
+                if profile_id and platform != "youtube":
                     # A failed Facebook upload must not leave its browser
                     # holding the profile: liveness then reports "busy" and
                     # every later attempt of that channel is refused.

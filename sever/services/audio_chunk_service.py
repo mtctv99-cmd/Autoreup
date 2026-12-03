@@ -328,7 +328,7 @@ class AudioChunkService:
             )
             try:
                 _, stderr = await asyncio.wait_for(proc.communicate(), timeout=600)
-            except Exception:
+            except BaseException:
                 if proc.returncode is None:
                     try:
                         proc.kill()

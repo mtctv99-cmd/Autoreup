@@ -443,7 +443,8 @@ def test_download_worker_load_input_uses_job_reader_and_resolves_cookie() -> Non
     )
 
 
-def test_download_worker_execute_stage_delegates_to_adapter() -> None:
+def test_download_worker_execute_stage_delegates_to_adapter(monkeypatch) -> None:
+    monkeypatch.setattr("sever.workers.download_worker.get_download_speed", lambda: 0.9)
     redis = _FakeRedis()
     adapter = _RecordingDownloadAdapter()
     worker = _worker_without_init(DownloadWorker, redis)

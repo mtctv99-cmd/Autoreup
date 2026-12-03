@@ -245,7 +245,8 @@ async def test_download_uses_runtime_bilibili_tier_config(monkeypatch: pytest.Mo
 
 
 @pytest.mark.asyncio
-async def test_download_applies_default_speed_after_fetch(tmp_path: Path) -> None:
+async def test_download_applies_default_speed_after_fetch(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr("sever.workers.download_worker.get_download_speed", lambda: 0.9)
     redis = _FakeRedis()
     worker = _download_worker(redis)
     stage_input = SimpleNamespace(
@@ -256,6 +257,9 @@ async def test_download_applies_default_speed_after_fetch(tmp_path: Path) -> Non
         cookie_path=None,
         profile_id=None,
         estimated_duration=None,
+        source_provider=None,
+        series_mode=None,
+        video_identity=None,
     )
 
     output = await worker.execute_stage(stage_input)

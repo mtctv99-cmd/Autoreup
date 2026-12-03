@@ -102,6 +102,7 @@ def test_private_state_permissions_and_symlinks(tmp_path):
 def test_lock_blocks_cooperating_upload(setup_upload):
     run, google, video = setup_upload
     lock = sqlite3.connect(str(video.parent / "upload.db") + ".lock", timeout=0)
+    (video.parent / "upload.db.lock").chmod(0o600)
     try:
         lock.execute("BEGIN EXCLUSIVE")
         with pytest.raises(UploadError, match="already in use"):
@@ -194,11 +195,11 @@ def test_upload_resume_after_lost_chunk_response(setup_upload):
 def test_initiating_state_restarts_instead_of_parking(setup_upload):
     run, google, _ = setup_upload
     google.fail_init = True
-    with pytest.raises(TimeoutError):
+    with pytest.raises(UploadError, match="Session creation outcome unknown"):
         run()
     # Still failing: the state must be dropped, not turned into a permanent
     # "reconcile manually" park, so the retry simply tries to initiate again.
-    with pytest.raises(TimeoutError):
+    with pytest.raises(UploadError, match="Session creation outcome unknown"):
         run()
     google.fail_init = False
     assert run()["id"] == "video"
@@ -251,7 +252,7 @@ def test_public_initiating_state_restarts_instead_of_parking(setup_upload):
     run, google, _ = setup_upload
     google.privacy = "public"
     google.fail_init = True
-    with pytest.raises(TimeoutError):
+    with pytest.raises(UploadError, match="Session creation outcome unknown"):
         run(publish_at=None)
     google.fail_init = False
     assert run(publish_at=None)["id"] == "video"

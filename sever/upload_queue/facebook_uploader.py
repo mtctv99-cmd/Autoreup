@@ -196,15 +196,12 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     )
                     return seen
 
-            # Best-effort dedup (idempotency): check whether a reel with this
-            # caption was already published — including scheduled uploads and
-            # retries. A previous attempt may have published while its
-            # confirmation timed out; re-uploading then creates a duplicate.
-            if caption:
-                existing = self._video_already_uploaded(page_target, caption)
-                if existing is not None:
-                    self.logger.info("facebook_uploader: video already uploaded — skipping duplicate upload")
-                    return existing
+            # Caption/slot matches cannot identify a video. Only the file-hash ledger
+            # above may deduplicate a completed upload. Capture existing post IDs
+            # in a separate tab so verification cannot mistake an old row for ours.
+            self._scheduled_before_ids = None
+            if privacy == "schedule" or scheduled_time:
+                self._scheduled_before_ids = self._capture_scheduled_ids(page_target)
 
             # Step 2: Upload File
             self.execute_step(
@@ -599,97 +596,15 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 f"Failing closed to prevent false-positive done and duplicate uploads."
             )
 
-        # Public (immediate) publish flow:
+        # A generic landing page, async-processing dialog, or caption match on
+        # the wall is not proof this video was posted. Accept only a concrete
+        # post URL from the submission confirmation; otherwise retain and park.
         popup_res = self._click_publish_confirmation_popup()
-        if popup_res and "reels_composer" not in popup_res.lower():
-            self.logger.info("facebook_uploader: publish confirmed via confirmation popup (url=%s)", popup_res)
+        if popup_res and self._scheduled_post_id(popup_res):
             return popup_res
-
-        file_size = int(getattr(self, "_active_video_size_bytes", 0) or 0)
-        publish_timeout = 600 if file_size > 500 * 1024 * 1024 else 180
-        if publish_timeout > 180:
-            self.logger.info(
-                "facebook_uploader: large video (%d MB), allowing %ds for publish confirmation",
-                file_size // (1024 * 1024), publish_timeout,
-            )
-        published_url = self._wait_publish_success(page_target, timeout_seconds=publish_timeout)
-        self._dismiss_processing_notification()
-        if not published_url and self._page is not None:
-            self.logger.info("facebook_uploader: no post URL yet, waiting 15s for late url render...")
-            time.sleep(15)
-            published_url = self._extract_post_url(page_target)
-
-        # Immediate check in composer BEFORE any wall scrape navigation:
-        # Check if page navigated away from composer or if FB accepted async in composer DOM
-        if not published_url and self._page is not None:
-            try:
-                cur_url = self._page.url.lower()
-                if "reels_composer" not in cur_url and ("business.facebook.com" in cur_url or "facebook.com" in cur_url):
-                    self.logger.info("facebook_uploader: left composer after publish (url=%s)", cur_url)
-                    return self._page.url
-                is_accepted = self._page.evaluate("""() => {
-                    const dlgs = Array.from(document.querySelectorAll('[role="dialog"], [role="alert"], [aria-modal="true"]'));
-                    for (const d of dlgs) {
-                        const raw = d.innerText || '';
-                        const body = raw.replace(/[\\u200B-\\u200D\\uFEFF\\u034F\\u2060\\u00AD]/g, '').toLowerCase();
-                        if (body.includes('không hợp lệ') || body.includes('lỗi') || body.includes('error') || body.includes('invalid')) {
-                            continue;
-                        }
-                        if (body.includes('đang xử lý thước phim') || body.includes('sẽ đăng thước phim')
-                            || body.includes('reel is being processed') || body.includes('will post your reel')
-                            || body.includes('đang được xử lý') || body.includes('đang xử lý')
-                            || body.includes('is being processed') || body.includes('is processing')
-                            || body.includes('đã được chia sẻ') || body.includes('has been shared')
-                            || body.includes('bài viết của bạn đã được đăng') || body.includes('your post is now live')
-                            || body.includes('post has been published') || body.includes('bài viết đã được chia sẻ')) {
-                            return true;
-                        }
-                    }
-                    return false;
-                }""")
-                if is_accepted:
-                    self.logger.info("facebook_uploader: async-publish confirmation detected in modal dialog")
-                    for label in ("Xong", "Done", "Quản lý bài viết", "Xem bài viết"):
-                        try:
-                            btn = self._find_button(label)
-                            if btn and btn.is_visible():
-                                btn.click()
-                                break
-                        except Exception:
-                            pass
-                    for _ in range(8):
-                        if not hasattr(self._page, "goto"):
-                            break
-                        time.sleep(1)
-                        if "reels_composer" not in self._page.url.lower():
-                            return self._page.url
-                    return self._page.url
-            except Exception:
-                pass
-
-        if not published_url:
-            # Public upload: re-verify by scraping the page wall (reels tab and main wall)
-            verified_url = self._verify_published_on_wall(page_target, caption)
-            if verified_url:
-                self.logger.info("facebook_uploader: post URL not extracted but wall confirms publish — using verified URL: %s", verified_url)
-                return verified_url
-
-            # Fallback verify: check latest post or lack of error dialogs
-            fallback_url = self._fallback_verify_wall(page_target, caption)
-            if fallback_url:
-                self.logger.info("facebook_uploader: fallback verification confirmed publish on wall: %s", fallback_url)
-                return fallback_url
-
-            # Truly unverified: raise fail-closed so the queue parks it for manual reconciliation.
-            raise RuntimeError(
-                "Facebook publish completion could not be verified: "
-                "no post URL extracted, wall scrape returned no match, no async-publish dialog. "
-                "Failing closed to prevent duplicate uploads — reconcile manually before retry."
-            )
-
-        return published_url
-
-    # ── Playwright connect / disconnect ─────────────────────────────────────
+        raise RuntimeError(
+            "Facebook publish completion could not be verified: no correlated post ID; reconcile manually"
+        )
 
     def _ensure_page(self) -> None:
         pw = sync_playwright().start()
@@ -1766,64 +1681,70 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self.logger.debug("facebook_uploader: post-publish wall verification error: %s", exc)
         return None
 
-    def _verify_scheduled_posts(self, page_target: str, caption: str = "") -> str | None:
-        """Verify scheduled post exists in Meta Business Suite Planner/Scheduled Posts."""
-        target = getattr(self, "_active_asset_id", None) or str(page_target).strip()
-        sched_url = f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={target}"
-        if self._page is None or not hasattr(self._page, "goto") or not caption or not getattr(self, "_active_scheduled_time", None):
-            return None
+    def _scheduled_rows(self, page) -> list[dict[str, str]]:
+        rows = page.evaluate(r"""() => {
+            const norm = s => (s || '').replace(/[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+            return Array.from(document.querySelectorAll('table tr, [role="row"]')).map(row => {
+                const links = Array.from(row.querySelectorAll('a[href]')).map(a => a.href);
+                const url = links.find(h => /\/(?:reel|videos|posts)\/\d+/.test(h) || /[?&]story_fbid=\d+/.test(h));
+                return {text: norm(row.innerText), url: url || ''};
+            });
+        }""")
+        return rows if isinstance(rows, list) else []
+
+    @staticmethod
+    def _scheduled_post_id(url: str) -> str:
+        from urllib.parse import urlparse
+        host = (urlparse(str(url)).hostname or "").lower()
+        if host != "facebook.com" and not host.endswith(".facebook.com"):
+            return ""
+        match = re.search(r"/(?:reel|videos|posts)/(\d+)|[?&]story_fbid=(\d+)", str(url))
+        return (match.group(1) or match.group(2)) if match else ""
+
+    def _capture_scheduled_ids(self, page_target: str) -> set[str] | None:
+        probe = None
         try:
-            self._page.goto(sched_url, timeout=20000, wait_until="domcontentloaded")
+            target = getattr(self, "_active_asset_id", None) or str(page_target).strip()
+            probe = self._page.context.new_page()
+            probe.goto(f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={target}",
+                       timeout=20000, wait_until="networkidle")
+            rows = self._scheduled_rows(probe)
+            # Rows without stable IDs make the baseline incomplete: fail closed.
+            if any(not self._scheduled_post_id(row.get("url", "")) for row in rows if re.search(r"\d{1,2}:\d{2}", row.get("text", ""))):
+                return None
+            return {self._scheduled_post_id(row.get("url", "")) for row in rows} - {""}
+        except Exception:
+            self.logger.warning("Cannot capture scheduled-post identity baseline", exc_info=True)
+            return None
+        finally:
+            if probe is not None:
+                probe.close()
+
+    def _verify_scheduled_posts(self, page_target: str, caption: str = "") -> str | None:
+        """Accept only a new identified row with the full caption and requested slot."""
+        baseline = getattr(self, "_scheduled_before_ids", None)
+        if baseline is None or self._page is None or not caption:
+            return None
+        target = getattr(self, "_active_asset_id", None) or str(page_target).strip()
+        try:
+            dt = datetime.fromisoformat(str(self._active_scheduled_time).replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
+            date = f"{dt.day} Tháng {dt.month}".lower()
+            slot = f"{dt.hour:02d}:{dt.minute:02d}"
+            clean = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption)
+            key = re.sub(r'\s+', ' ', clean).strip().lower()
+            self._page.goto(f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={target}",
+                            timeout=20000, wait_until="domcontentloaded")
             time.sleep(3)
             self._dismiss_all_popups()
-
-            sched_time = getattr(self, "_active_scheduled_time", None)
-            target_date_str = ""
-            target_time_str = ""
-            if sched_time:
-                try:
-                    dt = datetime.fromisoformat(str(sched_time).replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
-                    target_date_str = f"{dt.day} Tháng {dt.month}"
-                    target_time_str = f"{dt.hour:02d}:{dt.minute:02d}"
-                except Exception:
-                    pass
-
-            clean_cap = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption) if caption else ""
-            key = dedup_key(clean_cap, 40) if clean_cap else ""
-            if not key or not target_date_str or not target_time_str:
-                return None
-
-            counts = self._page.evaluate(r"""(args) => {
-                const { key, target_date, target_time } = args;
-                const rows = Array.from(document.querySelectorAll('table tr, [role="row"]'));
-                let captionHit = 0;
-                let slotRows = 0;
-                for (const r of rows) {
-                    const text = (r.innerText || '').toLowerCase();
-                    const dateOk = !target_date || text.includes(target_date.toLowerCase());
-                    const timeOk = !target_time || text.includes(target_time) || text.includes(target_time.replace(/^0/, ''));
-                    if (dateOk && timeOk && /\d{1,2}:\d{2}/.test(text)) slotRows += 1;
-                    const captionOk = key && (text.includes(key) || (key.length >= 25 && text.includes(key.slice(0, 25))));
-                    if (captionOk && dateOk && timeOk) captionHit += 1;
-                }
-                return { captionHit, slotRows };
-            }""", {"key": key, "target_date": target_date_str, "target_time": target_time_str})
-
-            # The table often shows the generic title "Thước phim của bạn" and cuts
-            # long captions, so a caption match alone misses our own post — and a
-            # missed verification made the worker re-upload, which is what produced
-            # the duplicate scheduled reels. A row in the exact slot is proof enough.
-            if counts.get("captionHit") or counts.get("slotRows"):
-                self.logger.info(
-                    "facebook_uploader: verified post in Business Suite scheduled posts table (%s %s, captionHit=%s, slotRows=%s)",
-                    target_date_str, target_time_str, counts.get("captionHit"), counts.get("slotRows"),
-                )
-                return sched_url
-
-            self.logger.warning("facebook_uploader: post NOT found in scheduled posts table (%s %s, key=%s)", target_date_str, target_time_str, key)
-            return None
-        except Exception as exc:
-            self.logger.warning("facebook_uploader: scheduled posts verify error: %s", exc)
+            matches = {}
+            for row in self._scheduled_rows(self._page):
+                text, url = row.get("text", ""), row.get("url", "")
+                post_id = self._scheduled_post_id(url)
+                if post_id and post_id not in baseline and key in text and date in text and slot in text:
+                    matches[post_id] = url
+            return next(iter(matches.values())) if len(matches) == 1 else None
+        except Exception:
+            self.logger.warning("Cannot correlate scheduled upload to a new post", exc_info=True)
             return None
 
     def _fallback_verify_wall(self, page_target: str, caption: str = "") -> str | None:

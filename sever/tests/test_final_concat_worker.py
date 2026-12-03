@@ -24,6 +24,8 @@ def _worker(redis: _FakeRedis) -> FinalConcatWorker:
     worker.stage = "final_concat"
     worker.queue_name = "queue:final_concat"
     worker.worker_id = "final-concat-test"
+    worker._resolve_sticker_config = AsyncMock(return_value=None)
+    worker._resolve_ai_badge_config = AsyncMock(return_value=None)
     worker._inflight_ttl = 60
     return worker
 
@@ -46,14 +48,16 @@ async def test_final_concat_loads_overlay_chunks_in_order(tmp_path: Path) -> Non
 
 
 @pytest.mark.asyncio
-async def test_final_concat_persists_final_and_emits_publish() -> None:
+async def test_final_concat_persists_final_and_emits_publish(tmp_path: Path) -> None:
     redis = _FakeRedis()
     worker = _worker(redis)
-    await worker.persist_done(FinalConcatOutput("job-1", "/tmp/final.mp4"))
-    await worker.emit_next(FinalConcatOutput("job-1", "/tmp/final.mp4"))
+    final_path = tmp_path / "final.mp4"
+    final_path.write_bytes(b"video")
+    await worker.persist_done(FinalConcatOutput("job-1", str(final_path)))
+    await worker.emit_next(FinalConcatOutput("job-1", str(final_path)))
 
     job = await redis.hgetall(job_key("job-1"))
-    assert job[b"final_video_path"] == b"/tmp/final.mp4"
+    assert job[b"final_video_path"] == str(final_path).encode()
     worker._queue_consumer.enqueue.assert_awaited_once_with(
         "queue:publish",
         {"job_id": "job-1", "item_id": "job-1:vi", "language": "vi"},
@@ -158,10 +162,12 @@ async def test_final_concat_skips_speed_when_one(tmp_path: Path, monkeypatch: py
 
 
 @pytest.mark.asyncio
-async def test_persist_done_releases_pipeline_slot_when_all_langs_done() -> None:
+async def test_persist_done_releases_pipeline_slot_when_all_langs_done(tmp_path: Path) -> None:
     """persist_done removes job from pipeline:active_jobs when all target languages finished."""
     redis = _FakeRedis()
     worker = _worker(redis)
+    final_path = tmp_path / "final.mp4"
+    final_path.write_bytes(b"video")
 
     # Job has 2 target languages; "th" already done, now "vi" finishing
     await redis.sadd(pipeline_active_jobs_key(), "job-multi")
@@ -170,17 +176,19 @@ async def test_persist_done_releases_pipeline_slot_when_all_langs_done() -> None
         "final_concat_state:th": StageState.DONE.value,
     })
 
-    await worker.persist_done(FinalConcatOutput("job-multi", "/tmp/final_vi.mp4", language="vi"))
+    await worker.persist_done(FinalConcatOutput("job-multi", str(final_path), language="vi"))
 
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"job-multi" not in members
 
 
 @pytest.mark.asyncio
-async def test_persist_done_keeps_slot_when_other_lang_pending() -> None:
+async def test_persist_done_keeps_slot_when_other_lang_pending(tmp_path: Path) -> None:
     """persist_done keeps job in pipeline:active_jobs when another language hasn't finished."""
     redis = _FakeRedis()
     worker = _worker(redis)
+    final_path = tmp_path / "final.mp4"
+    final_path.write_bytes(b"video")
 
     await redis.sadd(pipeline_active_jobs_key(), "job-partial")
     await redis.hset(job_key("job-partial"), mapping={
@@ -188,23 +196,25 @@ async def test_persist_done_keeps_slot_when_other_lang_pending() -> None:
         # th NOT done yet
     })
 
-    await worker.persist_done(FinalConcatOutput("job-partial", "/tmp/final_vi.mp4", language="vi"))
+    await worker.persist_done(FinalConcatOutput("job-partial", str(final_path), language="vi"))
 
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"job-partial" in members
 
 
 @pytest.mark.asyncio
-async def test_persist_done_releases_slot_single_lang() -> None:
+async def test_persist_done_releases_slot_single_lang(tmp_path: Path) -> None:
     """Single-language job releases slot immediately on persist_done."""
     redis = _FakeRedis()
     worker = _worker(redis)
+    final_path = tmp_path / "final.mp4"
+    final_path.write_bytes(b"video")
 
     await redis.sadd(pipeline_active_jobs_key(), "job-vi")
     # No target_languages field → defaults to ["vi"]
     await redis.hset(job_key("job-vi"), mapping={})
 
-    await worker.persist_done(FinalConcatOutput("job-vi", "/tmp/out.mp4", language="vi"))
+    await worker.persist_done(FinalConcatOutput("job-vi", str(final_path), language="vi"))
 
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"job-vi" not in members

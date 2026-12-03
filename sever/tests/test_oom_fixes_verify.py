@@ -14,7 +14,6 @@ from sever.config import static
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
 from sever.core.ffmpeg import FFmpegRunner
-from sever.scripts.clean_zombie_jobs import clean_zombie_jobs
 from sever.services.audio_chunk_service import AudioChunkService
 from sever.tests.test_blackboard import _FakeRedis
 
@@ -121,6 +120,9 @@ async def test_f6_audit_ltrim_cap() -> None:
 
 @pytest.mark.asyncio
 async def test_f8_clean_zombie_jobs() -> None:
+    clean_zombie_jobs = pytest.importorskip(
+        "sever.scripts.clean_zombie_jobs", reason="Optional legacy maintenance script is not shipped"
+    ).clean_zombie_jobs
     redis = _FakeRedis()
     blackboard = BlackboardClient(redis)
 

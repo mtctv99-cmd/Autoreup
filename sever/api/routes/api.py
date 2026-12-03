@@ -337,7 +337,8 @@ def _now_iso() -> str:
 
 @router.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    from sever.version import APP_VERSION
+    return {"status": "ok", "version": APP_VERSION}
 
 
 @router.post("/sources/preview", response_model=ApiResponse[dict[str, Any]])

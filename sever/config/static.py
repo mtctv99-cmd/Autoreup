@@ -590,6 +590,26 @@ def get_max_concurrent_uploads() -> int:
         return 1
 
 
+def get_sever_provider_api_key() -> str:
+    return os.getenv("SEVER_PROVIDER_API_KEY", "").strip()
+
+
+def get_max_concurrent_api_uploads() -> int:
+    """API transfers have their own budget so a browser cannot block them."""
+    try:
+        return max(1, int(os.getenv("SEVER_MAX_CONCURRENT_API_UPLOADS", "1")))
+    except (ValueError, TypeError):
+        return 1
+
+
+def get_max_concurrent_browser_uploads() -> int:
+    """Preserve the legacy browser budget unless explicitly overridden."""
+    try:
+        return max(1, int(os.getenv("SEVER_MAX_CONCURRENT_BROWSER_UPLOADS", str(get_max_concurrent_uploads()))))
+    except (ValueError, TypeError):
+        return get_max_concurrent_uploads()
+
+
 def get_max_active_pipeline_jobs() -> int:
     """Return max active pipeline jobs allowed concurrently (default 3)."""
     raw = os.getenv("SEVER_MAX_ACTIVE_PIPELINE_JOBS", "3").strip()

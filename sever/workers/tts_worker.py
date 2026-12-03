@@ -351,21 +351,18 @@ class TTSWorker(StageWorkerBase):
             return True
         return False
 
+    async def _wait_for_overlay_capacity(self) -> None:
+        """Gate both synthesis routes while their inflight renewal stays active."""
+        max_q = get_backpressure_chunk_threshold()
+        while getattr(self, "_running", True):
+            q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
+            if q_len < max_q:
+                return
+            await asyncio.sleep(1.0)
+        raise asyncio.CancelledError()
+
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
-        # Backpressure: if downstream overlay_chunk queue is saturated, wait before producing more TTS
-        try:
-            max_q = get_backpressure_chunk_threshold()
-            while getattr(self, "_running", True):
-                q_len = await self._blackboard.redis_client.llen("queue:overlay_chunk")
-                if q_len < max_q:
-                    break
-                logger.info(
-                    "tts_worker: overlay_chunk queue saturated (%d >= %d) — waiting before generating audio for %s",
-                    q_len, max_q, stage_input.job_id,
-                )
-                await asyncio.sleep(10.0)
-        except Exception:
-            pass
+        await self._wait_for_overlay_capacity()
 
         if not stage_input.text.strip() or self._is_effect_text(stage_input.text):
             logger.info("tts_worker: empty/effect text for segment %d:%d, generating silence",
@@ -767,6 +764,8 @@ class TTSWorker(StageWorkerBase):
 
             if not synthesis_items:
                 return
+
+            await self._wait_for_overlay_capacity()
 
             # Batch synthesis via TTSAdapter
             batch_tuples = [

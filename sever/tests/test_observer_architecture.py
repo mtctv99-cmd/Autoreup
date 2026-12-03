@@ -185,6 +185,13 @@ def _is_allowed_observer_delete(node: ast.Call) -> bool:
             return True
         if isinstance(key_arg, ast.Name) and "deferral" in key_arg.id:
             return True
+        # Terminal cleanup builds the same observer-owned deferral key inline.
+        if isinstance(key_arg, ast.JoinedStr) and key_arg.values:
+            first = key_arg.values[0]
+            if (isinstance(first, ast.FormattedValue)
+                    and isinstance(first.value, ast.Name)
+                    and first.value.id == "_DEFERRAL_KEY_PREFIX"):
+                return True
     return False
 
 

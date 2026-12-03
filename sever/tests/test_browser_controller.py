@@ -759,3 +759,15 @@ def test_ensure_display_env_replaces_dead_display(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr("os.path", fake_path)
     _ensure_display_env()
     assert fake_env["DISPLAY"] == ":1"
+
+
+@pytest.mark.parametrize("display", [None, "", "  "])
+def test_ensure_display_env_discovers_missing_display(monkeypatch, display):
+    from sever.browser_controller.worker import _ensure_display_env
+    fake_env = {"XAUTHORITY": "/tmp/xauth"}
+    if display is not None:
+        fake_env["DISPLAY"] = display
+    monkeypatch.setattr("os.environ", fake_env)
+    monkeypatch.setattr("os.path", SimpleNamespace(exists=lambda p: p == "/tmp/.X11-unix/X1"))
+    _ensure_display_env()
+    assert fake_env["DISPLAY"] == ":1"

@@ -92,55 +92,16 @@ def build_create_job_fields(
 
 
 async def prepare_iqiyi_job_fields(job_id: str, source_url: str, series_mode: str | None) -> dict[str, str]:
-    """iQIYI provider tải/remux + ffprobe; pipeline bắt đầu từ watermark.
-
-    download_type vẫn là 'video', chỉ có flag series_mode='merge' đổi behaviour.
-    """
-    from sever.config.static import allocate_job_output_dir
-    from sever.services.iqiyi_source_service import (
-        IqiyiSourceService,
-        album_identity,
-        episode_identity,
-    )
-
-    provider = IqiyiSourceService()
-    series = await provider.get_series(source_url)
-    album_id = str(series["album_id"])
-    episodes = series["episodes"]
-    output_dir = str(allocate_job_output_dir(f"{job_id}_iqiyi"))
-    merge = (series_mode or "").strip().lower() == "merge"
-
-    if merge:
-        media = await provider.download_series(source_url, output_dir, series_mode="merge", episodes=episodes)
-        identity = album_identity(album_id)
-        episode_number = 0
-        title = series.get("title") or identity
-    else:
-        if not episodes:
-            raise RuntimeError("iQIYI: no episodes found")
-        episode = episodes[0]
-        media = await provider.download_episode(episode, output_dir)
-        episode_number = int(episode["episode"])
-        identity = episode_identity(album_id, episode_number)
-        title = episode.get("title") or series.get("title") or identity
-
+    """Tag the provider; metadata and media work belong to the normal workers."""
+    mode = (series_mode or "episode").strip().lower()
+    if mode not in {"episode", "merge"}:
+        raise HTTPException(status_code=422, detail="Unsupported iQIYI series mode")
     return {
-        "video_url": source_url,
-        "video_path": str(media["file"]),
-        "output_dir": output_dir,
-        "duration": str(media["duration_s"]),
-        "title": title,
-        "metadata_state": "done",
-        "download_state": "done",
-        "series_key": album_identity(album_id),
-        "video_identity": identity,
-        "episode_number": str(episode_number),
         "source_type": "iqiyi",
         "source_kind": "iqiyi",
+        "source_provider": "iqiyi",
         "platform": "iqiyi",
-        "album_id": album_id,
-        "series_mode": "merge" if merge else "episode",
-        "iqiyi_episode_count": str(len(episodes)),
+        "series_mode": mode,
     }
 
 

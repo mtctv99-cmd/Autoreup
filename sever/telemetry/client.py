@@ -77,17 +77,17 @@ async def track(
         logger.error("Amplitude track error: event=%s error=%s", event_name, exc)
 
 
-async def track_batch(events: list[dict[str, Any]]) -> None:
+async def track_batch(events: list[dict[str, Any]]) -> bool:
     """Send multiple events to Amplitude in a single batch.
 
     Args:
         events: List of event dicts with keys: event_name, properties, user_id (optional)
     """
     if not AMPLITUDE_ENABLED or not AMPLITUDE_API_KEY:
-        return
+        return True
 
     if not events:
-        return
+        return True
 
     amplitude_events = []
     for event in events:
@@ -95,7 +95,8 @@ async def track_batch(events: list[dict[str, Any]]) -> None:
             "user_id": event.get("user_id") or get_user_id(),
             "event_type": event["event_name"],
             "event_properties": event.get("properties", {}),
-            "time": int(datetime.now(timezone.utc).timestamp() * 1000),
+            "time": event.get("time") or int(datetime.now(timezone.utc).timestamp() * 1000),
+            **({"insert_id": event["insert_id"]} if event.get("insert_id") else {}),
         })
 
     payload = {
@@ -108,6 +109,7 @@ async def track_batch(events: list[dict[str, Any]]) -> None:
             response = await client.post(AMPLITUDE_BATCH_URL, json=payload)
             if response.status_code == 200:
                 logger.debug("Amplitude batch sent: %d events", len(events))
+                return True
             else:
                 logger.warning(
                     "Amplitude batch failed: status=%s count=%d response=%s",
@@ -115,3 +117,5 @@ async def track_batch(events: list[dict[str, Any]]) -> None:
                 )
     except Exception as exc:
         logger.error("Amplitude batch error: count=%d error=%s", len(events), exc)
+
+    return False

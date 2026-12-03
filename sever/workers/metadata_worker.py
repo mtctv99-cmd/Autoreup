@@ -112,6 +112,9 @@ class MetadataWorker(StageWorkerBase):
             raise ValueError(f"Job {job_id} has no video_url")
 
         platform = job_data.get("platform", "bilibili").lower()
+        from sever.services.iqiyi_source_service import detect_source_provider
+        if detect_source_provider(video_url, job_data.get("source_provider")) == "iqiyi":
+            platform = "iqiyi"
         profile_name = job_data.get("profile_name", "default")
         override = await get_worker_bilibili_profile_override("metadata")
         if override:
@@ -275,6 +278,19 @@ class MetadataWorker(StageWorkerBase):
         }
 
         job_data = await self._blackboard.get_job_fields(output.job_id)
+        raw_metadata = output.raw_metadata or {}
+        if raw_metadata.get("source_provider") == "iqiyi":
+            merge = job_data.get("series_mode") == "merge"
+            series_identity = str(raw_metadata.get("series_identity") or job_data.get("series_key") or "")
+            fields.update({
+                "platform": "iqiyi",
+                "source_provider": "iqiyi",
+                "series_key": series_identity,
+                "album_id": str(raw_metadata.get("uploader") or ""),
+                "video_identity": series_identity if merge else str(raw_metadata.get("id") or ""),
+                "episode_number": "0" if merge else str(raw_metadata.get("episode_number") or 0),
+            })
+            job_data.update(fields)
         raw_languages = job_data.get("target_languages", '["vi"]')
         try:
             target_languages = json.loads(raw_languages) if isinstance(raw_languages, str) else list(raw_languages)

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT_DIR"
 BACKEND_DIR="$ROOT_DIR/sever"
 FRONTEND_DIR="$ROOT_DIR/fontend_v3"
 
@@ -148,6 +149,18 @@ _kill_port() {
   local pids
   pids="$(lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
   [[ -z "$pids" ]] && return
+  # Refuse to signal a listener belonging to another checkout or service.
+  "$BACKEND_PYTHON" - "$ROOT_DIR" $pids <<'PY'
+import pathlib, sys, psutil
+root = pathlib.Path(sys.argv[1]).resolve()
+for value in sys.argv[2:]:
+    try:
+        cwd = pathlib.Path(psutil.Process(int(value)).cwd()).resolve()
+        if cwd not in (root, root / 'fontend_v3'):
+            raise RuntimeError(f'Port listener {value} belongs to another application: {cwd}')
+    except psutil.NoSuchProcess:
+        pass
+PY
   echo "$label port $port in use. Stopping: $pids"
   kill -TERM $pids 2>/dev/null || true
   sleep 1
@@ -174,30 +187,10 @@ if [[ ! -d "$FRONTEND_DIR/node_modules" ]]; then
   (cd "$FRONTEND_DIR" && npm install)
 fi
 
-# Close leftover terminal viewer windows and worker processes from previous runs
-# before starting new ones.  Uses ps+grep (not pkill) to avoid self-matching.
+# Reuse checkout-scoped worker ownership checks at startup and shutdown.
 orphan_cleanup() {
-  # 1. Kill terminal viewer bash processes (gnome-terminal closes on child exit)
-  local term_pids
-  term_pids="$(ps -eo pid,args | grep "sever:" | grep -v grep | awk '{print $1}' || true)" || true
-  if [[ -n "$term_pids" ]]; then
-    echo "Closing $(echo "$term_pids" | wc -w) old terminal window(s)"
-    kill -TERM $term_pids 2>/dev/null || true
-  fi
-
-  # 2. Kill orphan worker processes
-  local worker_pids
-  worker_pids="$(ps -eo pid,args | grep "sever\.runtime worker" | grep -v grep | awk '{print $1}' || true)" || true
-  if [[ -n "$worker_pids" ]]; then
-    echo "Killing $(echo "$worker_pids" | wc -w) orphan worker(s)"
-    kill -TERM $worker_pids 2>/dev/null || true
-    sleep 1
-    local survivors
-    survivors="$(ps -eo pid,args | grep "sever\.runtime worker" | grep -v grep | awk '{print $1}' || true)" || true
-    if [[ -n "$survivors" ]]; then
-      kill -KILL $survivors 2>/dev/null || true
-    fi
-  fi
+  PYTHONPATH="$ROOT_DIR${PYTHONPATH:+:$PYTHONPATH}" "$BACKEND_PYTHON" -c \
+    'from sever.control.process_manager import adopt_orphan_workers; adopt_orphan_workers()'
 }
 orphan_cleanup
 
@@ -214,27 +207,7 @@ cleanup() {
   fi
   # Give processes time to shut down gracefully (worker kill timeout is 5s)
   [[ "$killed" -eq 1 ]] && sleep 3
-  # Kill any lingering worker processes that survived parent shutdown
-  local leftover
-  leftover="$(ps -eo pid,args | grep "sever\.runtime worker" | grep -v grep | awk '{print $1}' || true)" || true
-  if [[ -n "$leftover" ]]; then
-    kill -TERM $leftover 2>/dev/null || true
-    sleep 1
-    leftover="$(ps -eo pid,args | grep "sever\.runtime worker" | grep -v grep | awk '{print $1}' || true)" || true
-    if [[ -n "$leftover" ]]; then
-      kill -KILL $leftover 2>/dev/null || true
-    fi
-  fi
-  # Close any lingering terminal viewer windows (sever workers)
-  for wid in $(xdotool search --name "sever:" 2>/dev/null); do
-    xdotool windowclose "$wid" 2>/dev/null || true
-  done
-  # Fallback: kill bash processes showing sever: titles
-  local term_pids
-  term_pids="$(ps -eo pid,args | grep "sever:" | grep -v grep | awk '{print $1}' || true)" || true
-  if [[ -n "$term_pids" ]]; then
-    kill -TERM $term_pids 2>/dev/null || true
-  fi
+  orphan_cleanup || true
   if [[ -n "${backend_pid:-}" ]]; then
     wait "$backend_pid" 2>/dev/null || true
   fi
@@ -285,8 +258,17 @@ _wait_for_backend
 echo "Starting frontend on http://$FRONTEND_HOST:$FRONTEND_PORT"
 (
   cd "$FRONTEND_DIR"
-  VITE_BACKEND_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT" \
-    npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT"
+  if [[ "${SEVER_FRONTEND_MODE:-dev}" == "production" ]]; then
+    if [[ ! -f dist/index.html ]]; then
+      echo "Production frontend is missing: build fontend_v3 before starting." >&2
+      exit 1
+    fi
+    VITE_BACKEND_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT" \
+      npm run preview -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT" --strictPort
+  else
+    VITE_BACKEND_PROXY_TARGET="http://127.0.0.1:$BACKEND_PORT" \
+      npm run dev -- --host "$FRONTEND_HOST" --port "$FRONTEND_PORT"
+  fi
 ) &
 frontend_pid=$!
 

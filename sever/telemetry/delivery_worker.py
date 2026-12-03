@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 from typing import Any
 
 import redis.asyncio as aioredis
@@ -39,11 +40,13 @@ class TelemetryDeliveryWorker:
         while self._running:
             try:
                 # Consume events from Redis Stream
-                events = await self._emitter.consume(
-                    CONSUMER_GROUP,
-                    CONSUMER_NAME,
-                    count=BATCH_SIZE,
-                )
+                events = await self._pending_events()
+                if not events:
+                    events = await self._emitter.consume(
+                        CONSUMER_GROUP,
+                        CONSUMER_NAME,
+                        count=BATCH_SIZE,
+                    )
 
                 if events:
                     await self._process_batch(events)
@@ -65,15 +68,36 @@ class TelemetryDeliveryWorker:
             # Transform PipelineEvent → Amplitude event
             amplitude_event = self._transform_event(pipeline_event)
             if amplitude_event:
+                amplitude_event["insert_id"] = f"pipeline:{msg_id}"
+                try:
+                    amplitude_event["time"] = int(datetime.fromisoformat(pipeline_event.ts.replace("Z", "+00:00")).timestamp() * 1000)
+                except (ValueError, TypeError, AttributeError, OverflowError):
+                    # Redis stream IDs retain the original enqueue time even
+                    # when an older producer wrote an invalid event timestamp.
+                    amplitude_event["time"] = int(str(msg_id).split("-", 1)[0])
                 amplitude_events.append(amplitude_event)
 
-            # Acknowledge message
+        if amplitude_events and not await track_batch(amplitude_events):
+            raise RuntimeError("Telemetry batch not accepted; retaining pending events")
+        for msg_id, _ in events:
             await self._emitter.ack(CONSUMER_GROUP, msg_id)
 
-        # Send batch to Amplitude
-        if amplitude_events:
-            await track_batch(amplitude_events)
-            logger.debug("Forwarded %d events to Amplitude", len(amplitude_events))
+    async def _pending_events(self) -> list[tuple[str, PipelineEvent]]:
+        """Replay our durable pending messages before reading new ones, including after restart."""
+        results = await self._redis.xreadgroup(CONSUMER_GROUP, CONSUMER_NAME,
+                                              {"events:pipeline": "0"}, count=BATCH_SIZE)
+        events = []
+        for _, messages in results or []:
+            for msg_id, fields in messages:
+                decoded = {(k.decode() if isinstance(k, bytes) else k):
+                           (v.decode() if isinstance(v, bytes) else v) for k, v in fields.items()}
+                mid = msg_id.decode() if isinstance(msg_id, bytes) else msg_id
+                try:
+                    events.append((mid, PipelineEvent.from_dict(decoded)))
+                except (KeyError, ValueError):
+                    logger.warning("Skipping malformed telemetry event %s", mid)
+                    await self._emitter.ack(CONSUMER_GROUP, mid)
+        return events
 
     def _transform_event(self, event: PipelineEvent) -> dict[str, Any] | None:
         """Transform PipelineEvent to Amplitude event format."""

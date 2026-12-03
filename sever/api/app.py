@@ -190,7 +190,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("sever API shutdown complete")
 
 
-app = FastAPI(title="sever API", lifespan=lifespan, redirect_slashes=False)
+from sever.version import APP_VERSION
+
+app = FastAPI(title="sever API", version=APP_VERSION, lifespan=lifespan, redirect_slashes=False)
 
 # ---------------------------------------------------------------------------
 # Security middleware

@@ -379,7 +379,7 @@ async def test_render_profile_with_no_web_default_uses_base(monkeypatch: pytest.
 
     cfg = await get_render_config("missing")
 
-    assert cfg["zoom"] == 1.0
+    assert cfg["zoom"] == 1.3
     assert cfg["workflow"] == {"mode": "tts_dubbed"}
     # remove_sub is declared in the base default and read by watermark_worker
     assert cfg["remove_sub"] is True

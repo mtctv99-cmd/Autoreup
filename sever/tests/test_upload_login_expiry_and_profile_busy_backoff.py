@@ -358,13 +358,16 @@ async def test_upload_immediately_does_not_bypass_profile_busy_backoff(tmp_path:
 
 
 @pytest.mark.asyncio
-async def test_upload_immediately_stamps_short_delay(tmp_path: Path) -> None:
+@pytest.mark.parametrize("jitter", [0.9, 1.0, 1.1])
+async def test_upload_immediately_stamps_short_delay(tmp_path: Path, monkeypatch, jitter: float) -> None:
     """Operator intent shortens the wait to one minute, not zero."""
     worker = _worker(tmp_path, _FakeRedis())
+    monkeypatch.setattr("sever.upload_queue.worker.random.uniform", lambda *_: jitter)
     manifest = {"upload_immediately": True, "profile_busy_count": "6"}
     worker._mark_profile_busy_backoff(manifest)
     delay = _parse_datetime(manifest["next_attempt_at"]) - datetime.now(tz=timezone.utc)
-    assert timedelta(seconds=55) < delay <= timedelta(seconds=75)
+    expected = int(60 * jitter)
+    assert timedelta(seconds=expected - 1) < delay <= timedelta(seconds=expected)
 
 
 def test_manual_retry_clears_profile_busy_backoff(tmp_path: Path) -> None:

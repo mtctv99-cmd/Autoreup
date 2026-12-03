@@ -331,7 +331,7 @@ class WatermarkVisionService:
             return {
                 "stable": True,
                 "regions": regions,
-                "band": {"y": top, "h": max(4, bottom - top), "center": median_center},
+                "band": {"y": top, "h": max(4, bottom - top), "center": (top + bottom) / 2.0},
                 "observations": len(observations),
             }
         finally:

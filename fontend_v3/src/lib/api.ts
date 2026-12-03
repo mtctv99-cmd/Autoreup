@@ -7,7 +7,7 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
-async function apiRequest(path: string, init?: RequestInit): Promise<unknown> {
+async function apiRequest<T = unknown>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), 30_000);
 
@@ -31,7 +31,7 @@ async function apiRequest(path: string, init?: RequestInit): Promise<unknown> {
       signal: controller.signal,
     });
 
-    if (res.status === 204) return undefined;
+    if (res.status === 204) return undefined as T;
 
     if (!res.ok) {
       let msg = `HTTP ${res.status}`;

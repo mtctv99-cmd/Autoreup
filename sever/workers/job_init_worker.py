@@ -396,131 +396,8 @@ class JobInitWorker(StageWorkerBase):
                 wants = any(flags)
         return wants
 
-    async def _skip_once_subtitle_erase(self, job_id: str, reason: str) -> None:
-        logger.info("job_init: one-pass subtitle erase skipped for %s (%s)", job_id, reason)
-        await self._blackboard.set_job_fields(job_id, {
-            "subtitle_erase_done": "false",
-            "subtitle_erase_skipped": "true",
-            "subtitle_erase_reason": reason,
-            "subtitle_erase_fp": "",
-        })
-
-    async def _ensure_once_subtitle_erase(
-        self, job_id: str, job_fields: dict[str, str], video_path: str
-    ) -> str:
-        """Erase source subtitles once, before chunking. Never fail the job."""
-        if job_fields.get("subtitle_erase_done") == "true":
-            erased = job_fields.get("subtitle_erase_path", "")
-            if erased and Path(erased).exists():
-                return erased
-            original = job_fields.get("subtitle_erase_original_path") or video_path
-            if original and Path(original).exists():
-                await self._blackboard.set_job_fields(job_id, {
-                    "video_path": original,
-                    "subtitle_erase_done": "false",
-                    "subtitle_erase_skipped": "false",
-                    "subtitle_erase_fp": "",
-                    "subtitle_erase_path": "",
-                })
-                video_path = original
-            else:
-                return video_path
-
-        if job_fields.get("subtitle_erase_skipped") == "true":
-            return video_path
-        if not video_path or not Path(video_path).exists():
-            return video_path
-
-        render_config = await get_render_config(str(job_fields.get("render_profile_id") or "0"))
-        render_config["target_aspect_ratio"] = "original"
-        subtitle_config = render_config.get("subtitle")
-        if not isinstance(subtitle_config, dict):
-            subtitle_config = {}
-        if not self._job_wants_subtitle_erase(job_fields, render_config):
-            await self._skip_once_subtitle_erase(job_id, "remove_sub_disabled")
-            return video_path
-        if not bool(subtitle_config.get("erase_once", True)):
-            await self._skip_once_subtitle_erase(job_id, "erase_once_disabled")
-            return video_path
-
-        renderer = OverlayRenderService()
-        config_for_clip = dict(render_config)
-        try:
-            src_w, src_h = await renderer._ffmpeg.get_dimensions(video_path)
-        except Exception:
-            src_w, src_h = 0, 0
-        if src_w > 0 and src_h > 0:
-            config_for_clip["_source_w"] = src_w
-            config_for_clip["_source_h"] = src_h
-
-        try:
-            vote = await WatermarkVisionService().vote_once_regions(
-                video_path=video_path,
-                frame_count=int(subtitle_config.get("guard_frames") or 6),
-                guard_y_ratio=float(subtitle_config.get("guard_y_tolerance_ratio") or 0.03),
-                guard_h_ratio=float(subtitle_config.get("guard_h_tolerance_ratio") or 0.25),
-            )
-        except Exception as exc:
-            logger.warning("job_init: once-subtitle detection failed for %s: %s", job_id, exc)
-            vote = {"stable": False, "regions": [], "reason": "detector_error"}
-
-        regions = vote.get("regions") or []
-        if not vote.get("stable") or not regions:
-            await self._skip_once_subtitle_erase(job_id, str(vote.get("reason") or "no_stable_band"))
-            return video_path
-
-        source_path = Path(video_path)
-        source_stat = source_path.stat()
-        cfg_repr = json.dumps(config_for_clip, sort_keys=True, default=str)
-        raw_fp = "|".join([
-            str(source_path),
-            str(source_stat.st_mtime_ns),
-            str(source_stat.st_size),
-            cfg_repr,
-            json.dumps(vote.get("band"), sort_keys=True),
-        ])
-        fingerprint = hashlib.sha256(raw_fp.encode("utf-8")).hexdigest()
-
-        erased_path = source_path.with_name(
-            f".{source_path.stem}.suberase.{uuid.uuid4().hex}.mp4"
-        )
-        temp_path = erased_path.with_name(f".{erased_path.name}.tmp")
-        try:
-            ok = await renderer._inpaint_video_with_telea(
-                source_video=video_path,
-                regions=regions,
-                output_path=str(temp_path),
-                render_config=config_for_clip,
-            )
-            if ok is None:
-                await self._skip_once_subtitle_erase(job_id, "no_visible_regions")
-                return video_path
-            if not ok or not temp_path.exists() or temp_path.stat().st_size <= 1024 * 1024:
-                raise RuntimeError("inpaint produced no usable file")
-            os.replace(temp_path, erased_path)
-            erased_path.with_name(f"{erased_path.name}.fp").write_text(
-                fingerprint, encoding="utf-8"
-            )
-        except Exception as exc:
-            temp_path.unlink(missing_ok=True)
-            erased_path.unlink(missing_ok=True)
-            await self._skip_once_subtitle_erase(job_id, f"inpaint_error:{exc}")
-            return video_path
-
-        await self._blackboard.set_job_fields(job_id, {
-            "video_path": str(erased_path),
-            "subtitle_erase_done": "true",
-            "subtitle_erase_skipped": "false",
-            "subtitle_erase_reason": "",
-            "subtitle_erase_fp": fingerprint,
-            "subtitle_erase_path": str(erased_path),
-            "subtitle_erase_original_path": video_path,
-        })
-        logger.info(
-            "job_init: one-pass subtitle erase done for %s band=%s -> %s",
-            job_id, vote.get("band"), erased_path,
-        )
-        return str(erased_path)
+    async def _ensure_once_subtitle_erase(self, job_id: str, job_fields: dict[str, str], video_path: str) -> str:
+        return await ensure_once_subtitle_erase(self._blackboard, job_id, job_fields, video_path)
 
     async def emit_next(self, output: JobInitOutput) -> None:
         """Smart Routing: Định tuyến job video tới stage phù hợp nhất."""
@@ -672,3 +549,139 @@ class JobInitWorker(StageWorkerBase):
             result["overlay_chunks"],
             result["translate"],
         )
+
+
+async def _skip_once_subtitle_erase(blackboard, job_id: str, reason: str) -> None:
+    logger.info("job_init: one-pass subtitle erase skipped for %s (%s)", job_id, reason)
+    await blackboard.set_job_fields(job_id, {
+        "subtitle_erase_done": "false",
+        "subtitle_erase_skipped": "true",
+        "subtitle_erase_reason": reason,
+        "subtitle_erase_fp": "",
+    })
+
+async def ensure_once_subtitle_erase(
+    blackboard, job_id: str, job_fields: dict[str, str], video_path: str
+) -> str:
+    """Erase source subtitles once, before chunking. Never fail the job."""
+    if job_fields.get("subtitle_erase_done") == "true":
+        erased = job_fields.get("subtitle_erase_path", "")
+        if erased and Path(erased).exists():
+            return erased
+        original = job_fields.get("subtitle_erase_original_path") or video_path
+        if original and Path(original).exists():
+            await blackboard.set_job_fields(job_id, {
+                "video_path": original,
+                "subtitle_erase_done": "false",
+                "subtitle_erase_skipped": "false",
+                "subtitle_erase_fp": "",
+                "subtitle_erase_path": "",
+            })
+            video_path = original
+        else:
+            return video_path
+
+    # Existing chunks still refer to the old source. Do not mark them erased;
+    # their per-chunk subtitle fallback remains responsible for cleanup.
+    if job_fields.get("audio_chunk_state") == StageState.DONE.value:
+        return video_path
+    if (job_fields.get("subtitle_erase_skipped") == "true"
+            and job_fields.get("subtitle_erase_reason") in {"remove_sub_disabled", "erase_once_disabled"}):
+        return video_path
+    if not video_path or not Path(video_path).exists():
+        return video_path
+
+    render_config = await get_render_config(str(job_fields.get("render_profile_id") or "0"))
+    render_config["target_aspect_ratio"] = "original"
+    subtitle_config = render_config.get("subtitle")
+    if not isinstance(subtitle_config, dict):
+        subtitle_config = {}
+    if not JobInitWorker._job_wants_subtitle_erase(job_fields, render_config):
+        await _skip_once_subtitle_erase(blackboard, job_id, "remove_sub_disabled")
+        return video_path
+    if not bool(subtitle_config.get("erase_once", True)):
+        await _skip_once_subtitle_erase(blackboard, job_id, "erase_once_disabled")
+        return video_path
+
+    renderer = OverlayRenderService()
+    config_for_clip = dict(render_config)
+    try:
+        src_w, src_h = await renderer._ffmpeg.get_dimensions(video_path)
+    except Exception:
+        src_w, src_h = 0, 0
+    if src_w > 0 and src_h > 0:
+        config_for_clip["_source_w"] = src_w
+        config_for_clip["_source_h"] = src_h
+
+    try:
+        vote = await WatermarkVisionService().vote_once_regions(
+            video_path=video_path,
+            frame_count=int(subtitle_config.get("guard_frames") or 6),
+            guard_y_ratio=float(subtitle_config.get("guard_y_tolerance_ratio") or 0.03),
+            guard_h_ratio=float(subtitle_config.get("guard_h_tolerance_ratio") or 0.25),
+        )
+    except Exception as exc:
+        logger.warning("job_init: once-subtitle detection failed for %s: %s", job_id, exc)
+        vote = {"stable": False, "regions": [], "reason": "detector_error"}
+
+    regions = vote.get("regions") or []
+    if not vote.get("stable") or not regions:
+        await _skip_once_subtitle_erase(blackboard, job_id, str(vote.get("reason") or "no_stable_band"))
+        return video_path
+
+    source_path = Path(video_path)
+    source_stat = source_path.stat()
+    cfg_repr = json.dumps(config_for_clip, sort_keys=True, default=str)
+    raw_fp = "|".join([
+        str(source_path),
+        str(source_stat.st_mtime_ns),
+        str(source_stat.st_size),
+        cfg_repr,
+        json.dumps(vote.get("band"), sort_keys=True),
+    ])
+    fingerprint = hashlib.sha256(raw_fp.encode("utf-8")).hexdigest()
+
+    erased_path = source_path.with_name(
+        f".{source_path.stem}.suberase.{uuid.uuid4().hex}.mp4"
+    )
+    temp_path = erased_path.with_name(f".{erased_path.stem}.tmp.mp4")
+    try:
+        ok = await renderer._inpaint_video_with_telea(
+            source_video=video_path,
+            regions=regions,
+            output_path=str(temp_path),
+            render_config=config_for_clip,
+        )
+        if ok is None:
+            await _skip_once_subtitle_erase(blackboard, job_id, "no_visible_regions")
+            return video_path
+        if not ok or not temp_path.exists() or temp_path.stat().st_size <= 1024 * 1024:
+            raise RuntimeError("inpaint produced no usable file")
+        os.replace(temp_path, erased_path)
+        erased_path.with_name(f"{erased_path.name}.fp").write_text(
+            fingerprint, encoding="utf-8"
+        )
+    except asyncio.CancelledError:
+        temp_path.unlink(missing_ok=True)
+        erased_path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        temp_path.unlink(missing_ok=True)
+        erased_path.unlink(missing_ok=True)
+        await _skip_once_subtitle_erase(blackboard, job_id, f"inpaint_error:{exc}")
+        return video_path
+
+    await blackboard.set_job_fields(job_id, {
+        "video_path": str(erased_path),
+        "subtitle_erase_done": "true",
+        "subtitle_erase_skipped": "false",
+        "subtitle_erase_reason": "",
+        "subtitle_erase_fp": fingerprint,
+        "subtitle_erase_path": str(erased_path),
+        "subtitle_erase_original_path": video_path,
+    })
+    logger.info(
+        "job_init: one-pass subtitle erase done for %s band=%s -> %s",
+        job_id, vote.get("band"), erased_path,
+    )
+    return str(erased_path)

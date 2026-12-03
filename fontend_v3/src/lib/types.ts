@@ -226,6 +226,10 @@ export interface QueueStats {
 export interface UploadProfile {
   id: string;
   name?: string;
+  channel_name?: string;
+  page_name?: string;
+  login_required?: boolean;
+  cookies_valid?: boolean;
   platform?: string;
   facebook_role?: string;
   fanpage_ready?: boolean;
@@ -278,6 +282,11 @@ export interface QueueEntry {
   channel_name?: string;
   platform?: string;
   queue_status?: string;
+  status?: string;
+  uploading_started_at?: string;
+  failed_at?: string;
+  last_error?: string;
+  upload_error?: string;
   created_at?: string;
   scheduled_time?: string | null;
   uploaded_video_url?: string;

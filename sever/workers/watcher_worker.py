@@ -421,41 +421,44 @@ class WatcherWorker(WorkerRuntimeBase):
         source_ids = await self._redis.smembers(playlist_sources_all())
         for sid_raw in source_ids:
             sid = sid_raw.decode() if isinstance(sid_raw, bytes) else str(sid_raw)
+            try:
 
-            data = await self._redis.hgetall(playlist_source_key(sid))
-            if not data: continue
-            source = {k.decode(): v.decode() for k, v in data.items()}
+                data = await self._redis.hgetall(playlist_source_key(sid))
+                if not data: continue
+                source = {k.decode(): v.decode() for k, v in data.items()}
 
-            is_short_film = self._is_short_film_source(source)
+                is_short_film = self._is_short_film_source(source)
 
-            # Cap concurrent active pipeline jobs per source to prevent I/O storm
-            if is_short_film:
-                active_count = 0
-                jobs_key = watcher_source_jobs_key(sid)
-                for raw_job_id in await self._redis.smembers(jobs_key):
-                    jid = (raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)).removeprefix("job:")
-                    st = await self._blackboard.get_job_status(jid)
-                    if st and st.value in {"pending", "running"}:
-                        active_count += 1
-                max_short_film_active = 2
-                allowed = max(0, max_short_film_active - active_count)
-                if allowed > 0:
-                    await self._drip_feed_source(sid, limit=allowed)
-                continue
+                # Cap concurrent active pipeline jobs per source to prevent I/O storm
+                if is_short_film:
+                    active_count = 0
+                    jobs_key = watcher_source_jobs_key(sid)
+                    for raw_job_id in await self._redis.smembers(jobs_key):
+                        jid = (raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)).removeprefix("job:")
+                        st = await self._blackboard.get_job_status(jid)
+                        if st and st.value in {"pending", "running"}:
+                            active_count += 1
+                    max_short_film_active = 2
+                    allowed = max(0, max_short_film_active - active_count)
+                    if allowed > 0:
+                        await self._drip_feed_source(sid, limit=allowed)
+                    continue
 
-            last_drip = source.get("last_drip_feed", "")
-            interval = int(source.get("drip_interval", DEFAULT_DRIP_INTERVAL))
+                last_drip = source.get("last_drip_feed", "")
+                interval = int(source.get("drip_interval", DEFAULT_DRIP_INTERVAL))
 
-            should_drip = False
-            if force or not last_drip:
-                should_drip = True
-            else:
-                elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_drip)).total_seconds()
-                if elapsed >= interval:
+                should_drip = False
+                if force or not last_drip:
                     should_drip = True
+                else:
+                    elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_drip)).total_seconds()
+                    if elapsed >= interval:
+                        should_drip = True
 
-            if should_drip:
-                await self._drip_feed_source(sid, limit=1)
+                if should_drip:
+                    await self._drip_feed_source(sid, limit=1)
+            except Exception:
+                logger.exception("Watcher: drip feed failed for source %s; continuing other sources", sid)
 
     async def _resolve_target_languages(self, target_channels: list[str]) -> list[str]:
         if not target_channels:
@@ -672,20 +675,13 @@ class WatcherWorker(WorkerRuntimeBase):
                 "download_type": "video",
             })
             if detect_source_provider(str(url or ""), source_data.get("source_type")) == "iqiyi":
-                # Provider owns ffmpeg/ffprobe; pipeline bắt đầu từ watermark.
-                from sever.config.static import allocate_job_output_dir
-
-                out_dir = str(allocate_job_output_dir(f"{job_id}_iqiyi"))
-                media = await IqiyiSourceService().download_episode(video, out_dir)
+                # Same lifecycle as Bilibili: persist the job before any media I/O.
                 job_fields.update({
-                    "video_path": media["file"],
-                    "output_dir": out_dir,
-                    "duration": str(media["duration_s"]),
-                    "metadata_state": "done",
-                    "download_state": "done",
                     "platform": "iqiyi",
                     "series_key": source_id,
                     "source_provider": "iqiyi",
+                    "series_mode": "episode",
+                    "album_id": str(video.get("album_id") or source_data.get("album_id") or ""),
                 })
             if self._is_short_film_source(source_data):
                 job_fields["content_type"] = "short_film"

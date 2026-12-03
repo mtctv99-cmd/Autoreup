@@ -204,55 +204,27 @@ async def test_adapter_merge_keeps_download_type_video_and_skips_account_pool(
 
 
 @pytest.mark.asyncio
-async def test_iqiyi_merge_job_fields_use_album_identity_and_video_type(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from sever.api.services.jobs import prepare_iqiyi_job_fields
-    from sever.services.iqiyi_source_service import IqiyiSourceService, album_identity, episode_identity
+async def test_iqiyi_creation_queues_work_without_provider_io(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.api.services.jobs import create_job_payload
+    from sever.services.iqiyi_source_service import IqiyiSourceService
+    from sever.tests.test_blackboard import _FakeRedis
+    from sever.core.blackboard import BlackboardClient
+    import json
 
-    episodes = [
-        {"episode": n, "identity": episode_identity(ALBUM_ID, n), "tvid": str(9000 + n),
-         "page_url": f"https://www.iqiyi.com/v_ep{n}.html", "title": f"第{n}集"}
-        for n in (1, 2)
-    ]
-    calls: list[Any] = []
-
-    async def fake_get_series(_url: str) -> dict[str, Any]:
-        return {"title": "fixture", "album_id": ALBUM_ID,
-                "identity": album_identity(ALBUM_ID), "episodes": episodes}
-
-    async def fake_download_series(
-        _self: Any, _url: str, output_dir: str, **kwargs: Any
-    ) -> dict[str, Any]:
-        calls.append(kwargs)
-        target = Path(output_dir) / "merged.mp4"
-        target.write_bytes(b"fixture")
-        return {"file": str(target), "duration_s": 240.0}
-
-    monkeypatch.setattr(IqiyiSourceService, "get_series", staticmethod(fake_get_series))
-    monkeypatch.setattr(IqiyiSourceService, "download_series", fake_download_series)
-    monkeypatch.setattr("sever.config.static.allocate_job_output_dir", lambda _name: tmp_path)
-
-    merged = await prepare_iqiyi_job_fields("job-merge", ALBUM_LINK, "merge")
-    assert merged["video_identity"] == album_identity(ALBUM_ID)
-    assert merged["series_key"] == album_identity(ALBUM_ID)
-    assert merged["series_mode"] == "merge"
-    assert merged["episode_number"] == "0"
-    assert merged["source_type"] == "iqiyi"
-    assert calls == [{"series_mode": "merge", "episodes": episodes}]
-
-    async def fake_download_episode(
-        _self: Any, episode: dict[str, Any], output_dir: str
-    ) -> dict[str, Any]:
-        target = Path(output_dir) / "ep.mp4"
-        target.write_bytes(b"fixture")
-        return {"file": str(target), "duration_s": 120.0}
-
-    monkeypatch.setattr(IqiyiSourceService, "download_episode", fake_download_episode)
-    single = await prepare_iqiyi_job_fields("job-ep", ALBUM_LINK, None)
-    assert single["video_identity"] == episode_identity(ALBUM_ID, 1)
-    assert single["series_mode"] == "episode"
-    assert "iqiyi_merge" not in single.values()
+    for name in ("get_series", "download_series", "download_episode", "get_metadata"):
+        monkeypatch.setattr(IqiyiSourceService, name, _fail_if_called(name))
+    redis = _FakeRedis()
+    result = await create_job_payload(redis, source_url=ALBUM_LINK, title="Selected title", series_mode="merge")
+    fields = await BlackboardClient(redis).get_job_fields(result["job_id"])
+    assert fields["title"] == "Selected title"
+    assert fields["platform"] == fields["source_provider"] == "iqiyi"
+    assert fields["series_mode"] == "merge"
+    assert fields["metadata_state"] == fields["download_state"] == "pending"
+    assert not fields.get("video_path")
+    queued = [json.loads(raw) for raw in await redis.lrange("queue:job_init", 0, -1)]
+    assert queued[0]["job_id"] == result["job_id"]
+    duplicate = await create_job_payload(redis, source_url=ALBUM_LINK, title=None, series_mode="merge")
+    assert duplicate["job_id"] == result["job_id"]
 
 
 @pytest.mark.asyncio

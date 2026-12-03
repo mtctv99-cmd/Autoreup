@@ -9,6 +9,19 @@ import pytest
 from sever.workers.overlay_chunk_worker import OverlayChunkInput, OverlayChunkWorker
 
 
+@pytest.fixture(autouse=True)
+def explicit_render_profile_zoom(monkeypatch):
+    """These frame-policy fixtures select native scale independently of app defaults."""
+    from sever.workers import overlay_chunk_worker
+
+    get_config = overlay_chunk_worker.get_render_config
+    async def native_scale_config(profile_id):
+        config = dict(await get_config(profile_id))
+        config["zoom"] = 1.0
+        return config
+    monkeypatch.setattr(overlay_chunk_worker, "get_render_config", native_scale_config)
+
+
 def test_overlay_chunk_merges_detected_blur_regions_with_profile_regions() -> None:
     worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
     render_config = {"blur_regions": [{"x": 1, "y": 2, "w": 3, "h": 4, "sigma": 5}], "zoom": 1.0}
@@ -73,7 +86,8 @@ async def test_overlay_chunk_accepts_speechless_chunk(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_overlay_chunk_defaults_zoom_to_1_when_target_has_no_zoom(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("profile_zoom", [1.0, 1.3])
+async def test_overlay_chunk_preserves_profile_zoom_when_target_has_no_zoom(tmp_path: Path, monkeypatch, profile_zoom) -> None:
     from unittest.mock import AsyncMock
 
     fake_video = tmp_path / "c.mp4"
@@ -83,6 +97,10 @@ async def test_overlay_chunk_defaults_zoom_to_1_when_target_has_no_zoom(tmp_path
         return {"channel_name": "Test", "zoom": None}
 
     monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_upload_target)
+    monkeypatch.setattr(
+        "sever.workers.overlay_chunk_worker.get_render_config",
+        AsyncMock(return_value={"zoom": profile_zoom}),
+    )
     worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
     worker._blackboard = AsyncMock()
     worker._blackboard.get_job_fields = AsyncMock(return_value={
@@ -97,7 +115,7 @@ async def test_overlay_chunk_defaults_zoom_to_1_when_target_has_no_zoom(tmp_path
     worker._blackboard.get_segment_fields = AsyncMock(return_value={})
 
     inp = await worker.load_input({"job_id": "j1", "chunk_index": 0})
-    assert inp.render_config["zoom"] == 1.0
+    assert inp.render_config["zoom"] == profile_zoom
 
 
 def _make_worker(tmp_path):

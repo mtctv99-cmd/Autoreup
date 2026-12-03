@@ -38,6 +38,8 @@ def _ensure_display_env() -> None:
 
     def _display_socket_exists(display: str) -> bool:
         value = str(display or "").strip()
+        if not value:
+            return False
         if not value.startswith(":"):
             return True
         number = value[1:].split(".", 1)[0]
