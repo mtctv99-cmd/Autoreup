@@ -96,12 +96,18 @@ if [[ ! -d "$FRONTEND_DIR" ]]; then
 fi
 
 if [[ ! -x "$BACKEND_PYTHON" ]]; then
+  if [[ "${SEVER_INSTALL_DEPENDENCIES:-true}" != "true" ]]; then
+    echo "Existing Python environment is required when dependency installation is disabled." >&2
+    exit 1
+  fi
   echo "Creating backend Python environment at $BACKEND_VENV_DIR"
   python -m venv "$BACKEND_VENV_DIR"
 fi
 
-"$BACKEND_PYTHON" -m pip install --upgrade pip
+if [[ "${SEVER_INSTALL_DEPENDENCIES:-true}" == "true" ]]; then
+  "$BACKEND_PYTHON" -m pip install --upgrade pip
   "$BACKEND_PYTHON" -m pip install "${BACKEND_DEPENDENCIES[@]}"
+fi
 
 echo "Verifying backend Python environment at $BACKEND_PYTHON ..."
 "$BACKEND_PYTHON" -c "
