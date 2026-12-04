@@ -25,6 +25,66 @@ _COOKIES_DIR = _PROJECT_ROOT / "data" / "cookies"
 _MIN_VIDEO_DURATION = 5  # minimum seconds — Bilibili short can be 5s
 
 
+def _safe_ytdlp_cause(line: str) -> str:
+    """Project tool output onto safe evidence, never return arbitrary stderr.
+
+    Even a single ERROR line may contain signed URLs, cookie paths, headers or
+    an entire response body. Fixed phrases deliberately trade verbatim detail
+    for privacy; unknown failures stay unknown rather than guessing a cause.
+    """
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
+    text = re.sub(r"(?i)\b[a-z][a-z0-9+.-]*://\S+", "[url]", text)
+    status = re.search(r"(?i)\bHTTP(?:\s+Error|\s+status(?:\s+code)?)?\s*[:=]?\s*([45]\d{2})\b", text)
+    http_status = status.group(1) if status else None
+    lower = text.lower()
+    category, evidence = "unknown", "Unrecognized tool failure (raw output withheld)"
+    if re.search(r"\b(?:vip|premium|members?[- ]only|paid content|paywall)\b", lower):
+        category, evidence = "vip", "VIP or membership required"
+    elif re.search(r"sign[ -]?in|log[ -]?in|authentication required|cookies? (?:are )?required", lower):
+        category, evidence = "login", "Login or authentication required"
+    elif http_status == "429" or "too many requests" in lower or "rate limit" in lower:
+        category, evidence = "rate_limit", "Rate limit exceeded"
+    elif re.search(r"video (?:is )?unavailable|content (?:is )?unavailable|private video|removed|deleted|not available in your country|geo.?restrict", lower):
+        category, evidence = "unavailable", "Content unavailable or restricted"
+    elif "unsupported url" in lower or "no suitable extractor" in lower:
+        category, evidence = "unsupported", "Unsupported URL or extractor"
+    elif "unable to extract" in lower or "extractor error" in lower:
+        category, evidence = "extractor", "Extractor failed"
+    elif http_status:
+        category, evidence = "http", f"HTTP Error {http_status}"
+    elif re.search(r"timed? ?out|timeout|connection (?:reset|refused|aborted)|name (?:or service not known|resolution)|temporary failure in name resolution|network is unreachable|certificate verify failed|ssl error", lower):
+        category, evidence = "network", "Network, DNS, TLS or timeout failure"
+    suffix = f" http_status={http_status}" if http_status else ""
+    return f"category={category}{suffix} evidence=ERROR: {evidence}"
+
+
+class _YtdlpDiagnosticCapture:
+    """Bounded line assembly retaining the last ERROR, not a version preamble."""
+
+    _MAX_LINE = 8192
+
+    def __init__(self) -> None:
+        self.pending = ""
+        self.terminal_error: str | None = None
+
+    def feed(self, text: str) -> None:
+        # Process complete lines incrementally; never accumulate full output.
+        for part in text.splitlines(keepends=True):
+            self.pending = (self.pending + part)[:self._MAX_LINE]
+            if part.endswith(("\n", "\r")):
+                self._finish_line()
+
+    def _finish_line(self) -> None:
+        line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", self.pending).lstrip()
+        if re.match(r"(?i)^ERROR\s*:", line):
+            self.terminal_error = _safe_ytdlp_cause(line)
+        self.pending = ""
+
+    def finish(self) -> str | None:
+        self._finish_line()
+        return self.terminal_error
+
+
 @dataclass(frozen=True)
 class DownloadResult:
     video_path: str
@@ -544,7 +604,8 @@ class DownloadAdapter:
             last_activity = time.monotonic()
             start_time = time.monotonic()
             progress_seen = False
-            captured_stderr: list[str] = []
+            stderr_diagnostic = _YtdlpDiagnosticCapture()
+            stdout_diagnostic = _YtdlpDiagnosticCapture()
 
             async def read_stderr() -> None:
                 nonlocal last_activity, progress_seen
@@ -554,9 +615,9 @@ class DownloadAdapter:
                     if not chunk:
                         break
                     decoded = chunk.decode("utf-8", errors="replace")
+                    stderr_diagnostic.feed(decoded)
                     if decoded.strip():
                         last_activity = time.monotonic()
-                        captured_stderr.append(decoded)
                     if "%" in decoded and "ETA" in decoded:
                         progress_seen = True
                         last_activity = time.monotonic()
@@ -569,6 +630,7 @@ class DownloadAdapter:
                     if not chunk:
                         break
                     decoded = chunk.decode("utf-8", errors="replace")
+                    stdout_diagnostic.feed(decoded)
                     if decoded.strip():
                         last_activity = time.monotonic()
                     if "%" in decoded and "ETA" in decoded:
@@ -612,7 +674,7 @@ class DownloadAdapter:
                     await stdout_task
 
                 except Exception as exc:
-                    logger.exception("download: yt-dlp monitor failed output_dir=%s cmd=%r", output_dir, cmd)
+                    logger.error("download: method=yt-dlp category=monitor evidence=Monitor failed")
                     stderr_task.cancel()
                     stdout_task.cancel()
                     try:
@@ -620,7 +682,7 @@ class DownloadAdapter:
                     except ProcessLookupError:
                         pass
                     except Exception:
-                        logger.exception("download: failed to kill yt-dlp after monitor error output_dir=%s", output_dir)
+                        logger.error("download: method=yt-dlp category=monitor evidence=Failed to kill process")
                     try:
                         await process.wait()
                     except Exception:
@@ -640,10 +702,13 @@ class DownloadAdapter:
                 await asyncio.gather(stderr_task, stdout_task, return_exceptions=True)
 
             if process.returncode != 0:
-                stderr_text = "".join(captured_stderr)
+                diagnostic = stderr_diagnostic.finish() or stdout_diagnostic.finish()
+                if diagnostic is None:
+                    diagnostic = "category=unknown evidence=No terminal ERROR line (raw output withheld)"
+                provider = detect_source_provider(cmd[-1] if cmd else "")
                 logger.error(
-                    "download: yt-dlp exit code %d stderr=%s",
-                    process.returncode, stderr_text[:300],
+                    "download: method=yt-dlp provider=%s exit_code=%d %s",
+                    provider, process.returncode, diagnostic,
                 )
                 return None
 
@@ -652,10 +717,10 @@ class DownloadAdapter:
         except FileNotFoundError as exc:
             raise RuntimeError("yt-dlp is required for download fallback but was not found on PATH") from exc
         except (TimeoutError, OSError) as exc:
-            logger.warning("download: yt-dlp process failed output_dir=%s cmd=%r: %s", output_dir, cmd, exc, exc_info=True)
+            logger.warning("download: method=yt-dlp process failed %s", _safe_ytdlp_cause(str(exc)))
             return None
         except Exception:
-            logger.exception("download: unexpected yt-dlp error output_dir=%s cmd=%r", output_dir, cmd)
+            logger.error("download: method=yt-dlp category=unknown evidence=Unexpected tool error")
             raise
 
     def _find_video_file(self, directory: str) -> str | None:
