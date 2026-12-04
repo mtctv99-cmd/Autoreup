@@ -24,7 +24,7 @@ def settings(monkeypatch):
 @pytest.fixture
 def worker(tmp_path, monkeypatch, settings):
     result = upload.UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=tmp_path / "queue")
-    monkeypatch.setattr(result, "_cleanup_old_entries", lambda: None)
+    monkeypatch.setattr(result, "_cleanup_old_entries", AsyncMock())
     monkeypatch.setattr(result, "_check_disk_space", lambda: True)
     monkeypatch.setattr("sever.upload_queue.base_agent.BaseAgentUploader.cleanup_old_logs", lambda **kw: None)
     monkeypatch.setattr(upload, "_youtube_token_ready", lambda m: True)

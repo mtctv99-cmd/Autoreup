@@ -687,7 +687,7 @@ async def test_upload_queue_worker_limits_concurrency(tmp_path: Path) -> None:
     worker._is_due = lambda *a: True
     worker._has_unready_earlier_manifest = AsyncMock(return_value=False)
     worker._check_disk_space = lambda: True
-    worker._cleanup_old_entries = lambda: None
+    worker._cleanup_old_entries = AsyncMock()
 
     m1 = tmp_path / "c1" / "pending" / "e1"
     m2 = tmp_path / "c2" / "pending" / "e2"
@@ -1749,7 +1749,8 @@ async def test_auth_failed_entry_waits_for_operator_login_then_retries(tmp_path:
     assert json.loads(pending_path.read_text(encoding="utf-8"))["upload_retry_count"] == "1"
 
 
-def test_failed_entry_evidence_is_never_retention_pruned(tmp_path: Path) -> None:
+@pytest.mark.asyncio
+async def test_failed_entry_evidence_is_never_retention_pruned(tmp_path: Path) -> None:
     from sever.upload_queue.worker import UploadQueueWorker
 
     base = tmp_path / "uq"
@@ -1760,7 +1761,7 @@ def test_failed_entry_evidence_is_never_retention_pruned(tmp_path: Path) -> None
     old_time = time.time() - 30 * 86400
     os.utime(failed, (old_time, old_time))
 
-    UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)._cleanup_old_entries()
+    await UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)._cleanup_old_entries()
     assert manifest_path.exists()
 
 
@@ -2393,7 +2394,8 @@ async def test_cleanup_after_upload_uses_self_base(tmp_path: Path) -> None:
     }
     (ch2_dir / "manifest.json").write_text(json.dumps(ch2_manifest), encoding="utf-8")
 
-    worker._cleanup_after_upload(ch2_manifest)
+    await redis.hset("job:job-multi-chan", mapping={"status": "uploading"})
+    await worker._cleanup_after_upload(ch2_manifest)
     # Channel 2 specific video unlinked
     assert not ch2_video.exists()
     # Shared source video preserved because Channel 1 is pending!

@@ -19,7 +19,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
-from sever.config.static import get_max_concurrent_uploads, get_max_concurrent_api_uploads, get_max_concurrent_browser_uploads
+from sever.config.static import get_max_concurrent_uploads, get_max_concurrent_api_uploads, get_max_concurrent_browser_uploads, get_observer_cleanup_enabled
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
@@ -155,6 +155,29 @@ def _manifest_upload_held(
     platforms, channels = holds
     return (str(manifest.get("platform") or "").strip().lower() in platforms
             or str(manifest.get("channel_id") or channel_id).strip() in channels)
+
+
+def _artifact_cleanup_enabled() -> bool:
+    """Share the operator cleanup/keep policy; unreadable settings preserve files."""
+    try:
+        if not get_observer_cleanup_enabled():
+            return False
+        output = SettingsDB.get("pipeline_output")
+        if output is not None and not isinstance(output, dict):
+            return False
+        return not bool((output or {}).get("keep_job_output_artifacts", False))
+    except Exception:
+        logger.debug("upload cleanup: policy unavailable; retaining artifacts", exc_info=True)
+        return False
+
+
+def _cleanup_parent_allowed(fields: dict[str, str], *, require_uploaded: bool = True) -> bool:
+    statuses = {"uploaded", "completed"} if require_uploaded else {"uploaded", "completed", "ready_for_upload", "uploading"}
+    return isinstance(fields, dict) and bool(fields) and (
+        str(fields.get("status", "")).lower() in statuses
+        and str(fields.get("recovery_terminal", "")).strip().lower() != "true"
+        and str(fields.get("keep_job_output_artifacts", "")).lower() not in {"1", "true", "yes"}
+    )
 
 
 class BrowserStartTimeout(RuntimeError):
@@ -807,7 +830,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         # Cleanup old done/failed entries
         try:
-            self._cleanup_old_entries()
+            await self._cleanup_old_entries()
         except Exception:
             pass
 
@@ -827,23 +850,37 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     entry_dirs.append(entry_dir)
         return sorted(entry_dirs)
 
-    def _cleanup_old_entries(self) -> None:
-        """Delete old done entries; failed entries retain evidence for operators."""
-        if not self._base.exists():
+    async def _cleanup_old_entries(self) -> None:
+        """Retain evidence unless age, policy and fresh aggregate guards all allow removal."""
+        if not self._base.exists() or not _artifact_cleanup_enabled():
             return
         now = time.time()
-        for status, max_age in [("done", _DONE_ENTRY_MAX_AGE_SECONDS)]:
-            for entry_dir in self._base.glob(f"*/{status}/*"):
-                if not entry_dir.is_dir():
+        for entry_dir in self._base.glob("*/done/*"):
+            if entry_dir.is_symlink() or not entry_dir.is_dir():
+                continue
+            try:
+                if now - entry_dir.stat().st_mtime <= _DONE_ENTRY_MAX_AGE_SECONDS:
                     continue
-                try:
-                    age = now - entry_dir.stat().st_mtime
-                    if age > max_age:
-                        shutil.rmtree(entry_dir)
-                        logger.info("upload_queue: pruned old %s entry %s (age %.0fs)",
-                                    status, entry_dir.name, age)
-                except OSError:
-                    pass
+                manifest_path = entry_dir / "manifest.json"
+                raw_manifest = manifest_path.read_bytes()
+                manifest = json.loads(raw_manifest)
+                if manifest.get("status") not in {"done", "uploaded"}:
+                    continue
+                if any(str(manifest.get(key, "")).lower() in {"1", "true", "yes"}
+                       for key in ("keep_job_output_artifacts", "no_auto_retry", "retry_exhausted")):
+                    continue
+                job_id = str(manifest.get("job_id") or "")
+                if not await self._safe_to_cleanup_job(job_id):
+                    continue
+                # No await between these final checks and the directory deletion.
+                if not _artifact_cleanup_enabled() or manifest_path.read_bytes() != raw_manifest:
+                    continue
+                age = time.time() - entry_dir.stat().st_mtime
+                if age > _DONE_ENTRY_MAX_AGE_SECONDS:
+                    shutil.rmtree(entry_dir)
+                    logger.info("upload_queue: pruned old done entry %s (age %.0fs)", entry_dir.name, age)
+            except Exception:
+                logger.debug("upload retention: guard unavailable; retaining %s", entry_dir.name, exc_info=True)
 
     def _check_disk_space(self) -> bool:
         """Log warning and return False if disk space is critically low."""
@@ -1902,7 +1939,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             job_fields = await self._blackboard.get_job_fields(job_id) if job_id else {}
             # cleanup_paths (thumbnails/temp files) and the done/ queue video
             # are safe to remove immediately; source/output artifacts are not.
-            self._cleanup_after_upload(done_manifest, job_fields)
+            await self._cleanup_after_upload(done_manifest, job_fields)
             if await self._safe_to_cleanup_job(job_id):
                 await self._cleanup_job_artifacts_async(job_id)
             else:
@@ -2162,10 +2199,23 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 return str(manifest.get("retry_exhausted") or "").lower() == "true"
         return False
 
-    def _cleanup_after_upload(
+    async def _cleanup_after_upload(
         self, manifest: dict[str, Any], job_fields: dict[str, str] | None = None
     ) -> None:
+        if not _artifact_cleanup_enabled():
+            return
+        if any(str(manifest.get(key, "")).lower() in {"1", "true", "yes"}
+               for key in ("keep_job_output_artifacts", "no_auto_retry", "retry_exhausted")):
+            return
         job_id = str(manifest.get("job_id") or "")
+        if not job_id or not getattr(self, "_blackboard", None):
+            return
+        try:
+            job_fields = await self._blackboard.get_job_fields(job_id)
+        except Exception:
+            return
+        if not _artifact_cleanup_enabled() or not _cleanup_parent_allowed(job_fields, require_uploaded=False):
+            return
         protected_paths: set[Path] = set()
         if job_id and self._base.exists():
             for status in ("pending", "uploading", "failed"):
@@ -2286,17 +2336,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
         every channel manifest is done. Keep artifacts for any non-terminal
         aggregate, any active/pending/failed manifest, or an explicit keep flag.
         """
-        if not job_id or not getattr(self, "_blackboard", None):
-            return False
-        fields = await self._blackboard.get_job_fields(job_id)
-        if str(fields.get("keep_job_output_artifacts", "")).lower() in ("1", "true", "yes"):
+        if not job_id or not getattr(self, "_blackboard", None) or not _artifact_cleanup_enabled():
             return False
         try:
-            from sever.config.dynamic import get_keep_job_output_artifacts
-            if await get_keep_job_output_artifacts():
-                return False
+            fields = await self._blackboard.get_job_fields(job_id)
         except Exception:
-            logger.debug("upload cleanup: global keep-artifacts check failed", exc_info=True)
+            logger.debug("upload cleanup: parent unavailable; retaining artifacts", exc_info=True)
+            return False
+        if not _cleanup_parent_allowed(fields):
+            return False
         try:
             from sever.core.contracts import missing_publish_languages
             if missing_publish_languages(fields):
@@ -2311,7 +2359,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return False
         if summary["total"] <= 0 or summary["active"] or summary["done"] != summary["total"]:
             return False
-        return True
+        try:
+            fresh = await self._blackboard.get_job_fields(job_id)
+        except Exception:
+            return False
+        return _artifact_cleanup_enabled() and _cleanup_parent_allowed(fresh)
 
     @staticmethod
     def _unpublished_languages(job_fields: dict[str, str]) -> list[str]:
