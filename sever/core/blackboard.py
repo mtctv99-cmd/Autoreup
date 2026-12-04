@@ -70,6 +70,13 @@ class BlackboardClient:
         self._create_job = redis.register_script(LUA_CREATE_JOB)
         self._recovery_schedule = redis.register_script(LUA_RECOVERY_SCHEDULE)
 
+    async def reset_series_doctor_retry_budget(self, job_id: str) -> None:
+        """Reset the ephemeral doctor budget after an accepted manual retry."""
+        await self._redis.delete(
+            f"series:doctor:attempts:{job_id}",
+            f"series:doctor:cooldown:{job_id}",
+        )
+
     # ------------------------------------------------------------------
     # Read helpers
     # ------------------------------------------------------------------

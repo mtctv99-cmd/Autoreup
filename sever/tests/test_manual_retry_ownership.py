@@ -17,6 +17,7 @@ async def test_manual_language_retry_late_owner_preserves_terminal_metadata(monk
     fields = {"status": "failed", f"{stage}_state:km": "running",
               "recovery_terminal": "true", "error_code": "owner-error"}
     await bb.set_job_fields("j", fields)
+    await redis.set("series:doctor:attempts:j", "4")
     monkeypatch.setattr("sever.api.services.actions.choose_artifact_resume_target",
                         AsyncMock(return_value=ResumeTarget(stage, "job", "requested")))
     original = BlackboardClient.schedule_stage_recovery
@@ -29,6 +30,7 @@ async def test_manual_language_retry_late_owner_preserves_terminal_metadata(monk
     result = await enqueue_manual_retry(redis, job_id="j", stage=stage, item_id="j:km")
     assert result["status"] == "busy"
     assert await bb.get_job_fields("j") == fields
+    assert await redis.exists("series:doctor:attempts:j")
     assert await redis.lrange(f"queue:{stage}", 0, -1) == []
 
 
@@ -44,6 +46,8 @@ async def test_manual_retry_canonical_language_queue_and_atomic_reactivation(mon
     await bb.set_job_fields("j", {"status": "failed", field: "failed",
                                   "recovery_terminal": "true",
                                   "recovery_terminal_stage": "final_concat:km"})
+    await redis.set("series:doctor:attempts:j", "4")
+    await redis.set("series:doctor:cooldown:j", "1")
     monkeypatch.setattr("sever.api.services.actions.choose_artifact_resume_target",
                         AsyncMock(return_value=ResumeTarget(base, "job", "requested")))
     result = await enqueue_manual_retry(redis, job_id="j", stage=stage, item_id=item)
@@ -54,6 +58,8 @@ async def test_manual_retry_canonical_language_queue_and_atomic_reactivation(mon
     assert fields[field] == "retry_scheduled"
     assert fields["status"] == "running"
     assert "recovery_terminal" not in fields
+    assert not await redis.exists("series:doctor:attempts:j")
+    assert not await redis.exists("series:doctor:cooldown:j")
 
 
 @pytest.mark.asyncio

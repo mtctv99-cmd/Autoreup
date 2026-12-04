@@ -130,7 +130,7 @@ async def enqueue_manual_retry(
             return {"status": "busy", "job_id": job_id, "stage": effective_stage}
         # Reset manual doctor budgets only after ownership was accepted.
         try:
-            await redis.delete(f"series:doctor:attempts:{job_id}", f"series:doctor:cooldown:{job_id}")
+            await blackboard.reset_series_doctor_retry_budget(job_id)
         except Exception:
             pass
         if updates:
@@ -262,10 +262,7 @@ async def _clear_recovery_terminal_fields(
     fields = _RECOVERY_TERMINAL_FIELDS
     # Clear series doctor attempt counters in Redis strings
     try:
-        await blackboard.redis_client.delete(
-            f"series:doctor:attempts:{job_id}",
-            f"series:doctor:cooldown:{job_id}",
-        )
+        await blackboard.reset_series_doctor_retry_budget(job_id)
     except Exception:
         pass
     if segment_index is not None and chunk_index is not None:

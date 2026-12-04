@@ -35,6 +35,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (FFMPEG_PATH, "_set_nvenc_oom_cooldown", "FFmpegRunner", "set"),
     (BLACKBOARD_PATH, "create_inflight", "BlackboardClient", "set"),
     (BLACKBOARD_PATH, "delete_inflight", "BlackboardClient", "delete"),
+    (BLACKBOARD_PATH, "reset_series_doctor_retry_budget", "BlackboardClient", "delete"),
     (BLACKBOARD_PATH, "delete_job_cascade", "BlackboardClient", "delete"),
     (BLACKBOARD_PATH, "clear_job_fields", "BlackboardClient", "hdel"),
     (BLACKBOARD_PATH, "clear_chunk_fields", "BlackboardClient", "hdel"),
