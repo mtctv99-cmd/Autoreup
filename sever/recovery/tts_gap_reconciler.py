@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from bisect import bisect_right
 from typing import Any, Iterable
 
 import redis.asyncio as aioredis
@@ -32,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 _RECONCILE_LOCK_PREFIX = "recovery:tts_gap:"
 _RECONCILE_LOCK_TTL_SECONDS = 300
+_RECONCILE_CURSOR_KEY = "recovery:tts_gap_cursor"
 
 
 def _target_languages(job: dict[str, str]) -> list[str]:
@@ -216,8 +218,9 @@ async def reconcile_active_jobs(
 
     A five-minute per-job lock prevents the recovery loop from rescanning a job
     every 30 seconds while its thousands of TTS items are still being consumed.
+    The persisted cursor rotates the bounded batch so expired locks on earlier
+    IDs cannot starve later jobs, including across recovery-worker restarts.
     """
-    active = await blackboard.get_active_job_ids()
     totals = {
         "jobs": 0,
         "marked": 0,
@@ -225,10 +228,21 @@ async def reconcile_active_jobs(
         "overlay_pushed": 0,
         "watermark_pushed": 0,
     }
-    for raw_job_id in sorted(active):
+    if max_jobs <= 0:
+        return totals
+    active = sorted({
+        value.decode() if isinstance(value, bytes) else str(value)
+        for value in await blackboard.get_active_job_ids()
+    })
+    if not active:
+        return totals
+    raw_cursor = await redis.get(_RECONCILE_CURSOR_KEY)
+    cursor = raw_cursor.decode() if isinstance(raw_cursor, bytes) else str(raw_cursor or "")
+    start = bisect_right(active, cursor)
+    ordered = active[start:] + active[:start]
+    for job_id in ordered:
         if totals["jobs"] >= max_jobs:
             break
-        job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
         lock_key = _RECONCILE_LOCK_PREFIX + job_id
         acquired = await redis.set(
             lock_key, "1", nx=True, ex=_RECONCILE_LOCK_TTL_SECONDS
@@ -248,6 +262,9 @@ async def reconcile_active_jobs(
         overlay_state = str(job.get("overlay_chunk_state") or "").lower()
         if tts_state not in {"pending", "running", "retry_scheduled", "none", ""} and overlay_state not in {"pending", "running", "retry_scheduled", "none", ""}:
             continue
+        # Commit progress before expensive work: cancellation or a failed job
+        # must not make the next cycle/restarted worker retry the same prefix.
+        await redis.set(_RECONCILE_CURSOR_KEY, job_id)
         result = await reconcile_job(blackboard, job_id)
         totals["jobs"] += 1
         for key in ("marked", "tts_emitted", "overlay_pushed", "watermark_pushed"):
