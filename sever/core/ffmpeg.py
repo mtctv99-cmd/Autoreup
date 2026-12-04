@@ -49,6 +49,46 @@ _APPLY_SPEED_MAX_TIMEOUT = get_apply_speed_max_timeout()  # 12h by default
 # overlapping apply_speed runs against itself.
 _APPLY_SPEED_SEMA = asyncio.Semaphore(2)
 
+
+class _FFmpegProgressTracker:
+    """Parse complete CR/LF records, counting only increasing encode counters."""
+
+    def __init__(self) -> None:
+        self.pending = b""
+        self.counters: dict[str, float] = {}
+
+    def feed(self, chunk: bytes) -> bool:
+        records = re.split(rb"[\r\n]", self.pending + chunk)
+        # A log line without a terminator must not grow the parser indefinitely.
+        self.pending = records.pop()[-8192:]
+        advanced = False
+        for raw in records:
+            line = raw.decode("ascii", errors="ignore").strip()
+            values: dict[str, float] = {}
+            if re.match(r"^(?:frame|size|Lsize)\s*=", line):
+                frame = re.search(r"\bframe\s*=\s*(\d+)(?:\s|$)", line)
+                if frame:
+                    values["frame"] = float(frame[1])
+                timestamp = re.search(r"\btime=\s*(\d+):(\d+):(\d+(?:\.\d+)?)(?:\s|$)", line)
+                if timestamp:
+                    values["time"] = int(timestamp[1]) * 3600 + int(timestamp[2]) * 60 + float(timestamp[3])
+                size = re.search(r"\b(?:Lsize|size)=\s*(\d+(?:\.\d+)?)([kKMGT]?)i?B(?:\s|$)", line)
+                if size:
+                    values["bytes"] = float(size[1]) * 1024 ** ("KMGT".find(size[2].upper()) + 1 if size[2] else 0)
+            counter = re.fullmatch(r"(out_time_us|out_time_ms|total_size|frame)=(\d+)", line)
+            if counter:
+                metric = "time" if counter[1].startswith("out_time_") else ("bytes" if counter[1] == "total_size" else "frame")
+                values[metric] = float(counter[2]) / (1_000_000 if metric == "time" else 1)
+            timestamp = re.fullmatch(r"out_time=(\d+):(\d+):(\d+(?:\.\d+)?)", line)
+            if timestamp:
+                values["time"] = int(timestamp[1]) * 3600 + int(timestamp[2]) * 60 + float(timestamp[3])
+            for metric, value in values.items():
+                if value > self.counters.get(metric, 0):
+                    self.counters[metric] = value
+                    advanced = True
+        return advanced
+
+
 class FFmpegRunner:
     """Core FFmpeg operations wrapper with GPU support."""
 
@@ -366,23 +406,34 @@ class FFmpegRunner:
 
         stdout_chunks: list[bytes] = []
         stderr_chunks: list[bytes] = []
+        # Raw stdout is progress only when the command explicitly writes media
+        # there. A -progress pipe:1 stream must pass counter parsing instead.
+        stdout_media = bool(cmd and cmd[-1] in {"-", "pipe:1", "pipe:"})
+        if any(cmd[i] == "-progress" and cmd[i + 1] in {"-", "pipe:1", "pipe:"}
+               for i in range(len(cmd) - 1)):
+            stdout_media = False
 
-        async def _read_stream(reader: asyncio.StreamReader, accumulator: list[bytes]) -> None:
+        async def _read_stream(reader: asyncio.StreamReader, accumulator: list[bytes], *, media: bool = False) -> None:
             nonlocal last_activity
+            progress = _FFmpegProgressTracker()
             while True:
                 chunk = await reader.read(4096)
                 if not chunk:
                     break
                 accumulator.append(chunk)
-                last_activity = loop.time()
+                if media or progress.feed(chunk):
+                    last_activity = loop.time()
 
-        stdout_task = asyncio.create_task(_read_stream(proc.stdout, stdout_chunks))
+        stdout_task = asyncio.create_task(_read_stream(proc.stdout, stdout_chunks, media=stdout_media))
         stderr_task = asyncio.create_task(_read_stream(proc.stderr, stderr_chunks))
 
         try:
             while True:
                 try:
-                    await asyncio.wait_for(proc.wait(), timeout=1.0)
+                    poll_interval = min(1.0, max(0.01, resolved_stall_timeout / 2))
+                    if timeout is not None:
+                        poll_interval = min(poll_interval, max(0.01, timeout / 2))
+                    await asyncio.wait_for(proc.wait(), timeout=poll_interval)
                     break
                 except asyncio.TimeoutError:
                     pass
@@ -399,13 +450,13 @@ class FFmpegRunner:
                     except OSError:
                         pass
 
-                # Stall check (no output and no file growth)
+                # Diagnostic chatter does not establish encoding progress.
                 if now - last_activity > resolved_stall_timeout:
                     proc.kill()
                     await proc.wait()
                     cmd_str = " ".join(str(c) for c in cmd)
-                    logger.error("FFmpeg stalled (%0.1fs without activity or file growth): %s", resolved_stall_timeout, cmd_str)
-                    raise FFmpegTimeoutError(f"FFmpeg stalled after {resolved_stall_timeout}s without file growth or output")
+                    logger.error("FFmpeg stalled (%0.1fs without encode progress or file growth): %s", resolved_stall_timeout, cmd_str)
+                    raise FFmpegTimeoutError(f"FFmpeg stalled after {resolved_stall_timeout}s without encode progress or file growth")
 
                 # Total timeout check
                 if timeout is not None and (now - start_time > timeout):
@@ -418,22 +469,20 @@ class FFmpegRunner:
             await asyncio.gather(stdout_task, stderr_task, return_exceptions=True)
             await proc.wait()
         except (asyncio.CancelledError, FFmpegTimeoutError):
-            stdout_task.cancel()
-            stderr_task.cancel()
             try:
                 proc.kill()
-                await proc.wait()
             except Exception:
                 pass
+            # Keep readers alive until EOF: cancelling them before wait() can
+            # leave full pipe transports paused and prevent process reaping.
+            await asyncio.gather(stdout_task, stderr_task, proc.wait(), return_exceptions=True)
             raise
         except Exception as e:
-            stdout_task.cancel()
-            stderr_task.cancel()
             try:
                 proc.kill()
-                await proc.wait()
             except Exception:
                 pass
+            await asyncio.gather(stdout_task, stderr_task, proc.wait(), return_exceptions=True)
             cmd_str = " ".join(str(c) for c in cmd)
             logger.exception("FFmpeg execution error: %s", cmd_str)
             raise FFmpegError(f"FFmpeg execution error: {e}")
