@@ -322,6 +322,16 @@ async def _execute_recovery(
 
             target_stage = _compatible_target_stage(candidate, action.target_stage)
             target_candidate = _target_candidate(candidate, target_stage)
+            target_is_job_sibling = (
+                target_stage.partition(":")[0] in {"final_concat", "publish"}
+                and candidate.stage.partition(":")[0] in {"final_concat", "publish"}
+                and candidate.chunk_index is None and candidate.segment_index is None
+                and target_candidate.chunk_index is None and target_candidate.segment_index is None
+            )
+            job_status = await blackboard.get_job_status(candidate.job_id) if target_is_job_sibling else None
+            if job_status in TERMINAL_JOB_STATUSES and job_status != JobStatus.UPLOADING:
+                return
+            uploading_sibling_recovery = target_is_job_sibling and job_status == JobStatus.UPLOADING
 
             readiness = await check_stage_readiness(
                 blackboard,
@@ -386,14 +396,19 @@ async def _execute_recovery(
             # upstream state or discard artifacts.
             payload = await _build_queue_payload(blackboard, target_candidate, target_stage)
             base_target_stage = target_stage.split(":", 1)[0] if ":" in target_stage else target_stage
-            if base_target_stage == "final_concat":
+            if base_target_stage == "final_concat" or uploading_sibling_recovery:
                 # The state comparison and lease exclusion must share the same
-                # atomic enqueue commit. A snapshot-time check cannot protect a
-                # worker that claims while readiness/payload is being built.
+                # atomic enqueue commit. This also seeds absent uploading
+                # publish lanes without exposing a queue row before the CAS.
                 current = await blackboard.get_stage_state(target_candidate.job_id, target_stage)
-                expected_fields = {}
+                if uploading_sibling_recovery and current is None and candidate.error_code != "QueueGap":
+                    return
+                expected_fields = (
+                    {"status": JobStatus.UPLOADING.value}
+                    if uploading_sibling_recovery else {}
+                )
                 if current == StageState.DONE:
-                    if action.action_type != "rollback":
+                    if action.action_type != "rollback" or base_target_stage != "final_concat":
                         return
                     from pathlib import Path
                     from sever.core.ffmpeg import FFmpegRunner
@@ -401,7 +416,7 @@ async def _execute_recovery(
                     fields = await blackboard.get_job_fields(target_candidate.job_id)
                     artifact_field = lang_field("final_video_path", target_candidate.language)
                     path = fields.get(artifact_field, "")
-                    expected_fields = {artifact_field: path, "updated_at": fields.get("updated_at", "")}
+                    expected_fields.update({artifact_field: path, "updated_at": fields.get("updated_at", "")})
                     if path and Path(path).is_file() and await FFmpegRunner().has_video_stream(path):
                         return
                 if await blackboard.schedule_stage_recovery(

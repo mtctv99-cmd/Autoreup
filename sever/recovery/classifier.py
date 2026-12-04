@@ -11,12 +11,12 @@ Design rule:
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Optional
 
 from sever.core.contracts import PIPELINE_STAGES, QUEUE_ITEM_SCHEMAS, QueueItemScope
-from sever.core.enums import TERMINAL_JOB_STATUSES, StageState
+from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 
 
 _SCOPE_RANK: dict[QueueItemScope, int] = {
@@ -200,6 +200,38 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
     Returns:
         A :class:`ClassifierDecision` describing what to do.
     """
+    if input.job_status == JobStatus.UPLOADING:
+        if input.scope != "job" or _base_stage(input.stage) not in {"final_concat", "publish"}:
+            return ClassifierDecision(
+                ClassifierDecisionType.SKIP, input.stage,
+                "uploading jobs only permit job-scoped final/publish sibling recovery",
+            )
+        if (
+            input.error_code == "QueueGap"
+            and input.stage_state is None
+            and input.readiness_ready
+            and not input.inflight_valid
+            and not input.queue_contains_item
+            and input.queue_state != "queued"
+        ):
+            # Older language lanes may have no state field. Discovery only
+            # reports QueueGap after lane readiness; preserve that evidence
+            # without treating arbitrary unknown states as recoverable.
+            input = replace(input, stage_state=StageState.PENDING.value)
+        decision = _classify(input)
+        target = decision.rollback_target or decision.stage
+        if _base_stage(target) not in {"final_concat", "publish"}:
+            # Retry exhaustion or missing prerequisites must not reopen an
+            # earlier pipeline stage underneath an active platform upload.
+            return ClassifierDecision(
+                ClassifierDecisionType.DEFER_WAITING_PREREQUISITE, input.stage,
+                f"uploading sibling cannot recover upstream stage {target}",
+            )
+        return decision
+    return _classify(input)
+
+
+def _classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
     # ── Dependency wait (e.g. publish series order) ────────────────────
     # The publish worker writes ``waiting_for_dependency=true`` when an
     # earlier series episode has not finished uploading yet. Recovery is
@@ -255,7 +287,7 @@ def classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
         )
 
     # ── Terminal job ──────────────────────────────────────────────────
-    if input.job_status in TERMINAL_JOB_STATUSES:
+    if input.job_status in TERMINAL_JOB_STATUSES and input.job_status != JobStatus.UPLOADING:
         return ClassifierDecision(
             ClassifierDecisionType.SKIP,
             input.stage,

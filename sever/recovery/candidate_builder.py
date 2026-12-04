@@ -38,6 +38,11 @@ LANGUAGE_CAPABLE_STAGES = frozenset(
     {"translate", "tts", "overlay_chunk", "final_concat", "publish"}
 )
 
+# Uploading one language must not strand its job-scoped render/publish siblings.
+# Keep earlier pipeline stages blocked even though stage workers permit some
+# additional downstream work during uploads.
+_UPLOADING_RECOVERY_STAGES = frozenset({"final_concat", "publish"})
+
 # ---------------------------------------------------------------------------
 # Pipeline stage order and rollback floor
 # ---------------------------------------------------------------------------
@@ -162,7 +167,7 @@ class CandidateBuilder:
         # RecoveryWorker). When absent, fall back to the O(N) live check —
         # used by tests and direct builder usage.
         self.queue_lookup = None
-        self._terminal_cache: dict[str, bool] = {}
+        self._terminal_cache: dict[str, JobStatus | None] = {}
 
     async def _queue_contains(self, stage: str, item_id: str) -> bool:
         """Queue membership through the per-cycle snapshot when installed."""
@@ -190,27 +195,35 @@ class CandidateBuilder:
     # Terminal status helpers
     # ------------------------------------------------------------------
 
-    async def _job_is_terminal(self, job_id: str) -> bool:
+    async def _job_status(self, job_id: str) -> JobStatus | None:
         cache = getattr(self, "_terminal_cache", None)
         if cache is not None and job_id in cache:
             return cache[job_id]
         fields = await self._blackboard.get_job_fields(job_id)
         raw_status = fields.get("status")
         if raw_status is None or raw_status == "":
-            is_term = False
+            status = None
         else:
             try:
                 status = JobStatus(raw_status)
             except ValueError:
-                healed = await self._blackboard.heal_corrupt_job_status(
+                status = await self._blackboard.heal_corrupt_job_status(
                     job_id, fields
                 )
-                is_term = healed in TERMINAL_JOB_STATUSES
-            else:
-                is_term = status in TERMINAL_JOB_STATUSES
         if cache is not None:
-            cache[job_id] = is_term
-        return is_term
+            cache[job_id] = status
+        return status
+
+    async def _job_is_terminal(self, job_id: str, stage: str | None = None) -> bool:
+        status = await self._job_status(job_id)
+        if status == JobStatus.UPLOADING:
+            # No stage means discovery only (RecoveryWorker's job pre-filter).
+            # build_candidate restricts scope/stages before inspecting recovery.
+            return (
+                stage is not None
+                and stage.split(":", 1)[0] not in _UPLOADING_RECOVERY_STAGES
+            )
+        return status in TERMINAL_JOB_STATUSES
 
     # ------------------------------------------------------------------
     # Artifact helpers
@@ -594,6 +607,17 @@ class CandidateBuilder:
                 job_id,
             )
 
+        if await self._job_status(job_id) == JobStatus.UPLOADING:
+            # These siblings are job-scoped. Do not inspect or mutate upstream
+            # chunk/segment state while a platform upload is in progress.
+            if chunk_index is not None or segment_index is not None:
+                return None
+            stages = tuple(
+                stage for stage in stages if stage in _UPLOADING_RECOVERY_STAGES
+            )
+            if not stages:
+                return None
+
         # Clean up true orphan chunks and segments
         if segment_index is not None:
             if not await self._redis.exists(chunk_key(job_id, chunk_index)):
@@ -717,6 +741,14 @@ class CandidateBuilder:
                 stage = artifact_stage
 
         terminal_stage = fields.get("recovery_terminal_stage")
+        if stage and await self._job_is_terminal(job_id, stage):
+            return None
+        if (
+            fields.get("recovery_terminal") == "true"
+            and terminal_stage
+            and await self._job_is_terminal(job_id, terminal_stage)
+        ):
+            return None
         if (
             fields.get("recovery_terminal") == "true"
             and terminal_stage
@@ -813,6 +845,9 @@ class CandidateBuilder:
             stage = queue_gap_stage
 
         if not stage:
+            return None
+
+        if await self._job_is_terminal(job_id, stage):
             return None
 
         inferred_runtime_state = RuntimeState.IDLE.value
