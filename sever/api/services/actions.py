@@ -43,17 +43,28 @@ async def enqueue_manual_retry(
             if st_val in {"failed", "error", "interrupted"}:
                 stage = st
                 break
+            if st in {"final_concat", "publish"}:
+                stage = next((f"{st}:{key.split(':', 1)[1]}"
+                              for key, value in sorted(job_data.items())
+                              if key.startswith(f"{st}_state:")
+                              and value in {"failed", "error", "interrupted"}), None)
+                if stage:
+                    break
         if not stage:
-            # Fallback to recovery_terminal_stage or download. Normalize
-            # suffixed stage keys (e.g. publish:th) back to base stage.
+            # Preserve the terminal lane when retrying a multilingual final.
             stage = job_data.get("recovery_terminal_stage") or "download"
-            if ":" in stage:
-                stage = stage.split(":", 1)[0]
 
     if not item_id:
         item_id = job_id
 
-    if stage not in QUEUE_ITEM_SCHEMAS:
+    stage, _, stage_language = stage.partition(":")
+    language = stage_language or "vi"
+    if stage in {"final_concat", "publish"} and not stage_language:
+        for prefix in (f"{job_id}:", f"job:{job_id}:"):
+            if item_id.startswith(prefix):
+                language = item_id[len(prefix):]
+                break
+    if stage not in QUEUE_ITEM_SCHEMAS or (stage_language and stage not in {"final_concat", "publish"}):
         raise ValueError(f"Unsupported retry stage: {stage}")
     requested_payload: dict[str, Any] = {"job_id": job_id, "item_id": item_id}
     if chunk_index is not None:
@@ -61,7 +72,7 @@ async def enqueue_manual_retry(
     if segment_index is not None:
         requested_payload["segment_index"] = segment_index
     if "language" in QUEUE_ITEM_SCHEMAS[stage].required_fields:
-        requested_payload["language"] = "vi"
+        requested_payload["language"] = language
     validate_queue_item(stage, requested_payload)
 
     target = await choose_artifact_resume_target(
@@ -71,6 +82,7 @@ async def enqueue_manual_retry(
         chunk_index=chunk_index,
         segment_index=segment_index,
         requested_stage=stage,
+        **({"language": language} if stage in {"final_concat", "publish"} else {}),
     )
     payload = build_queue_payload_for_stage(
         target.stage,
@@ -79,6 +91,12 @@ async def enqueue_manual_retry(
         segment_index=segment_index,
         item_id=item_id if target.stage == stage else None,
     )
+    final_target = target.stage in {"final_concat", "publish"}
+    effective_stage = target.stage
+    if final_target:
+        effective_stage = f"{target.stage}:{language}"
+        payload = {"job_id": job_id, "item_id": f"{job_id}:{language}", "language": language}
+        validate_queue_item(target.stage, payload)
     audit_reason = reason
     if target.stage != stage:
         audit_reason = f"{reason}; requested={stage}; artifact_target={target.stage}; {target.reason}"
@@ -88,13 +106,39 @@ async def enqueue_manual_retry(
     attempt = await redis.llen(audit_list_key)
     record = AuditTrailRecord(
         job_id=job_id,
-        stage=target.stage,
+        stage=effective_stage,
         attempt=attempt,
         decision="requeue_failed",
         reason=audit_reason,
         actor="api_manual_retry",
         ts=now,
     )
+    if final_target:
+        # Lease validation, state/status reset, terminal cleanup and enqueue
+        # must commit together: a worker may claim after the API reads state.
+        fields = await blackboard.get_job_fields(job_id)
+        current_state = await blackboard.get_stage_state(job_id, effective_stage)
+        status = fields.get("status", "")
+        updates = {"status": JobStatus.RUNNING.value} if status in {"failed", "cancelled"} else {}
+        applied = await blackboard.schedule_stage_recovery(
+            job_id, effective_stage, current_state,
+            payload=payload, updates=updates,
+            expected_fields={"status": status},
+            clear_fields=_RECOVERY_TERMINAL_FIELDS,
+        )
+        if not applied:
+            return {"status": "busy", "job_id": job_id, "stage": effective_stage}
+        # Reset manual doctor budgets only after ownership was accepted.
+        try:
+            await redis.delete(f"series:doctor:attempts:{job_id}", f"series:doctor:cooldown:{job_id}")
+        except Exception:
+            pass
+        if updates:
+            await blackboard.add_job_to_active(job_id)
+        await blackboard.append_audit_record(record)
+        await _reactivate_dependent_series_jobs(blackboard, job_id)
+        return {"status": "queued", "job_id": job_id, "stage": effective_stage}
+
     await blackboard.append_audit_record(record)
     await _clear_recovery_terminal_fields(
         blackboard,
@@ -201,6 +245,13 @@ async def _reactivate_dependent_series_jobs(blackboard: BlackboardClient, parent
         logger.warning("Failed to auto-reactivate dependent series jobs for %s: %s", parent_job_id, exc)
 
 
+_RECOVERY_TERMINAL_FIELDS = (
+    "recovery_terminal", "recovery_terminal_stage", "recovery_terminal_reason",
+    "series_doctor_attempts", "series_doctor_tried_clean", "series_doctor_stage",
+    "series_doctor_last_action",
+)
+
+
 async def _clear_recovery_terminal_fields(
     blackboard: BlackboardClient,
     *,
@@ -208,15 +259,7 @@ async def _clear_recovery_terminal_fields(
     chunk_index: int | None,
     segment_index: int | None,
 ) -> None:
-    fields = (
-        "recovery_terminal",
-        "recovery_terminal_stage",
-        "recovery_terminal_reason",
-        "series_doctor_attempts",
-        "series_doctor_tried_clean",
-        "series_doctor_stage",
-        "series_doctor_last_action",
-    )
+    fields = _RECOVERY_TERMINAL_FIELDS
     # Clear series doctor attempt counters in Redis strings
     try:
         await blackboard.redis_client.delete(

@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import QUEUE_ITEM_SCHEMAS, QueueItemScope, validate_queue_item
 from sever.core.enums import StageState
-from sever.core.keys import chunk_key, job_key, segment_key
+from sever.core.keys import chunk_key, job_key, lang_field, segment_key
 
 # TODO(Q6): Missing upstream checks throughout check_stage_readiness:
 #   - audio_chunk: no check that download (watermark) stage is done.
@@ -169,6 +169,7 @@ async def choose_artifact_resume_target(
     segment_index: int | None = None,
     requested_stage: str | None = None,
     enforce_missing_artifacts: bool = False,
+    language: str | None = None,
 ) -> ResumeTarget:
     stage = requested_stage or current_stage
     if not stage:
@@ -177,7 +178,7 @@ async def choose_artifact_resume_target(
         raise ValueError(f"Unsupported resume stage: {stage}")
 
     job = _decode_hash(await redis.hgetall(job_key(job_id)))
-    if _has_file(job.get("final_video_path")):
+    if _has_file(job.get(lang_field("final_video_path", language))):
         return ResumeTarget("publish", "job", "final video exists; resuming publish", source_stage=stage)
 
     video_exists = _has_file(job.get("video_path")) or _has_file(job.get("vocals_path"))
@@ -186,7 +187,7 @@ async def choose_artifact_resume_target(
     # instead of always falling back to watermark/download.
     if video_exists:
         # Check if later-stage artifacts exist for closer resume
-        translate_done = job.get("translate_state") == StageState.DONE.value
+        translate_done = job.get(lang_field("translate_state", language)) == StageState.DONE.value
         stt_done = False
         if chunk_index is not None:
             chunk = _decode_hash(await redis.hgetall(chunk_key(job_id, chunk_index)))
