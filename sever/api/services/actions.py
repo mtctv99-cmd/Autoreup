@@ -82,7 +82,8 @@ async def enqueue_manual_retry(
         chunk_index=chunk_index,
         segment_index=segment_index,
         requested_stage=stage,
-        **({"language": language} if stage in {"final_concat", "publish"} else {}),
+        **({"language": language, "require_final_done_for_publish": True}
+           if stage in {"final_concat", "publish"} else {}),
     )
     payload = build_queue_payload_for_stage(
         target.stage,

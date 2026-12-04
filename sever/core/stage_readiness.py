@@ -170,6 +170,7 @@ async def choose_artifact_resume_target(
     requested_stage: str | None = None,
     enforce_missing_artifacts: bool = False,
     language: str | None = None,
+    require_final_done_for_publish: bool = False,
 ) -> ResumeTarget:
     stage = requested_stage or current_stage
     if not stage:
@@ -179,6 +180,12 @@ async def choose_artifact_resume_target(
 
     job = _decode_hash(await redis.hgetall(job_key(job_id)))
     if _has_file(job.get(lang_field("final_video_path", language))):
+        final_done = job.get(lang_field("final_concat_state", language)) == StageState.DONE.value
+        if require_final_done_for_publish and not final_done:
+            return ResumeTarget(
+                "final_concat", "job", "final video exists without final DONE; resuming final ownership",
+                source_stage=stage,
+            )
         return ResumeTarget("publish", "job", "final video exists; resuming publish", source_stage=stage)
 
     video_exists = _has_file(job.get("video_path")) or _has_file(job.get("vocals_path"))

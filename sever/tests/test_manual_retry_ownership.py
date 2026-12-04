@@ -107,7 +107,8 @@ async def test_manual_retry_selects_only_requested_language_artifacts(
     final.write_bytes(b"final")
     fields = {"status": "running", "video_path": str(source),
               "final_video_path": str(final), "translate_state": "done",
-              "final_concat_state:km": "failed", "final_concat_state": "failed"}
+              "final_concat_state:km": "done" if km_final else "failed",
+              "final_concat_state": "done"}
     if km_final:
         fields["final_video_path:km"] = str(final)
     if km_translated:
@@ -122,3 +123,50 @@ async def test_manual_retry_selects_only_requested_language_artifacts(
         assert queued[0]["item_id"] == f"j:{language}"
     if expected != "publish":
         assert await redis.lrange("queue:publish", 0, -1) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["final_concat", "publish"])
+@pytest.mark.parametrize("language", ["vi", "km"])
+@pytest.mark.parametrize("state,active,expected", [
+    ("failed", True, "busy"), ("retry_scheduled", True, "busy"),
+    ("failed", False, "final_concat"), ("done", False, "publish"),
+])
+async def test_manual_existing_final_requires_exact_lane_done(
+    tmp_path, stage, language, state, active, expected,
+):
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    final = tmp_path / "final.mp4"
+    final.write_bytes(b"final")
+    suffix = "" if language == "vi" else f":{language}"
+    fields = {"status": "failed", "recovery_terminal": "true",
+              "final_concat_state": "done", "publish_state": "failed",
+              f"final_video_path{suffix}": str(final),
+              f"final_concat_state{suffix}": state}
+    await bb.set_job_fields("j", fields)
+    if active:
+        await bb.create_inflight("final_concat", f"j:{language}", "owner", 60, {})
+    result = await enqueue_manual_retry(redis, job_id="j", stage=stage, item_id=f"j:{language}")
+    if expected == "busy":
+        assert result["status"] == "busy"
+        assert await bb.get_job_fields("j") == fields
+        assert await redis.lrange("queue:final_concat", 0, -1) == []
+        assert await redis.lrange("queue:publish", 0, -1) == []
+    else:
+        assert result["status"] == "queued"
+        queued = [json.loads(raw) for raw in await redis.lrange(f"queue:{expected}", 0, -1)]
+        assert queued == [{"job_id": "j", "item_id": f"j:{language}", "language": language}]
+        other = "publish" if expected == "final_concat" else "final_concat"
+        assert await redis.lrange(f"queue:{other}", 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_existing_chooser_callers_keep_file_based_publish_default(tmp_path):
+    from sever.core.stage_readiness import choose_artifact_resume_target
+    redis = _FakeRedis()
+    final = tmp_path / "final.mp4"
+    final.write_bytes(b"final")
+    await BlackboardClient(redis).set_job_fields("j", {"final_concat_state": "failed", "final_video_path": str(final)})
+    target = await choose_artifact_resume_target(redis, job_id="j", current_stage="final_concat")
+    assert target.stage == "publish"

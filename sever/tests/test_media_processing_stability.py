@@ -280,7 +280,7 @@ async def test_demucs_cancellation_stops_real_decoder_grandchild(tmp_path, monke
             try:
                 state=Path(f"/proc/{decoder_pid}/stat").read_text().split(")",1)[1].split()[0]
                 return state not in {"Z","X"}
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 return False
         for _ in range(100):
             if not decoder_alive(): break
