@@ -1660,6 +1660,25 @@ async def _run_tts_reemit_heal(
         )
 
 
+async def _automatic_tts_recovery_job(
+    blackboard: BlackboardClient, job_id: str,
+) -> dict[str, str] | None:
+    """Fail closed when automatic cached recovery cannot exclude a parent hold.
+
+    This is a fresh precheck, not a cross-hash atomic fence. Already acquired
+    workers are not cancelled; operator hold changes still require draining.
+    """
+    try:
+        fields = await blackboard.get_job_fields(job_id)
+    except Exception as exc:
+        logger.warning("automatic TTS recovery parent read failed: job_id=%s error_type=%s",
+                       job_id, type(exc).__name__)
+        return None
+    if not fields or fields.get("recovery_terminal") == "true":
+        return None
+    return fields
+
+
 async def _reemit_missing_tts_segments(
     redis: aioredis.Redis,
     blackboard: BlackboardClient,
@@ -1681,7 +1700,9 @@ async def _reemit_missing_tts_segments(
 
     Returns the number of segments (re-)emitted.
     """
-    job_fields = await blackboard.get_job_fields(job_id)
+    job_fields = await _automatic_tts_recovery_job(blackboard, job_id)
+    if job_fields is None:
+        return 0
     try:
         target_langs: list[Any] = json.loads(job_fields.get("target_languages") or '["vi"]')
     except (TypeError, ValueError, json.JSONDecodeError):
@@ -1708,7 +1729,7 @@ async def _reemit_missing_tts_segments(
         if cursor == 0:
             break
 
-    if emitted:
+    if emitted and await _automatic_tts_recovery_job(blackboard, job_id) is not None:
         await blackboard.set_job_fields(job_id, {"tts_state": StageState.RUNNING.value})
     return emitted
 
@@ -1720,6 +1741,8 @@ async def _reemit_chunk_tts_segments(
     target_langs: list[Any],
 ) -> int:
     """Heal one chunk: flip translate_state and re-emit its pending tts items."""
+    if await _automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
     chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
     if not chunk:
         return 0
@@ -1734,6 +1757,8 @@ async def _reemit_chunk_tts_segments(
             continue
         state_field = f"translate_state:{lang}" if lang != "vi" else "translate_state"
         if chunk.get(state_field) == StageState.PENDING.value:
+            if await _automatic_tts_recovery_job(blackboard, job_id) is None:
+                return emitted
             await blackboard.set_chunk_fields(
                 job_id, chunk_index, {state_field: StageState.DONE.value}
             )
@@ -1759,6 +1784,8 @@ async def _reemit_segment_tts_item(
     entry: dict[str, Any],
 ) -> int:
     """Emit one canonical tts queue item for a segment, idempotently."""
+    if await _automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
     stage = f"tts:{language}" if language != "vi" else "tts"
     tts_state_field = f"tts_state:{language}" if language != "vi" else "tts_state"
     translated_field = f"translated_{language}" if language != "vi" else "translated"
@@ -1791,6 +1818,9 @@ async def _reemit_segment_tts_item(
         if not state:
             # None-state segments must be seeded pending before emission.
             updates[tts_state_field] = StageState.PENDING.value
+        if await _automatic_tts_recovery_job(blackboard, job_id) is None:
+            await blackboard.release_lock("tts_reemit", item_id)
+            return 0
         if updates:
             await blackboard.set_segment_fields(
                 job_id, chunk_index, segment_index, updates
@@ -1809,6 +1839,9 @@ async def _reemit_segment_tts_item(
             language=language,
         )
         payload = await _build_queue_payload(blackboard, segment_candidate, stage)
+        if await _automatic_tts_recovery_job(blackboard, job_id) is None:
+            await blackboard.release_lock("tts_reemit", item_id)
+            return 0
         await blackboard.enqueue_stage_item("tts", payload)
         return 1
     except Exception:

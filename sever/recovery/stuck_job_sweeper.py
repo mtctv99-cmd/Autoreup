@@ -99,19 +99,36 @@ def _manifest_summary(
     }
 
 
+async def _parent_allows_recovery(blackboard, job_id: str) -> bool:
+    """Fresh fail-closed precheck; callers still need drained hold changes."""
+    try:
+        fields = await blackboard.get_job_fields(job_id)
+    except Exception as exc:
+        logger.warning("stuck sweep parent read failed: job_id=%s error_type=%s",
+                       job_id, type(exc).__name__)
+        return False
+    return bool(fields) and fields.get("recovery_terminal") != "true"
+
+
 async def _bridge_to_uploaded(blackboard, job_id: str) -> bool:
+    if not await _parent_allows_recovery(blackboard, job_id):
+        return False
     current = await blackboard.get_job_status(job_id)
     if current is None:
         return False
     if current == JobStatus.UPLOADED:
         return True
     if current == JobStatus.READY_FOR_UPLOAD:
+        if not await _parent_allows_recovery(blackboard, job_id):
+            return False
         if not await blackboard.set_job_status(
             job_id, JobStatus.READY_FOR_UPLOAD, JobStatus.UPLOADING
         ):
             return False
         current = JobStatus.UPLOADING
     if current == JobStatus.UPLOADING:
+        if not await _parent_allows_recovery(blackboard, job_id):
+            return False
         return bool(
             await blackboard.set_job_status(
                 job_id, JobStatus.UPLOADING, JobStatus.UPLOADED
@@ -121,6 +138,8 @@ async def _bridge_to_uploaded(blackboard, job_id: str) -> bool:
 
 
 async def _enqueue(blackboard, queue_name: str, payload: dict[str, Any]) -> Any:
+    if not await _parent_allows_recovery(blackboard, str(payload.get("job_id") or "")):
+        return None
     stage = queue_name.removeprefix("queue:")
     return await blackboard.enqueue_stage_item(stage, payload)
 
@@ -132,10 +151,14 @@ async def _reconcile_running(
     *,
     allow_requeue: bool,
 ) -> str:
+    if not await _parent_allows_recovery(blackboard, job_id):
+        return "skipped"
     missing_final = missing_final_concat_languages(job_fields)
     missing_publish = missing_publish_languages(job_fields)
     if not missing_final and not missing_publish:
         if all_target_languages_published(job_fields):
+            if not await _parent_allows_recovery(blackboard, job_id):
+                return "skipped"
             await blackboard.set_job_fields(
                 job_id, {"status": JobStatus.COMPLETED.value}
             )
@@ -145,6 +168,8 @@ async def _reconcile_running(
         return "skipped"
 
     if not await blackboard.job_is_active(job_id):
+        if not await _parent_allows_recovery(blackboard, job_id):
+            return "skipped"
         await blackboard.add_job_to_active(job_id)
 
     prerequisites_done = all(
@@ -169,6 +194,8 @@ async def _reconcile_running(
         )
         return "requeued"
 
+    if not await _parent_allows_recovery(blackboard, job_id):
+        return "skipped"
     await blackboard.set_job_fields(
         job_id,
         {
@@ -177,6 +204,8 @@ async def _reconcile_running(
         },
     )
     for language in missing_publish:
+        if not await _parent_allows_recovery(blackboard, job_id):
+            return "skipped"
         await blackboard.enqueue_stage_item(
             "publish",
             build_queue_payload_for_stage(
@@ -194,6 +223,8 @@ async def _reconcile_upload(
     *,
     allow_requeue: bool,
 ) -> str:
+    if not await _parent_allows_recovery(blackboard, job_id):
+        return "skipped"
     summary = _manifest_summary(upload_queue_base, job_id, job_fields)
     missing_final = missing_final_concat_languages(job_fields)
     missing_publish = missing_publish_languages(job_fields)
@@ -223,6 +254,8 @@ async def _reconcile_upload(
     # All existing manifests are done (or there are none), and at least one
     # language still needs render/publish.  No upload is in flight; reactivate
     # the pipeline work without touching the completed language manifests.
+    if not await _parent_allows_recovery(blackboard, job_id):
+        return "skipped"
     await blackboard.reactivate_job_for_retry(job_id)
     if missing_final:
         num_chunks = int(job_fields.get("num_chunks") or 0)
@@ -235,6 +268,8 @@ async def _reconcile_upload(
                 missing_final,
             )
     if missing_publish:
+        if not await _parent_allows_recovery(blackboard, job_id):
+            return "skipped"
         await blackboard.set_job_fields(
             job_id,
             {
@@ -243,6 +278,8 @@ async def _reconcile_upload(
             },
         )
         for language in missing_publish:
+            if not await _parent_allows_recovery(blackboard, job_id):
+                return "skipped"
             await blackboard.enqueue_stage_item(
                 "publish",
                 build_queue_payload_for_stage(
@@ -298,7 +335,7 @@ async def reconcile_stuck_jobs(
         counts["scanned"] += 1
         try:
             job_fields = await blackboard.get_job_fields(job_id)
-            if not job_fields:
+            if not job_fields or job_fields.get("recovery_terminal") == "true":
                 continue
             status = str(job_fields.get("status") or "").strip().lower()
             if status not in _SWEEP_STATUSES:

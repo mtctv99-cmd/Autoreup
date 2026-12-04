@@ -152,6 +152,7 @@ async def test_persist_chunks_leaves_audio_chunk_lifecycle_to_stage_worker_base(
 @pytest.mark.asyncio
 async def test_persist_chunks_initializes_all_chunk_stage_states() -> None:
     redis = _FakeRedis()
+    await redis.hset(job_key("job-1"), mapping={"audio_chunk_state": StageState.RUNNING.value})
     service = AudioChunkService(blackboard=BlackboardClient(redis))
 
     await service.persist_chunks(

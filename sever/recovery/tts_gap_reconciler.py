@@ -66,6 +66,8 @@ async def _mark_audio_ready_segments_done(
     languages: Iterable[str],
 ) -> int:
     """Set tts_state=done for pending segments whose audio file already exists."""
+    if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
     marked = 0
     for lang in languages:
         state_field = _suffix(lang, "tts_state")
@@ -97,6 +99,8 @@ async def _mark_audio_ready_segments_done(
                 chunk_index, segment_index = int(parts[3]), int(parts[5])
             except (TypeError, ValueError):
                 continue
+            if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+                return marked
             await blackboard.set_segment_fields(
                 job_id,
                 chunk_index,
@@ -116,6 +120,8 @@ async def _enqueue_ready_overlay_chunks(
     languages: Iterable[str],
 ) -> int:
     """Enqueue chunks whose per-language overlay readiness already passes."""
+    if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
     pushed = 0
     for lang in languages:
         overlay_stage = "overlay_chunk" if lang == "vi" else f"overlay_chunk:{lang}"
@@ -137,11 +143,15 @@ async def _enqueue_ready_overlay_chunks(
             )
             if not readiness.ready:
                 continue
+            if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+                return pushed
             await blackboard.set_chunk_fields(
                 job_id,
                 chunk_index,
                 {state_field: StageState.RETRY_SCHEDULED.value},
             )
+            if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+                return pushed
             await blackboard.enqueue_stage_item(
                 "overlay_chunk",
                 {
@@ -161,6 +171,8 @@ async def _enqueue_ready_watermark(
     job: dict[str, str],
 ) -> int:
     """Requeue watermark when its state was lost but its inputs are ready."""
+    if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
     if job.get("watermark_state") == StageState.DONE.value:
         return 0
     if job.get("watermark_state") == StageState.RUNNING.value:
@@ -172,9 +184,13 @@ async def _enqueue_ready_watermark(
     readiness = await check_stage_readiness(blackboard, job_id, "watermark")
     if not readiness.ready:
         return 0
+    if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
     await blackboard.set_job_fields(
         job_id, {"watermark_state": StageState.RETRY_SCHEDULED.value}
     )
+    if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
     await blackboard.enqueue_stage_item(
         "watermark", {"job_id": job_id, "item_id": job_id}
     )
@@ -185,8 +201,8 @@ async def reconcile_job(
     blackboard: BlackboardClient,
     job_id: str,
 ) -> dict[str, int]:
-    job = await blackboard.get_job_fields(job_id)
-    if not job:
+    job = await recovery_executor._automatic_tts_recovery_job(blackboard, job_id)
+    if job is None:
         return {"marked": 0, "tts_emitted": 0, "overlay_pushed": 0, "watermark_pushed": 0}
     languages = _target_languages(job)
     watermark_pushed = await _enqueue_ready_watermark(blackboard, job_id, job)
@@ -249,8 +265,8 @@ async def reconcile_active_jobs(
         )
         if not acquired:
             continue
-        job = await blackboard.get_job_fields(job_id)
-        if not job:
+        job = await recovery_executor._automatic_tts_recovery_job(blackboard, job_id)
+        if job is None:
             continue
         # Only jobs with unfinished TTS/overlay work are candidates. Terminal
         # jobs are left to the normal history/cleanup path.

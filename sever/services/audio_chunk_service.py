@@ -27,9 +27,44 @@ _SILENCE_THRESH_OFFSET = 16   # dB below average
 # on fixed intervals with streaming ffmpeg extraction (low, bounded RAM).
 _MAX_FULL_DECODE_SECONDS = 7200  # 2h
 
+
+class CachedAudioReviewRequired(RuntimeError):
+    """Upstream replay must be parked without spending an automatic retry."""
+
+
 class AudioChunkService:
     def __init__(self, blackboard: BlackboardClient | None = None):
         self._blackboard = blackboard
+
+    async def assert_split_safe(self, job_id: str) -> None:
+        """Fence upstream replay before overwriting durable chunk media/state.
+
+        Legacy chunks have no source fingerprint proving that a fresh split is
+        identical. Recovery must review/reuse that cache explicitly rather than
+        reset STT, translations and overlays to pending.
+        """
+        if not self._blackboard:
+            raise RuntimeError("BlackboardClient required for split replay guard")
+        fields = await self._blackboard.get_job_fields(job_id)
+        if not fields:
+            raise CachedAudioReviewRequired("audio_chunk cached_downstream_review: parent missing")
+        if str(fields.get("recovery_terminal", "")).strip().lower() == "true":
+            raise CachedAudioReviewRequired("audio_chunk cached_downstream_review: job is held")
+        try:
+            count = int(fields.get("num_chunks") or "0")
+        except (TypeError, ValueError):
+            count = -1
+        # persist_chunks records the count before writing the first chunk. Also
+        # check chunk zero to protect legacy records missing the parent count.
+        existing = count != 0 or bool(await self._blackboard.get_chunk_fields(job_id, 0))
+        if not existing:
+            return
+        await self._blackboard.set_job_fields(job_id, {
+            "recovery_terminal": "true",
+            "recovery_terminal_reason": "operator_cached_downstream_review:audio_chunk_replay",
+            "recovery_terminal_stage": "audio_chunk",
+        })
+        raise CachedAudioReviewRequired("audio_chunk cached_downstream_review: existing chunks preserved")
 
     async def split_into_chunks(
         self,
@@ -40,6 +75,8 @@ class AudioChunkService:
         background_video_path: Optional[str] = None,
     ) -> dict:
         """Business logic for audio extraction and splitting."""
+        if self._blackboard:
+            await self.assert_split_safe(job_id)
         os.makedirs(output_dir, exist_ok=True)
 
         audio_path = await self._resolve_audio_source(video_path, vocals_path, output_dir)
@@ -103,6 +140,7 @@ class AudioChunkService:
         if not self._blackboard:
             raise RuntimeError("BlackboardClient required for persist_chunks")
 
+        await self.assert_split_safe(job_id)
         now = datetime.now(tz=timezone.utc).isoformat()
 
         await self._blackboard.set_job_fields(

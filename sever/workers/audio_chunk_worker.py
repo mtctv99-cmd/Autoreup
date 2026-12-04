@@ -65,6 +65,9 @@ class AudioChunkWorker(StageWorkerBase):
 
     async def execute_stage(self, stage_input: AudioChunkInput) -> AudioChunkOutput:
         """Delegate heavy lifting to Adapter -> Service."""
+        from sever.services.audio_chunk_service import AudioChunkService
+
+        await AudioChunkService(self._blackboard).assert_split_safe(stage_input.job_id)
         result = await self._adapter.split_into_chunks(stage_input)
         return AudioChunkOutput(
             job_id=stage_input.job_id,
@@ -86,6 +89,26 @@ class AudioChunkWorker(StageWorkerBase):
             split_points=output.split_points,
             video_chunk_paths=output.video_chunk_paths,
         )
+
+    async def handle_controlled_error(self, item: dict, error: Exception) -> None:
+        from sever.services.audio_chunk_service import CachedAudioReviewRequired
+
+        if not isinstance(error, CachedAudioReviewRequired):
+            await super().handle_controlled_error(item, error)
+            return
+        # A review hold is not a transient processing failure. Park the owned
+        # stage, retain the cache/counters/business status, and never requeue it.
+        # Do not recreate a parent deleted after load_input.
+        try:
+            if await self._blackboard.get_job_fields(item["job_id"]):
+                await self._mark_stage_failed(item)
+                await self._write_error_fields(item, error)
+        finally:
+            await self._inflight.release(self.stage, item["item_id"])
+        await self._emit_event(event_type="stage_failed", item=item,
+                               error_code=type(error).__name__, error_message=str(error))
+        await self._metrics.record_stage_error(self.stage, type(error).__name__)
+        logger.warning("audio_chunk: preserved cached job %s for review", item["job_id"])
 
     async def emit_next(self, output: AudioChunkOutput) -> None:
         """Push chunks to queue:stt."""

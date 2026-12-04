@@ -24,6 +24,7 @@ from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
 from sever.core.keys import browser_controller_commands_key, browser_profile_key
 from sever.core.worker_runtime import WorkerRuntimeBase
+from sever.data.db import SettingsDB
 from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
 from sever.services.upload_schedule import (
     DEFAULT_RESERVED_DAILY_SLOTS,
@@ -114,6 +115,46 @@ UPLOADERS: dict[str, UploaderClass] = {
     "youtube": YouTubeApiUploader,
     "facebook": FacebookManifestUploader,
 }
+
+
+def _load_upload_holds() -> tuple[set[str], set[str]] | None:
+    """Read durable SettingsDB ``upload_holds``; None holds all new work.
+
+    Operator shape: {"platforms": ["facebook"], "channels": ["channel-id"]}.
+    Missing settings preserve normal operation. Read the settings mapping so an
+    existing malformed/null JSON value cannot look like an absent setting via
+    SettingsDB.get(). Never log settings values (other keys may contain secrets).
+    """
+    try:
+        holds = SettingsDB.get_all().get("upload_holds", {})
+        if not isinstance(holds, dict) or set(holds) - {"platforms", "channels"}:
+            raise ValueError("upload_holds must contain only platforms/channels lists")
+        normalized: list[set[str]] = []
+        for key in ("platforms", "channels"):
+            values = holds.get(key, [])
+            if not isinstance(values, list) or any(not isinstance(v, str) or not v.strip() for v in values):
+                raise ValueError("upload_holds entries must be nonempty strings")
+            normalized.append({v.strip().lower() if key == "platforms" else v.strip() for v in values})
+        if normalized[0] - UPLOADERS.keys():
+            raise ValueError("upload_holds contains an unsupported platform")
+        return normalized[0], normalized[1]
+    except Exception:
+        logger.error("upload_queue: upload hold settings unavailable or invalid; holding new work")
+        return None
+
+
+def _manifest_upload_held(
+    manifest: dict[str, Any], holds: tuple[set[str], set[str]] | None, channel_id: str = ""
+) -> bool:
+    """A hold prevents claims/recovery without rewriting the entry or backoff."""
+    if any(str(manifest.get(key) or "").lower() in {"1", "true", "yes"}
+           for key in ("no_auto_retry", "retry_exhausted")):
+        return True
+    if holds is None:
+        return True
+    platforms, channels = holds
+    return (str(manifest.get("platform") or "").strip().lower() in platforms
+            or str(manifest.get("channel_id") or channel_id).strip() in channels)
 
 
 class BrowserStartTimeout(RuntimeError):
@@ -466,12 +507,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 except Exception:
                     logger.exception("upload_queue: background upload failed for %s", path)
 
-        # Auto-compact pending schedules per channel so slots stay continuous without gaps
+        holds = _load_upload_holds()
+        # Auto-compact pending schedules per channel so slots stay continuous without gaps.
+        # Compaction writes manifests: leave the whole channel's schedule alone
+        # if any pending entry is held, including manual-only pending entries.
         base = getattr(self, "_base", None)
         if base and base.exists():
             for p_dir in base.glob("*/pending"):
                 if p_dir.is_dir() and not any(path.parent.parent.name == p_dir.parent.name for path in self._active_upload_tasks):
                     try:
+                        if any(_manifest_upload_held(self._read_manifest(p), holds, p_dir.parent.name)
+                               for p in p_dir.iterdir() if (p / "manifest.json").is_file()):
+                            continue
                         compact_channel_pending(base, p_dir.parent.name)
                     except Exception as exc:
                         logger.debug("upload_queue: auto-compact failed for %s: %s", p_dir.parent.name, exc)
@@ -512,6 +559,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
             channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
 
             if entry_dir.parent.name == "uploading":
+                if _manifest_upload_held(manifest, holds, channel_id):
+                    busy_channels.add(channel_id)
+                    continue
                 if any(path.parent.parent.name == entry_dir.parent.parent.name
                        for path in self._active_upload_tasks):
                     busy_channels.add(channel_id)
@@ -524,6 +574,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 continue
 
             if entry_dir.parent.name == "failed":
+                if _manifest_upload_held(manifest, holds, channel_id):
+                    continue
                 if str(manifest.get("retry_exhausted") or "").lower() == "true":
                     # Manual park flag set by an operator — leave shelved.
                     continue
@@ -602,6 +654,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if entry_dir in self._active_upload_tasks:
                 continue
             if entry_dir.parent.name != "pending":
+                continue
+            if _manifest_upload_held(manifest, holds, entry_dir.parent.parent.name):
                 continue
             channel_id = str(manifest.get("channel_id") or entry_dir.parent.parent.name)
             if channel_id in busy_channels:
@@ -1289,6 +1343,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
         so retries never double-book an hour another video already holds.
         The chosen slot is added back into ``taken_slots`` for the next sibling.
         """
+        if _manifest_upload_held(manifest, _load_upload_holds(), entry_dir.parent.parent.name):
+            return False
         try:
             retry_count = int(manifest.get("upload_retry_count", 0))
         except (TypeError, ValueError):
@@ -1328,12 +1384,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
         taken = self._channel_held_slots(channel_id, None, exclude_dir_name=None)
         shifted = 0
         pending_paths = sorted(self._base.glob(f"{channel_id}/pending/*/manifest.json"))
+        holds = _load_upload_holds()
         for manifest_path in pending_paths:
             if exclude_dir_name and manifest_path.parent.name == exclude_dir_name:
                 continue
             try:
                 other = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
+                continue
+            if _manifest_upload_held(other, holds, channel_id):
                 continue
             if other.get("upload_immediately") is True:
                 continue
@@ -1650,6 +1709,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if not pre_manifest_path.is_file():
             return False
         pre_manifest = self._read_manifest(pending_dir)
+        # Fresh settings/flags after waiting for a semaphore: an operator may
+        # have held this target since discovery. Do this before reservations,
+        # timestamp writes, queue moves, or job-status changes.
+        if _manifest_upload_held(pre_manifest, _load_upload_holds(), pending_dir.parent.parent.name):
+            return False
 
         # Reserve the browser profile BEFORE moving to uploading/. A busy
         # profile must leave the entry untouched in pending/ so it retries next
@@ -1665,6 +1729,20 @@ class UploadQueueWorker(WorkerRuntimeBase):
             except Exception:
                 logger.warning("upload_queue: profile reservation check failed for %s", profile_id, exc_info=True)
                 reserved = False
+            # Reservation awaits Redis, allowing an operator hold or manual
+            # manifest fence to arrive while it is in flight. Re-read both
+            # before even writing profile-busy backoff or moving the entry.
+            try:
+                pre_manifest = self._read_manifest(pending_dir)
+                held = _manifest_upload_held(
+                    pre_manifest, _load_upload_holds(), pending_dir.parent.parent.name
+                )
+            except Exception:
+                await self._close_browser_profile(profile_id, keep_alive=True)
+                raise
+            if held:
+                await self._close_browser_profile(profile_id, keep_alive=True)
+                return False
             if not reserved:
                 # Profile busy — entry stays pending, retried next cycle when
                 # the profile frees, WITHOUT consuming an upload retry.
