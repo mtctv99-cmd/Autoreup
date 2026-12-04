@@ -219,6 +219,11 @@ class QueueConsumerBase:
         if stage is not None:
             validate_queue_item(stage, item)
         item = _canonical_queue_item(stage, item)
+        if stage == "final_concat":
+            from sever.core.blackboard import BlackboardClient
+
+            await BlackboardClient(self._redis).enqueue_stage_item(stage, item)
+            return
         serialised = json.dumps(item, sort_keys=True)
         async with self._redis.pipeline(transaction=True) as pipe:
             for variant in _legacy_queue_item_variants(stage, item):
@@ -259,6 +264,11 @@ class QueueConsumerBase:
         # Canonicalise like enqueue so the LPUSHed copy is byte-identical to
         # the normal copy and the next enqueue's LREM dedup removes it.
         item = _canonical_queue_item(stage, item)
+        if stage == "final_concat":
+            from sever.core.blackboard import BlackboardClient
+
+            await BlackboardClient(self._redis).enqueue_stage_item(stage, item, front=True)
+            return
         serialised = json.dumps(item, sort_keys=True)
         await self._redis.lpush(queue_name, serialised)
         logger.warning(

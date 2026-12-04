@@ -43,15 +43,31 @@ return 1
 #   KEYS[1]   = redis list key (the stage queue)
 #   ARGV[1]   = canonical serialised JSON payload to enqueue
 #   ARGV[2..] = optional legacy serialised variants to also remove
-# Returns the new queue length.
+#   KEYS[2]   = optional final-concat owning job hash (hold guard)
+#   ARGV[2]   = RPUSH or LPUSH when KEYS[2] is present; variants then start at 3
+# Returns the new queue length, or -1 when a held final is rejected unchanged.
 LUA_ENQUEUE_DEDUP = """
 local key = KEYS[1]
 local val = ARGV[1]
-for i = 2, #ARGV do
+local first_variant = 2
+local push = 'RPUSH'
+if KEYS[2] then
+    -- Hold admission and list mutation share the Redis atomic boundary.
+    -- Rejection must not remove an existing payload or change any job state.
+    if redis.call('HGET', KEYS[2], 'recovery_terminal') == 'true' then
+        return -1
+    end
+    push = ARGV[2]
+    if push ~= 'RPUSH' and push ~= 'LPUSH' then
+        return redis.error_reply('invalid enqueue direction')
+    end
+    first_variant = 3
+end
+for i = first_variant, #ARGV do
     redis.call('LREM', key, 0, ARGV[i])
 end
 redis.call('LREM', key, 0, val)
-return redis.call('RPUSH', key, val)
+return redis.call(push, key, val)
 """
 
 # Atomic job-record creation.

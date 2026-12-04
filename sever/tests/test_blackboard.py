@@ -556,11 +556,22 @@ class _FakeScript:
 
     async def _enqueue_dedup(self, keys: list[str], args: list[str]) -> int:
         """Simulate LREM(all variants) + RPUSH atomically."""
-        if len(keys) != 1:
-            raise ValueError("enqueue_dedup expects exactly one key")
+        if len(keys) not in (1, 2):
+            raise ValueError("enqueue_dedup expects queue and optional owning job")
         key = keys[0]
-        for val in args:
+        variants = args
+        front = False
+        if len(keys) == 2:
+            if self._redis._hashes.get(keys[1], {}).get("recovery_terminal") == "true":
+                return -1
+            front = args[1] == "LPUSH"
+            variants = [args[0], *args[2:]]
+        for val in variants:
             self._redis._lrem_sync(key, 0, val)
+        if front:
+            target = self._redis._lists.setdefault(key, [])
+            target.insert(0, args[0])
+            return len(target)
         return await self._redis.rpush(key, args[0])
 
     async def _create_job_fake(self, keys: list[str], args: list[str]) -> int:

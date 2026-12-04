@@ -787,12 +787,19 @@ class BlackboardClient:
             key = job_key(job_id)
         return await self._redis.hincrby(key, "retry_count", 1)
 
-    async def enqueue_stage_item(self, stage: str, payload: dict[str, Any]) -> int:
-        """Validate and enqueue *payload* on the owning stage queue."""
+    async def enqueue_stage_item(
+        self, stage: str, payload: dict[str, Any], *, front: bool = False
+    ) -> int:
+        """Enqueue atomically; return -1 for a held final without changing state.
+
+        ``front`` preserves final retry/nack ordering through the same hold gate.
+        """
         base_stage = stage.split(":", 1)[0]
         if base_stage not in QUEUE_ITEM_SCHEMAS and stage not in QUEUE_ITEM_SCHEMAS:
             raise ValueError(f"Unsupported queue stage: {stage}")
         validate_queue_item(stage, payload)
+        if front and base_stage != "final_concat":
+            raise ValueError("Front enqueue is supported only for final_concat")
         serialized = json.dumps(payload, sort_keys=True)
         args = [serialized]
         # tts: dedup across item_id formats encoding the same (job,chunk,segment)
@@ -806,11 +813,16 @@ class BlackboardClient:
             if variant is not None:
                 args.append(json.dumps(variant, sort_keys=True))
         key = queue_key(base_stage)
-        queue_length = await self._enqueue_dedup(keys=[key], args=args)
+        keys = [key]
+        if base_stage == "final_concat":
+            keys.append(job_key(payload["job_id"]))
+            args.insert(1, "LPUSH" if front else "RPUSH")
+        queue_length = await self._enqueue_dedup(keys=keys, args=args)
         logger.debug(
-            "queue enqueued: stage=%s item_id=%s",
+            "queue enqueue result: stage=%s item_id=%s held=%s",
             stage,
             payload.get("item_id", "<unknown>"),
+            int(queue_length) == -1,
         )
         return int(queue_length)
 
