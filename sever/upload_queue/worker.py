@@ -2291,7 +2291,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 logger.debug("upload cleanup: check other pending failed: %s", exc)
                 has_other_pending = True
 
-            if not has_other_pending:
+            # Channel completion alone cannot prove every target language was
+            # published. Reuse the aggregate guard before deleting shared media.
+            if not has_other_pending and await self._safe_to_cleanup_job(job_id):
                 # 1. Clean up original source video path in output
                 source_video = manifest.get("source_video_path")
                 if source_video:

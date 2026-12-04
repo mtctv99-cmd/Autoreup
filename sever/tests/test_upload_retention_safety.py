@@ -238,3 +238,45 @@ async def test_corrupt_parent_fails_closed_for_both_cleanup_guards(retention, mo
     assert not await worker._safe_to_cleanup_job("job-old")
     await worker._cleanup_after_upload({"job_id": "job-old", "video_path": str(path / "video.mp4")})
     assert (path / "video.mp4").is_file()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("km_state,parent_status", [("failed", "uploaded"), ("pending", "uploading"), ("done", "uploaded")])
+async def test_immediate_shared_artifact_cleanup_requires_all_publish_languages(retention, monkeypatch, tmp_path, km_state, parent_status):
+    worker, redis, _ = retention
+    await parent(redis, status=parent_status, target_languages='["vi","km"]',
+                 **{"publish_state:km": km_state})
+    path = entry(worker)
+    source = tmp_path / "source.mp4"
+    source.write_bytes(b"COMPLETED SOURCE")
+    output = tmp_path / "output"
+    overlays = output / "overlay_chunks"
+    overlays.mkdir(parents=True)
+    (overlays / "km-0.mp4").write_bytes(b"RENDER INPUT FOR UNPUBLISHED LANGUAGE")
+    (output / "transcript.json").write_bytes(b'{"text":"RETAIN AUDIT METADATA"}')
+    (output / "final.mp4").write_bytes(b"RENDERED VIDEO")
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr("sever.config.static.get_scratch_dir", lambda: scratch)
+    temporary = tmp_path / "queue-thumbnail.jpg"
+    temporary.write_bytes(b"QUEUE SPECIFIC TEMP")
+    manifest = json.loads((path / "manifest.json").read_text())
+    manifest.update(video_path=str(path / "video.mp4"), source_video_path=str(source),
+                    output_dir=str(output), cleanup_paths=[str(temporary)])
+    before = {p.relative_to(output): p.read_bytes() for p in output.rglob("*") if p.is_file()}
+    parent_before = await redis.hgetall("job:job-old")
+
+    await worker._cleanup_after_upload(manifest)
+
+    assert not (path / "video.mp4").exists()
+    assert not temporary.exists()
+    assert (path / "manifest.json").is_file()
+    assert await redis.hgetall("job:job-old") == parent_before
+    if km_state != "done":
+        assert source.read_bytes() == b"COMPLETED SOURCE"
+        assert {p.relative_to(output): p.read_bytes() for p in output.rglob("*") if p.is_file()} == before
+    else:
+        assert not source.exists()
+        assert not overlays.exists()
+        assert not (output / "transcript.json").exists()
+        assert not (output / "final.mp4").exists()
