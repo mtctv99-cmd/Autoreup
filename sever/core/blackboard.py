@@ -32,11 +32,13 @@ from sever.core.contracts import (
     QUEUE_ITEM_SCHEMAS,
     SEGMENT_STAGE_FIELDS,
     validate_queue_item,
+    stage_item_aliases,
+    normalize_target_languages,
 )
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
 from sever.core.keys import active_jobs_key, all_jobs_key, audit_key, chunk_key, gap_key, inflight_key, job_key, no_transcript_key, pipeline_active_jobs_key, queue_key, segment_key, series_episodes_key
-from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP
+from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP, LUA_RECOVERY_SCHEDULE
 from sever.core.transitions import validate_job_transition, validate_stage_transition
 
 logger = logging.getLogger(__name__)
@@ -66,6 +68,7 @@ class BlackboardClient:
         self.redis_client = redis
         self._enqueue_dedup = redis.register_script(LUA_ENQUEUE_DEDUP)
         self._create_job = redis.register_script(LUA_CREATE_JOB)
+        self._recovery_schedule = redis.register_script(LUA_RECOVERY_SCHEDULE)
 
     # ------------------------------------------------------------------
     # Read helpers
@@ -303,25 +306,57 @@ class BlackboardClient:
         Returns:
             ``True`` if the key exists (TTL > 0), ``False`` otherwise.
         """
-        base_stage, _, stage_lang = stage.partition(":")
-        probe_ids = {item_id}
-        if item_id.startswith("job:"):
-            probe_ids.add(item_id.removeprefix("job:"))
+        base_stage = stage.partition(":")[0]
+        return any([await self._redis.exists(inflight_key(base_stage, alias))
+                    for alias in stage_item_aliases(stage, item_id)])
+
+    async def schedule_stage_recovery(
+        self, job_id: str, stage: str, expected: StageState | None, *,
+        next_state: StageState = StageState.RETRY_SCHEDULED,
+        chunk_index: int | None = None, segment_index: int | None = None,
+        payload: dict[str, Any] | None = None,
+        updates: dict[str, str] | None = None,
+        expected_fields: dict[str, str] | None = None,
+        guard_all_final_languages: bool = False,
+        remove_queued: bool = False,
+        clear_fields: Iterable[str] = (),
+    ) -> bool:
+        """CAS and enqueue only while every compatible inflight lease is absent."""
+        base, _, language = stage.partition(":")
+        language = language or "vi"
+        field = f"{base}_state" + (f":{language}" if language != "vi" else "")
+        base_field = f"{base}_state"
+        if base_field in JOB_STAGE_FIELDS:
+            key = job_key(job_id)
+            item_id = f"{job_id}:translate" if base == "translate" else job_id
+        elif base_field in CHUNK_STAGE_FIELDS:
+            if chunk_index is None:
+                raise ValueError(f"chunk_index is required for {stage}")
+            key = chunk_key(job_id, chunk_index)
+            item_id = f"{job_id}:chunk:{chunk_index}"
+        elif base_field in SEGMENT_STAGE_FIELDS:
+            if chunk_index is None or segment_index is None:
+                raise ValueError(f"chunk_index and segment_index are required for {stage}")
+            key = segment_key(job_id, chunk_index, segment_index)
+            item_id = f"{job_id}:chunk:{chunk_index}:segment:{segment_index}"
         else:
-            probe_ids.add(f"job:{item_id}")
-
-        probe_langs = [stage_lang] if stage_lang else []
-        if "vi" not in probe_langs:
-            probe_langs.append("vi")
-
-        for pid in probe_ids:
-            if await self._redis.exists(inflight_key(base_stage, pid)):
-                return True
-            if base_stage in ("tts", "overlay_chunk", "final_concat", "publish"):
-                for lang in probe_langs:
-                    if not pid.endswith(f":{lang}") and await self._redis.exists(inflight_key(base_stage, f"{pid}:{lang}")):
-                        return True
-        return False
+            raise ValueError(f"Unknown stage: {stage}")
+        if payload is not None:
+            validate_queue_item(base, payload)
+        aliases = stage_item_aliases(stage, item_id)
+        if guard_all_final_languages and base == "final_concat":
+            for sibling in normalize_target_languages(await self.get_job_fields(job_id)):
+                aliases.update(stage_item_aliases(f"final_concat:{sibling}", job_id))
+        result = await self._recovery_schedule(
+            keys=[key, queue_key(base), *[inflight_key(base, alias)
+                  for alias in sorted(aliases)]],
+            args=[field, expected.value if expected is not None else "", next_state.value,
+                  json.dumps(payload, sort_keys=True) if payload is not None else "",
+                  json.dumps(updates or {}), json.dumps(expected_fields or {}),
+                  json.dumps(sorted(stage_item_aliases(stage, item_id)) if remove_queued else []),
+                  json.dumps(list(clear_fields))],
+        )
+        return bool(result)
 
     # ------------------------------------------------------------------
     # Write helpers
@@ -668,63 +703,12 @@ class BlackboardClient:
                 except Exception:
                     pass
 
-        base_field = _stage_field(stage)
-        
         for lang in langs:
-            field = base_field
-            if lang != "vi":
-                field = f"{base_field}:{lang}"
-
-            inflight_stage = stage
-            if chunk_index is not None and segment_index is not None:
-                if lang != "vi":
-                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:segment:{segment_index}:{lang}"
-                else:
-                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:segment:{segment_index}:vi"
-            elif chunk_index is not None:
-                if lang != "vi":
-                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:{lang}"
-                else:
-                    inflight_item_id = f"{job_id}:chunk:{chunk_index}:vi"
-            else:
-                if stage == "translate":
-                    inflight_item_id = f"{job_id}:translate"
-                elif stage in ("final_concat", "publish"):
-                    inflight_item_id = f"{job_id}:{lang}"
-                else:
-                    inflight_item_id = job_id
-
-            if await self._redis.exists(inflight_key(inflight_stage, inflight_item_id)):
-                logger.debug(
-                    "reset_stage_state_for_recovery: skipping %s stage %s item %s — inflight live",
-                    job_id, stage, inflight_item_id,
-                )
-                continue
-
-            if base_field in JOB_STAGE_FIELDS:
-                # CAS write to prevent race with concurrent recovery workers
-                current_raw = await self._redis.hget(job_key(job_id), field)
-                if current_raw is not None:
-                    current_str = current_raw.decode() if isinstance(current_raw, bytes) else str(current_raw)
-                    await self._cas_hash_field_value(
-                        job_key(job_id), field, current_str, next_state.value
-                    )
-                else:
-                    await self._redis.hset(job_key(job_id), field, next_state.value)
-                continue
-            if base_field in CHUNK_STAGE_FIELDS:
-                if chunk_index is None:
-                    raise ValueError(f"chunk_index is required for chunk-scoped stage {stage}")
-                await self.set_chunk_fields(job_id, chunk_index, {field: next_state.value})
-                continue
-            if base_field in SEGMENT_STAGE_FIELDS:
-                if chunk_index is None or segment_index is None:
-                    raise ValueError(
-                        f"chunk_index and segment_index are required for segment-scoped stage {stage}"
-                    )
-                await self.set_segment_fields(job_id, chunk_index, segment_index, {field: next_state.value})
-                continue
-            raise ValueError(f"Unknown stage: {stage}")
+            scoped_stage = f"{stage}:{lang}"
+            current = await self.get_stage_state(job_id, scoped_stage,
+                chunk_index=chunk_index, segment_index=segment_index)
+            await self.schedule_stage_recovery(job_id, scoped_stage, current,
+                next_state=next_state, chunk_index=chunk_index, segment_index=segment_index)
 
     async def append_audit_record(self, record: AuditTrailRecord) -> int:
         """Append *record* to the owning job audit list and return new length."""

@@ -11,6 +11,9 @@ from sever.control.runtime import WorkerRuntimeManager
 
 
 HEARTBEAT_STALE_SECONDS = 60
+# SCAN examines the full database even for a sparse worker:* match. Use a
+# bounded work hint to avoid thousands of network roundtrips on busy databases.
+WORKER_SCAN_COUNT = 2000
 
 
 def decode_hash(raw: dict[Any, Any]) -> dict[str, str]:
@@ -46,14 +49,16 @@ def build_worker_runtime_payload(worker_key: str, data: dict[str, str]) -> dict[
     }
 
 
-async def read_worker_runtime_payloads(redis: aioredis.Redis) -> list[dict[str, str | None]]:
+async def _read_worker_hashes(redis: aioredis.Redis) -> list[tuple[str, dict[str, str]]]:
     cursor = 0
-    all_keys: list[str] = []
+    all_keys: dict[str, None] = {}
 
     while True:
-        cursor, keys = await redis.scan(cursor, match="worker:*", count=100)
+        cursor, keys = await redis.scan(cursor, match="worker:*", count=WORKER_SCAN_COUNT)
         for raw_key in keys:
-            all_keys.append(raw_key.decode() if isinstance(raw_key, bytes) else raw_key)
+            key = raw_key.decode() if isinstance(raw_key, bytes) else raw_key
+            # SCAN may return keys more than once while the database changes.
+            all_keys.setdefault(key, None)
         if cursor == 0:
             break
 
@@ -66,10 +71,14 @@ async def read_worker_runtime_payloads(redis: aioredis.Redis) -> list[dict[str, 
     raw_hashes = await pipe.execute()
 
     return [
-        build_worker_runtime_payload(key, decode_hash(raw))
+        (key, decode_hash(raw))
         for key, raw in zip(all_keys, raw_hashes)
         if raw
     ]
+
+
+async def read_worker_runtime_payloads(redis: aioredis.Redis) -> list[dict[str, str | None]]:
+    return [build_worker_runtime_payload(key, data) for key, data in await _read_worker_hashes(redis)]
 
 
 def legacy_worker_runtime_list_from_payloads(
@@ -89,27 +98,11 @@ async def collect_worker_runtime(redis: aioredis.Redis) -> dict[str, list[dict[s
 
 
 async def collect_worker_health(redis: aioredis.Redis) -> list[dict[str, object]]:
-    cursor = 0
-    all_keys: list[str] = []
+    worker_hashes = await _read_worker_hashes(redis)
     now_ts = datetime.now(tz=timezone.utc)
-    while True:
-        cursor, keys = await redis.scan(cursor, match="worker:*", count=100)
-        for raw_key in keys:
-            all_keys.append(raw_key.decode() if isinstance(raw_key, bytes) else raw_key)
-        if cursor == 0:
-            break
-
-    if not all_keys:
-        return []
-
-    pipe = redis.pipeline()
-    for key in all_keys:
-        pipe.hgetall(key)
-    raw_hashes = await pipe.execute()
 
     worker_health: list[dict[str, object]] = []
-    for worker_key, raw in zip(all_keys, raw_hashes):
-        data = decode_hash(raw)
+    for worker_key, data in worker_hashes:
         last_hb = data.get("last_heartbeat_at") or data.get("last_heartbeat")
         age_seconds = None
         healthy = False
@@ -118,7 +111,7 @@ async def collect_worker_health(redis: aioredis.Redis) -> list[dict[str, object]
                 hb_dt = datetime.fromisoformat(last_hb)
                 age_seconds = (now_ts - hb_dt).total_seconds()
                 healthy = age_seconds < HEARTBEAT_STALE_SECONDS
-            except ValueError:
+            except (ValueError, TypeError):
                 healthy = False
         worker_health.append(
             {

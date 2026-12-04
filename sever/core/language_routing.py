@@ -29,7 +29,9 @@ async def route_missing_language_finals(
 
     The caller must have verified that job-scoped prerequisites are done.  Every
     state and queue item stays language-scoped, and final_concat is not queued
-    until that language's overlay chunks are actually ready.
+    until that language's overlay chunks are actually ready. Recovery queues
+    through Blackboard's atomic lease/state commit; ``enqueue`` remains an
+    argument for compatibility with existing callers.
     """
     queued_final: list[str] = []
     queued_translate: list[str] = []
@@ -39,18 +41,17 @@ async def route_missing_language_finals(
         readiness = await check_stage_readiness(
             blackboard, job_id, final_stage_name(language)
         )
+        current = await blackboard.get_stage_state(job_id, final_stage_name(language))
+        # A normal sweeper never owns a running final, even if its lease expired;
+        # the recovery classifier is responsible for that decision.
+        if current == StageState.RUNNING:
+            continue
         if readiness.ready:
-            await blackboard.set_job_fields(
-                job_id,
-                {lang_field("final_concat_state", language): StageState.RETRY_SCHEDULED.value},
-            )
-            await enqueue(
-                "queue:final_concat",
-                build_queue_payload_for_stage(
-                    "final_concat", job_id=job_id, language=language
-                ),
-            )
-            queued_final.append(language)
+            if await blackboard.schedule_stage_recovery(
+                job_id, final_stage_name(language), current,
+                payload=build_queue_payload_for_stage("final_concat", job_id=job_id, language=language),
+            ):
+                queued_final.append(language)
             continue
 
         state_field = lang_field("overlay_chunk_state", language)
@@ -69,17 +70,11 @@ async def route_missing_language_finals(
         if not missing_overlay_chunks:
             # Final artifact is missing but every overlay input exists, e.g.
             # final_concat_state was reset after a failed run.
-            await blackboard.set_job_fields(
-                job_id,
-                {lang_field("final_concat_state", language): StageState.RETRY_SCHEDULED.value},
-            )
-            await enqueue(
-                "queue:final_concat",
-                build_queue_payload_for_stage(
-                    "final_concat", job_id=job_id, language=language
-                ),
-            )
-            queued_final.append(language)
+            if await blackboard.schedule_stage_recovery(
+                job_id, final_stage_name(language), current,
+                payload=build_queue_payload_for_stage("final_concat", job_id=job_id, language=language),
+            ):
+                queued_final.append(language)
             continue
 
         needs_translate = False
@@ -91,34 +86,24 @@ async def route_missing_language_finals(
                 chunk_index=chunk_index,
             )
             if overlay_ready.ready:
-                await blackboard.set_chunk_fields(
-                    job_id,
-                    chunk_index,
-                    {state_field: StageState.RETRY_SCHEDULED.value},
-                )
-                await enqueue(
-                    "queue:overlay_chunk",
-                    build_queue_payload_for_stage(
-                        "overlay_chunk",
-                        job_id=job_id,
-                        chunk_index=chunk_index,
-                        language=language,
-                    ),
-                )
-                queued_overlay += 1
+                overlay_stage = overlay_stage_name(language)
+                overlay_current = await blackboard.get_stage_state(job_id, overlay_stage, chunk_index=chunk_index)
+                if overlay_current != StageState.RUNNING and await blackboard.schedule_stage_recovery(
+                    job_id, overlay_stage, overlay_current, chunk_index=chunk_index,
+                    payload=build_queue_payload_for_stage("overlay_chunk", job_id=job_id, chunk_index=chunk_index, language=language),
+                ):
+                    queued_overlay += 1
             else:
                 needs_translate = True
 
         if needs_translate:
-            await blackboard.set_job_fields(
-                job_id,
-                {lang_field("translate_state", language): StageState.RETRY_SCHEDULED.value},
-            )
-            await enqueue(
-                "queue:translate",
-                {"job_id": job_id, "item_id": job_id, "language": language},
-            )
-            queued_translate.append(language)
+            translate_stage = "translate" if language == "vi" else f"translate:{language}"
+            translate_current = await blackboard.get_stage_state(job_id, translate_stage)
+            if translate_current != StageState.RUNNING and await blackboard.schedule_stage_recovery(
+                job_id, translate_stage, translate_current,
+                payload={"job_id": job_id, "item_id": job_id, "language": language},
+            ):
+                queued_translate.append(language)
 
     return {
         "final": queued_final,

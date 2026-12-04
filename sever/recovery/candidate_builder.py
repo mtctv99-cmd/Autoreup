@@ -16,6 +16,7 @@ from typing import List, Optional
 
 import redis.asyncio as aioredis
 
+from sever.core.contracts import queue_item_identity, stage_item_aliases
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import (
     CHUNK_STAGES,
@@ -74,14 +75,12 @@ async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
         # (``job:x:chunk:41:vi``) so the unsuffixed candidate id matches.
         head, _, tail = queued_id.rpartition(":")
         normalized = head if head and tail and not tail.isdigit() else queued_id
-        return normalized in item_ids
+        return queued_id in item_ids if base_stage in {"final_concat", "publish"} else normalized in item_ids
 
     # Scan every physical lane for the stage — priority stages (metadata)
     # keep a queue:{stage}:priority sibling invisible to queue_key() alone.
     for queue_name in stage_queue_keys(base_stage):
-        item_ids = {item_id}
-        if item_id.startswith("job:"):
-            item_ids.add(item_id.removeprefix("job:"))
+        item_ids = stage_item_aliases(stage, item_id)
         raw_items = await redis.lrange(queue_name, 0, -1)
         for raw_item in raw_items:
             item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
@@ -91,11 +90,11 @@ async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
                 if matches(item):
                     return True
                 continue
-            p_item_id = str(payload.get("item_id") or "")
+            p_item_id = queue_item_identity(base_stage, payload)
             p_job_id = str(payload.get("job_id") or "")
             if matches(p_item_id):
                 return True
-            if p_job_id in item_ids:
+            if base_stage not in {"final_concat", "publish"} and p_job_id in item_ids:
                 return True
     return False
 
@@ -104,9 +103,7 @@ async def queue_contains_item(redis, stage: str, item_id: str) -> bool:
 
 async def remove_queue_item(redis, stage: str, item_id: str) -> int:
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
-    item_ids = {item_id}
-    if item_id.startswith("job:"):
-        item_ids.add(item_id.removeprefix("job:"))
+    item_ids = stage_item_aliases(stage, item_id)
     removed = 0
     # Purge from every physical lane (base + priority sibling).
     for queue_name in stage_queue_keys(base_stage):
@@ -119,7 +116,7 @@ async def remove_queue_item(redis, stage: str, item_id: str) -> int:
                 if item not in item_ids:
                     continue
             else:
-                if payload.get("item_id") not in item_ids:
+                if queue_item_identity(base_stage, payload) not in item_ids:
                     continue
             removed += await redis.lrem(queue_name, 0, item)
     return removed
@@ -485,7 +482,7 @@ class CandidateBuilder:
                 candidate_stage,
             )
             if await self._blackboard.is_inflight_valid(
-                candidate_stage, item_id
+                probe_stage, item_id
             ):
                 continue
             readiness = await check_stage_readiness(

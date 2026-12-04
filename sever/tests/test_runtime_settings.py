@@ -379,7 +379,7 @@ async def test_render_profile_with_no_web_default_uses_base(monkeypatch: pytest.
 
     cfg = await get_render_config("missing")
 
-    assert cfg["zoom"] == 1.3
+    assert cfg["zoom"] == 1.0
     assert cfg["workflow"] == {"mode": "tts_dubbed"}
     # remove_sub is declared in the base default and read by watermark_worker
     assert cfg["remove_sub"] is True
@@ -980,3 +980,20 @@ async def test_get_engine_for_voice_reloads_registry_on_cache_miss(monkeypatch: 
     rows.append({"voice_id": "new_omni_voice", "provider": "f5"})
     assert await get_engine_for_voice("new_omni_voice") == "f5"
     reset_voice_engine_cache()
+
+
+@pytest.mark.asyncio
+async def test_render_profile_defaults_enable_once_subtitle_erase(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SEVER_SETTINGS_JSON", json.dumps({"defaults": {}}))
+    cfg = await get_render_config("missing")
+    subtitle = cfg["subtitle"]
+
+    assert subtitle["erase_once"] is True
+    assert subtitle["use_auto_box"] is False
+    assert subtitle["plain"] is True
+    assert subtitle["guard_frames"] == 6
+    assert subtitle["guard_y_tolerance_ratio"] == 0.03
+    assert subtitle["guard_h_tolerance_ratio"] == 0.25
+    assert subtitle["back_color"] == "#00000000"
+    assert subtitle["font_color"] == "#FFFFFF"
+    assert cfg["sticker"]["path"] == "sever/assets/truck_sprite.png"

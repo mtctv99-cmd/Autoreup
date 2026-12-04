@@ -52,6 +52,7 @@ tts/
 -
 *.jpg
 *.png
+!sever/assets/truck_sprite.png
 
 # Local audit/debug notes and one-off maintenance probes
 AGENTS.md

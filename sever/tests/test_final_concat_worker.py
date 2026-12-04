@@ -218,3 +218,33 @@ async def test_persist_done_releases_slot_single_lang(tmp_path: Path) -> None:
 
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"job-vi" not in members
+
+
+@pytest.mark.asyncio
+async def test_enabled_sticker_default_uses_bundled_truck_asset(monkeypatch: pytest.MonkeyPatch) -> None:
+    worker = _worker(_FakeRedis())
+    await worker._blackboard.set_job_fields("job-default-sticker", {"render_profile_id": "p1"})
+
+    async def fake_get_render_config(_profile_id: str) -> dict:
+        return {"subtitle": {"font_size": 32}, "sticker": {"enabled": True, "mode": "sprite_trucks"}}
+
+    monkeypatch.setattr("sever.config.runtime_settings.get_render_config", fake_get_render_config)
+    sticker = await FinalConcatWorker._resolve_sticker_config(worker, "job-default-sticker")
+
+    assert sticker is not None
+    assert sticker["path"] == str(Path.cwd() / "sever/assets/truck_sprite.png")
+    assert Path(sticker["path"]).is_file()
+    assert sticker["count"] == 4
+
+
+@pytest.mark.asyncio
+async def test_enabled_sticker_missing_asset_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    worker = _worker(_FakeRedis())
+    await worker._blackboard.set_job_fields("job-missing-sticker", {"render_profile_id": "p1"})
+
+    async def fake_get_render_config(_profile_id: str) -> dict:
+        return {"sticker": {"enabled": True, "mode": "sprite_trucks", "path": str(tmp_path / "missing.png")}}
+
+    monkeypatch.setattr("sever.config.runtime_settings.get_render_config", fake_get_render_config)
+    with pytest.raises(RuntimeError, match="Required sticker configuration unavailable"):
+        await FinalConcatWorker._resolve_sticker_config(worker, "job-missing-sticker")

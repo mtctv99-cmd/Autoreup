@@ -108,3 +108,61 @@ refund('ch:' .. ARGV[1], 1)
 refund('units', tonumber(ARGV[2]))
 return 1
 """
+
+# Lease exclusion, state CAS, metadata cleanup and optional enqueue form one
+# atomic recovery commit. A claimant arriving after the snapshot wins.
+LUA_RECOVERY_SCHEDULE = """
+for i = 3, #KEYS do
+    if redis.call('EXISTS', KEYS[i]) == 1 then return 0 end
+end
+for field, expected in pairs(cjson.decode(ARGV[6])) do
+    if (redis.call('HGET', KEYS[1], field) or '') ~= expected then return 0 end
+end
+local current = redis.call('HGET', KEYS[1], ARGV[1]) or ''
+if current ~= ARGV[2] then return 0 end
+local remove_ids = cjson.decode(ARGV[7])
+local clear_fields = cjson.decode(ARGV[8])
+if ARGV[4] ~= '' or #remove_ids > 0 then
+    local queue_type = redis.call('TYPE', KEYS[2]).ok
+    if queue_type ~= 'none' and queue_type ~= 'list' then
+        return redis.error_reply('Recovery queue is not a list')
+    end
+end
+local updates = cjson.decode(ARGV[5])
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
+if ARGV[4] ~= '' then
+    -- Runtime/error fields belong to the whole job. Another language may
+    -- still own them even while this language's final is safe to requeue.
+    if redis.call('HGET', KEYS[1], 'runtime_state') ~= 'processing' then
+        redis.call('HSET', KEYS[1], 'queue_state', 'queued', 'runtime_state', 'idle')
+        redis.call('HDEL', KEYS[1], 'error_code', 'error_message',
+            'recovery_deferred', 'recovery_deferred_stage', 'recovery_deferred_reason')
+    end
+    redis.call('LREM', KEYS[2], 0, ARGV[4])
+    redis.call('RPUSH', KEYS[2], ARGV[4])
+end
+for field, value in pairs(updates) do
+    redis.call('HSET', KEYS[1], field, value)
+end
+for _, field in ipairs(clear_fields) do
+    redis.call('HDEL', KEYS[1], field)
+end
+if #remove_ids > 0 then
+    local aliases = {}
+    for _, item_id in ipairs(remove_ids) do aliases[item_id] = true end
+    for _, raw in ipairs(redis.call('LRANGE', KEYS[2], 0, -1)) do
+        local ok, item = pcall(cjson.decode, raw)
+        local identity = raw
+        if ok and type(item) == 'table' then
+            identity = item.item_id or ''
+            local language = item.language or 'vi'
+            local suffix = ':' .. language
+            if string.sub(identity, -string.len(suffix)) ~= suffix then
+                identity = identity .. suffix
+            end
+        end
+        if aliases[identity] then redis.call('LREM', KEYS[2], 0, raw) end
+    end
+end
+return 1
+"""

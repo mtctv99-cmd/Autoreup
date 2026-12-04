@@ -10,7 +10,8 @@ decision execution to ``recovery_executor`` module functions.
 Usage::
 
     import redis.asyncio as aioredis
-    from sever.core.blackboard import BlackboardClient
+    from sever.core.contracts import queue_item_identity, stage_item_aliases
+from sever.core.blackboard import BlackboardClient
     from sever.core.event_emitter import EventEmitter
     from sever.recovery.recovery_worker import RecoveryWorker
 
@@ -31,6 +32,7 @@ from typing import List, Optional
 
 import redis.asyncio as aioredis
 
+from sever.core.contracts import queue_item_identity, stage_item_aliases
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, QUEUE_ITEM_SCHEMAS, SEGMENT_STAGES
 from sever.core.event_emitter import EventEmitter
@@ -109,13 +111,7 @@ class RecoveryWorker(WorkerRuntimeBase):
         ids = self._queue_cache.get(base_stage)
         if ids is None:
             return False
-        if item_id in ids:
-            return True
-        if item_id.startswith("job:") and item_id[len("job:"):] in ids:
-            return True
-        if not item_id.startswith("job:") and "job:" + item_id in ids:
-            return True
-        return False
+        return bool(stage_item_aliases(stage, item_id) & ids)
 
     async def _refresh_queue_cache(self) -> None:
         """Snapshot every stage queue's item_ids into a set for this cycle.
@@ -133,7 +129,7 @@ class RecoveryWorker(WorkerRuntimeBase):
                     payload = json.loads(item)
                 except json.JSONDecodeError:
                     continue
-                item_id = str(payload.get("item_id") or "")
+                item_id = queue_item_identity(base_stage, payload)
                 if not item_id:
                     continue
                 ids.add(item_id)
@@ -143,7 +139,7 @@ class RecoveryWorker(WorkerRuntimeBase):
                 # omits it. Without stripping, a queued overlay chunk looks
                 # missing and every scan cycle rolls it back to translate.
                 head, _, tail = item_id.rpartition(":")
-                if head and tail and not tail.isdigit():
+                if base_stage not in {"final_concat", "publish"} and head and tail and not tail.isdigit():
                     ids.add(head)
                     ids.add(head.split(":", 1)[1] if head.startswith("job:") else "job:" + head)
             self._queue_cache[base_stage] = ids

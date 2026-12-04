@@ -692,7 +692,7 @@ interface RenderConfig {
 // Mirrors _DEFAULT_RENDER_CONFIG in sever/config/runtime_settings.py for the
 // fields editable here. Untouched keys are always re-merged on the backend.
 const RENDER_CONFIG_DEFAULTS: RenderConfig = {
-  zoom: 1.3,
+  zoom: 1.0,
   flip: false,
   remove_sub: true,
   remove_watermark: true,
@@ -706,7 +706,7 @@ const RENDER_CONFIG_DEFAULTS: RenderConfig = {
     font_color: "#FFFFFF",
     secondary_color: "#000000",
     outline_color: "#000000",
-    back_color: "#80000000",
+    back_color: "#00000000",
     outline_width: 2,
     shadow: 2,
     position: "bottom",

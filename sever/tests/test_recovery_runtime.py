@@ -60,6 +60,7 @@ def _worker(redis: _FakeRedis) -> RecoveryWorker:
     worker._blackboard.set_stage_state = AsyncMock(side_effect=concrete_blackboard.set_stage_state)
     worker._blackboard.reset_stage_state_for_recovery = AsyncMock(side_effect=concrete_blackboard.reset_stage_state_for_recovery)
     worker._blackboard.set_job_stage_state_cas = AsyncMock(side_effect=concrete_blackboard.set_job_stage_state_cas)
+    worker._blackboard.schedule_stage_recovery = AsyncMock(side_effect=concrete_blackboard.schedule_stage_recovery)
     worker._blackboard.increment_retry_count = AsyncMock(side_effect=concrete_blackboard.increment_retry_count)
     worker._event_emitter = None
     worker._scan_interval = 30
@@ -2202,7 +2203,7 @@ async def test_execute_recovery_enqueues_final_concat_when_ready(tmp_path) -> No
 
     queued = [item.decode() for item in await redis.lrange("queue:final_concat", 0, -1)]
     assert len(queued) == 1
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1", "language": "vi"}
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1:vi", "language": "vi"}
     assert (await redis.hget(job_key("job-1"), "queue_state")).decode() == QueueState.QUEUED.value
     assert await redis.hget(job_key("job-1"), "recovery_deferred") is None
     assert await redis.hget(job_key("job-1"), "recovery_deferred_stage") is None

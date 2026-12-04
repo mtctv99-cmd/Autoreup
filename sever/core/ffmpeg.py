@@ -1320,12 +1320,14 @@ class FFmpegRunner:
             timeout = max(600, int(duration * 2.0))
             try:
                 await self._run_command(_build_cmd(encoder), timeout=timeout)
+            except (asyncio.CancelledError, FFmpegTimeoutError):
+                raise
             except Exception as exc:
                 try:
                     Path(tmp_output).unlink(missing_ok=True)
                 except OSError:
                     pass
-                if encoder != "libx264":
+                if encoder != "libx264" and get_allow_ffmpeg_cpu_fallback():
                     logger.warning(
                         "overlay_ai_ticker: %s failed for %s (%s); retrying once with libx264",
                         encoder,
@@ -1334,6 +1336,8 @@ class FFmpegRunner:
                     )
                     try:
                         await self._run_command(_build_cmd("libx264"), timeout=timeout)
+                    except (asyncio.CancelledError, FFmpegTimeoutError):
+                        raise
                     except Exception as cpu_exc:
                         logger.error("overlay_ai_ticker: cpu fallback failed for %s: %s", input_path, cpu_exc)
                         return False
@@ -1492,15 +1496,19 @@ class FFmpegRunner:
         try:
             try:
                 await self._run_command(_build_cmd(encoder), timeout=timeout)
+            except (asyncio.CancelledError, FFmpegTimeoutError):
+                raise
             except Exception as exc:
                 try:
                     Path(tmp_output).unlink(missing_ok=True)
                 except OSError:
                     pass
-                if encoder != "libx264":
+                if encoder != "libx264" and get_allow_ffmpeg_cpu_fallback():
                     logger.warning("overlay_sprite_trucks: %s failed for %s (%s); retrying once with libx264", encoder, input_path, exc)
                     try:
                         await self._run_command(_build_cmd("libx264"), timeout=timeout)
+                    except (asyncio.CancelledError, FFmpegTimeoutError):
+                        raise
                     except Exception as cpu_exc:
                         logger.error("overlay_sprite_trucks: cpu fallback failed for %s: %s", input_path, cpu_exc)
                         return False

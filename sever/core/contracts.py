@@ -105,6 +105,39 @@ def normalize_target_languages(job_fields: dict[str, Any]) -> list[str]:
     return languages or ["vi"]
 
 
+def queue_item_identity(stage: str, payload: dict[str, Any]) -> str:
+    """Recover language identity from legacy final payloads with a bare ID."""
+    item_id = str(payload.get("item_id") or "")
+    if stage.partition(":")[0] in {"final_concat", "publish"} and item_id:
+        language = str(payload.get("language") or "vi")
+        if not item_id.endswith(f":{language}"):
+            item_id = f"{item_id}:{language}"
+    return item_id
+
+
+def stage_item_aliases(stage: str, item_id: str) -> set[str]:
+    """Queue/lease aliases, preserving the exact final language lane."""
+    base, _, language = stage.partition(":")
+    if base in {"final_concat", "publish"}:
+        # Runtime callers may provide a bare stage with an already suffixed
+        # queue identity. Job IDs themselves contain no colon.
+        identity = item_id.removeprefix("job:")
+        if not language and ":" in identity:
+            language = identity.rsplit(":", 1)[1]
+        language = language or "vi"
+        root = item_id.removesuffix(f":{language}")
+        roots = {root, root.removeprefix("job:")} if root.startswith("job:") else {root, f"job:{root}"}
+        aliases = {f"{value}:{language}" for value in roots}
+        if language == "vi":
+            aliases.update(roots)  # pre-language queue/lease compatibility
+        return aliases
+    roots = {item_id, item_id.removeprefix("job:")} if item_id.startswith("job:") else {item_id, f"job:{item_id}"}
+    if base in {"tts", "overlay_chunk"}:
+        language = language or "vi"
+        roots.update(f"{value}:{language}" for value in list(roots) if not value.endswith(f":{language}"))
+    return roots
+
+
 def missing_final_concat_languages(
     job_fields: dict[str, Any],
     *,

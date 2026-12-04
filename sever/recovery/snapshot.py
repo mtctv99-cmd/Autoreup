@@ -16,6 +16,7 @@ from typing import Literal
 
 import redis.asyncio as aioredis
 
+from sever.core.contracts import queue_item_identity, stage_item_aliases
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import TERMINAL_JOB_STATUSES
 from sever.core.keys import queue_key
@@ -133,6 +134,9 @@ class RecoverySnapshotBuilder:
 
     async def build_for_candidate(self, candidate: RecoveryCandidate) -> RecoverySnapshot:
         """Build a normalized snapshot for a recovery candidate."""
+        stage = candidate.stage
+        if stage in {"final_concat", "publish"} and candidate.language != "vi":
+            stage = f"{stage}:{candidate.language}"
         scope = _scope_for_candidate(candidate)
         job_fields = await self._blackboard.get_job_fields(candidate.job_id)
         chunk_fields: dict[str, str] = {}
@@ -150,18 +154,18 @@ class RecoverySnapshotBuilder:
 
         stage_state_raw = await self._blackboard.get_stage_state(
             candidate.job_id,
-            candidate.stage,
+            stage,
             chunk_index=candidate.chunk_index,
             segment_index=candidate.segment_index,
         )
         stage_state = stage_state_raw.value if stage_state_raw else None
 
-        queue_contains = await self.queue_contains_item(candidate.stage, candidate.item_id)
-        inflight_valid = await self._blackboard.is_inflight_valid(candidate.stage, candidate.item_id)
+        queue_contains = await self.queue_contains_item(stage, candidate.item_id)
+        inflight_valid = await self._blackboard.is_inflight_valid(stage, candidate.item_id)
         readiness = await check_stage_readiness(
             self._blackboard,
             candidate.job_id,
-            candidate.stage,
+            stage,
             chunk_index=candidate.chunk_index,
             segment_index=candidate.segment_index,
         )
@@ -177,7 +181,7 @@ class RecoverySnapshotBuilder:
             escalation_attempt = escalation_attempt.decode(errors="replace")
         job_is_active = await self._blackboard.job_is_active(candidate.job_id)
         job_is_authoritative = await self._blackboard.job_is_authoritative(candidate.job_id)
-        terminal_dependency = await self._terminal_dependency(candidate.job_id, candidate.stage, readiness)
+        terminal_dependency = await self._terminal_dependency(candidate.job_id, stage, readiness)
 
         # Series-order / dependency wait observation. Publish writes these
         # fields when an earlier episode is not yet ready for upload; recovery
@@ -194,7 +198,7 @@ class RecoverySnapshotBuilder:
         return RecoverySnapshot(
             job_id=candidate.job_id,
             item_id=candidate.item_id,
-            stage=candidate.stage,
+            stage=stage,
             scope=scope,
             job_status=job_status,
             job_is_authoritative=job_is_authoritative,
@@ -217,7 +221,7 @@ class RecoverySnapshotBuilder:
             error_code=candidate.error_code or scope_fields.get("error_code"),
             error_message=candidate.error_message or scope_fields.get("error_message"),
             has_translated_text=_segment_has_translated_text(
-                candidate.stage, segment_fields
+                stage, segment_fields
             ),
             attempt=_parse_int(escalation_attempt),
             job_escalation_count=_parse_int(job_fields.get("recovery_escalation_count")),
@@ -240,22 +244,16 @@ class RecoverySnapshotBuilder:
     async def queue_contains_item(self, stage: str, item_id: str) -> bool:
         """Return whether ``queue:<stage>`` contains the exact queue item."""
         base_stage = stage.split(":", 1)[0] if ":" in stage else stage
-        item_ids = {item_id}
-        if item_id.startswith("job:"):
-            item_ids.add(item_id.removeprefix("job:"))
-        else:
-            item_ids.add("job:" + item_id)
+        item_ids = stage_item_aliases(stage, item_id)
         if self._queue_cache is not None and base_stage in self._queue_cache:
             return bool(item_ids & self._queue_cache[base_stage])
 
         def matches(queued_id: str) -> bool:
-            # Chunk/segment queue items append the language lane
-            # (``job:x:chunk:41:vi``) while candidate ids omit it.
-            if not queued_id:
-                return False
+            if base_stage in {"final_concat", "publish"}:
+                return queued_id in item_ids
             head, _, tail = queued_id.rpartition(":")
             normalized = head if head and tail and not tail.isdigit() else queued_id
-            return normalized in item_ids
+            return queued_id in item_ids or normalized in item_ids
 
         raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
         for raw_item in raw_items:
@@ -266,7 +264,7 @@ class RecoverySnapshotBuilder:
                 if matches(item):
                     return True
                 continue
-            if matches(str(payload.get("item_id") or "")):
+            if matches(queue_item_identity(base_stage, payload)):
                 return True
         return False
 

@@ -368,7 +368,7 @@ class FinalConcatWorker(StageWorkerBase):
                     "font_path": font_path,
                 }
             default_path = (
-                "data/assets/truck_sprite.png" if mode == "sprite_trucks"
+                "sever/assets/truck_sprite.png" if mode == "sprite_trucks"
                 else "data/assets/xe_rac_green.mp4" if mode == "full_frame"
                 else "data/assets/sticker.gif"
             )

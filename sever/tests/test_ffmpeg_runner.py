@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
@@ -7,6 +8,81 @@ import pytest
 
 from sever.core.ffmpeg import FFmpegError, FFmpegRunner
 from sever.core.hwaccel import HWAccelConfig
+from sever.core.exceptions import FFmpegTimeoutError
+
+
+@pytest.fixture(params=["overlay_ai_ticker", "overlay_sprite_trucks"])
+def overlay_run(request, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    runner = _runner_with(HWAccelConfig.for_encoder("h264_nvenc"))
+    monkeypatch.setattr(runner, "get_duration", AsyncMock(return_value=400.0))
+    monkeypatch.setattr(runner, "get_dimensions", AsyncMock(return_value=(1920, 1080)))
+    monkeypatch.setattr("sever.core.ffmpeg.get_scratch_dir", lambda: str(tmp_path))
+    badge = tmp_path / "badge.png"
+    badge.write_bytes(b"badge")
+    monkeypatch.setattr(runner, "_build_ai_badge_asset", lambda *args, **kwargs: (str(badge), 34, 18, 18))
+    output = tmp_path / "output.mp4"
+    partial = Path(f"{output}.part.mp4")
+
+    async def run():
+        if request.param == "overlay_ai_ticker":
+            return await runner.overlay_ai_ticker("input.mp4", str(output), text="AI")
+        return await runner.overlay_sprite_trucks("input.mp4", "sprite.png", str(output))
+
+    return runner, run, output, partial
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allow_cpu", [False, True])
+async def test_overlay_cpu_retry_obeys_policy(overlay_run, monkeypatch: pytest.MonkeyPatch, allow_cpu: bool):
+    runner, run, output, partial = overlay_run
+    calls = []
+    monkeypatch.setattr("sever.core.ffmpeg.get_allow_ffmpeg_cpu_fallback", lambda: allow_cpu)
+
+    async def execute(cmd, timeout=None):
+        calls.append((cmd, timeout))
+        if len(calls) == 1:
+            partial.write_bytes(b"incomplete")
+            raise FFmpegError("Hardware encoder failed. CPU fallback disabled; deferring for GPU retry.")
+        assert not partial.exists()
+        partial.write_bytes(b"complete")
+        return b"", b""
+
+    monkeypatch.setattr(runner, "_run_command", execute)
+    assert await run() is allow_cpu
+    assert len(calls) == (2 if allow_cpu else 1)
+    assert calls[0][1] == 800
+    assert calls[0][0][calls[0][0].index("-c:v") + 1] == "h264_nvenc"
+    if allow_cpu:
+        assert calls[1][0][calls[1][0].index("-c:v") + 1] == "libx264"
+        assert output.read_bytes() == b"complete"
+    else:
+        assert not output.exists()
+    assert not partial.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error_type", [asyncio.CancelledError, FFmpegTimeoutError])
+@pytest.mark.parametrize("failure_attempt", [1, 2])
+async def test_overlay_terminal_errors_propagate_without_retry(
+    overlay_run, monkeypatch: pytest.MonkeyPatch, error_type, failure_attempt: int,
+):
+    runner, run, output, partial = overlay_run
+    calls = []
+    monkeypatch.setattr("sever.core.ffmpeg.get_allow_ffmpeg_cpu_fallback", lambda: True)
+
+    async def execute(cmd, timeout=None):
+        calls.append(cmd)
+        partial.write_bytes(b"incomplete")
+        if len(calls) == failure_attempt:
+            raise error_type("stopped")
+        raise FFmpegError("hardware unavailable")
+
+    monkeypatch.setattr(runner, "_run_command", execute)
+    with pytest.raises(error_type, match="stopped"):
+        await run()
+    assert len(calls) == failure_attempt
+    assert not partial.exists()
+    assert not output.exists()
 
 
 def _runner_with(hwaccel: HWAccelConfig) -> FFmpegRunner:

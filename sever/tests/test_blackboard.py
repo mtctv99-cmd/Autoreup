@@ -456,8 +456,40 @@ class _FakeScript:
     ) -> int:
         keys = list(keys or [])
         args = [str(a) for a in (args or [])]
-        from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP
+        from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP, LUA_RECOVERY_SCHEDULE
 
+        if self._script == LUA_RECOVERY_SCHEDULE:
+            for key in keys[2:]:
+                self._redis._purge_if_expired(key)
+                if key in self._redis._strings:
+                    return 0
+            fields = self._redis._hashes.setdefault(keys[0], {})
+            if fields.get(args[0], "") != args[1]:
+                return 0
+            if any(fields.get(field, "") != value for field, value in json.loads(args[5]).items()):
+                return 0
+            fields[args[0]] = args[2]
+            if args[3]:
+                if fields.get("runtime_state") != "processing":
+                    fields.update(queue_state="queued", runtime_state="idle")
+                    for field in ("error_code", "error_message", "recovery_deferred", "recovery_deferred_stage", "recovery_deferred_reason"):
+                        fields.pop(field, None)
+                self._redis._lrem_sync(keys[1], 0, args[3])
+                self._redis._lists.setdefault(keys[1], []).append(args[3])
+            fields.update(json.loads(args[4]))
+            for field in json.loads(args[7]):
+                fields.pop(field, None)
+            aliases = set(json.loads(args[6]))
+            if aliases:
+                from sever.core.contracts import queue_item_identity
+                for raw in list(self._redis._lists.get(keys[1], [])):
+                    try:
+                        identity = queue_item_identity("final_concat", json.loads(raw))
+                    except (ValueError, TypeError):
+                        identity = raw
+                    if identity in aliases:
+                        self._redis._lrem_sync(keys[1], 0, raw)
+            return 1
         if self._script == LUA_CAS_HASH_FIELD:
             return await self._cas_hash_field(keys, args)
         if self._script == LUA_ENQUEUE_DEDUP:
