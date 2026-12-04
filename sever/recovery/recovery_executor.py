@@ -890,6 +890,13 @@ async def _refine_action_with_artifacts(
         return action
 
     candidate = action.candidate
+    if action.target_stage == "download":
+        job_fields = await blackboard.get_job_fields(candidate.job_id)
+        # persist_done stores video_path before subtitle erasure finishes. A
+        # source file alone cannot advance an unfinished download to watermark,
+        # whose readiness requires download DONE. Retry the owning stage instead.
+        if job_fields.get("download_state") != StageState.DONE.value:
+            return action
     target = await choose_artifact_resume_target(
         redis,
         job_id=candidate.job_id,
