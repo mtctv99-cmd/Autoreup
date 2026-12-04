@@ -15,6 +15,14 @@ a true CAS without WATCH/MULTI/EXEC retries.
 #   ARGV[5]   = auxiliary field value (only written when ARGV[4] is non-empty)
 # Returns 1 on successful swap, 0 when current value did not match.
 LUA_CAS_HASH_FIELD = """
+-- A queued final is not permission to start after an operator/recovery hold.
+-- Check in the same atomic operation as entry to RUNNING; completion by an
+-- already acquired owner remains valid when a hold arrives later.
+if (ARGV[1] == 'final_concat_state' or string.sub(ARGV[1], 1, 19) == 'final_concat_state:')
+    and ARGV[3] == 'running'
+    and redis.call('HGET', KEYS[1], 'recovery_terminal') == 'true' then
+    return 0
+end
 local current = redis.call('HGET', KEYS[1], ARGV[1])
 local expected = ARGV[2]
 if expected == '' then
@@ -122,6 +130,18 @@ local current = redis.call('HGET', KEYS[1], ARGV[1]) or ''
 if current ~= ARGV[2] then return 0 end
 local remove_ids = cjson.decode(ARGV[7])
 local clear_fields = cjson.decode(ARGV[8])
+-- Manual retry explicitly clears the terminal marker in this same commit.
+-- Automatic routing cannot reset a held final or mutate its existing queue.
+local clears_terminal = false
+for _, field in ipairs(clear_fields) do
+    if field == 'recovery_terminal' then clears_terminal = true end
+end
+if (ARGV[1] == 'final_concat_state' or string.sub(ARGV[1], 1, 19) == 'final_concat_state:')
+    and redis.call('HGET', KEYS[1], 'recovery_terminal') == 'true'
+    and not clears_terminal
+    and (ARGV[4] ~= '' or ARGV[3] == 'pending' or ARGV[3] == 'retry_scheduled') then
+    return 0
+end
 if ARGV[4] ~= '' or #remove_ids > 0 then
     local queue_type = redis.call('TYPE', KEYS[2]).ok
     if queue_type ~= 'none' and queue_type ~= 'list' then

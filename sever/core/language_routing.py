@@ -37,6 +37,12 @@ async def route_missing_language_finals(
     queued_translate: list[str] = []
     queued_overlay = 0
 
+    # This is a global recovery/operator hold, including other language finals.
+    # The atomic final scheduling/claim guards also cover a hold arriving after
+    # this read. Do not initiate upstream repair on behalf of a held final.
+    if (await blackboard.get_job_fields(job_id)).get("recovery_terminal") == "true":
+        return {"final": [], "overlay_chunks": 0, "translate": []}
+
     for language in missing_languages:
         readiness = await check_stage_readiness(
             blackboard, job_id, final_stage_name(language)

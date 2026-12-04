@@ -468,6 +468,13 @@ class _FakeScript:
                 return 0
             if any(fields.get(field, "") != value for field, value in json.loads(args[5]).items()):
                 return 0
+            if (
+                (args[0] == "final_concat_state" or args[0].startswith("final_concat_state:"))
+                and fields.get("recovery_terminal") == "true"
+                and "recovery_terminal" not in json.loads(args[7])
+                and (args[3] or args[2] in {"pending", "retry_scheduled"})
+            ):
+                return 0
             fields[args[0]] = args[2]
             if args[3]:
                 if fields.get("runtime_state") != "processing":
@@ -527,6 +534,12 @@ class _FakeScript:
         aux_value = args[4] if len(args) > 4 else ""
 
         self._redis._purge_if_expired(key)
+        if (
+            (field == "final_concat_state" or field.startswith("final_concat_state:"))
+            and next_value == "running"
+            and self._redis._hashes.get(key, {}).get("recovery_terminal") == "true"
+        ):
+            return 0
         current = self._redis._hashes.get(key, {}).get(field)
         if expected == "":
             if current is not None and current != "":

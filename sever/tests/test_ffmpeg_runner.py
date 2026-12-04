@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
+import shutil
+import subprocess
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -41,15 +44,16 @@ async def test_overlay_cpu_retry_obeys_policy(overlay_run, monkeypatch: pytest.M
     async def execute(cmd, timeout=None):
         calls.append((cmd, timeout))
         if len(calls) == 1:
-            partial.write_bytes(b"incomplete")
+            Path(cmd[-1]).write_bytes(b"incomplete")
             raise FFmpegError("Hardware encoder failed. CPU fallback disabled; deferring for GPU retry.")
-        assert not partial.exists()
-        partial.write_bytes(b"complete")
+        assert not Path(cmd[-1]).exists()
+        Path(cmd[-1]).write_bytes(b"complete")
         return b"", b""
 
     monkeypatch.setattr(runner, "_run_command", execute)
     assert await run() is allow_cpu
-    assert len(calls) == (2 if allow_cpu else 1)
+    sprite = "-an" in calls[0][0]
+    assert len(calls) == ((3 if sprite else 2) if allow_cpu else 1)
     assert calls[0][1] == 800
     assert calls[0][0][calls[0][0].index("-c:v") + 1] == "h264_nvenc"
     if allow_cpu:
@@ -58,6 +62,7 @@ async def test_overlay_cpu_retry_obeys_policy(overlay_run, monkeypatch: pytest.M
     else:
         assert not output.exists()
     assert not partial.exists()
+    assert not Path(calls[0][0][-1]).exists()
 
 
 @pytest.mark.asyncio
@@ -93,6 +98,111 @@ def _runner_with(hwaccel: HWAccelConfig) -> FFmpegRunner:
     runner.ffmpeg_path = "ffmpeg"
     runner.ffprobe_path = "ffprobe"
     return runner
+
+
+@pytest.mark.asyncio
+async def test_sprite_renders_video_before_copying_all_audio(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    runner = _runner_with(HWAccelConfig.for_encoder("h264_nvenc"))
+    monkeypatch.setattr(runner, "get_duration", AsyncMock(return_value=1787.174))
+    output = tmp_path / "final.mp4"
+    output.write_bytes(b"existing-final")
+    commands = []
+
+    async def execute(command, timeout=None):
+        commands.append(command)
+        assert output.read_bytes() == b"existing-final"
+        if len(commands) == 1:
+            assert "0:a?" not in command
+            assert "-an" in command
+            assert command[command.index("-c:v") + 1] == "h264_nvenc"
+            Path(command[-1]).write_bytes(b"silent-render")
+        else:
+            assert "-filter_complex" not in command
+            assert command[command.index("-c") + 1] == "copy"
+            assert command[command.index("-map") + 1] == "0:v:0"
+            assert "1:a?" in command and "-shortest" not in command
+            assert command[command.index("-t") + 1] == "1787.174"
+            Path(command[-1]).write_bytes(b"complete-all-audio")
+        return b"", b""
+
+    monkeypatch.setattr(runner, "_run_command", execute)
+    assert await runner.overlay_sprite_trucks("input.mp4", "sprite.png", str(output))
+    assert len(commands) == 2
+    assert output.read_bytes() == b"complete-all-audio"
+    assert not Path(commands[0][-1]).exists()
+    assert not Path(commands[1][-1]).exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [FFmpegError("mux failed"), FFmpegTimeoutError("mux stalled"), asyncio.CancelledError()])
+async def test_sprite_remux_failure_preserves_final_and_cleans_every_temporary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure,
+):
+    runner = _runner_with(HWAccelConfig.for_encoder("h264_nvenc"))
+    monkeypatch.setattr(runner, "get_duration", AsyncMock(return_value=12.0))
+    monkeypatch.setattr("sever.core.ffmpeg.get_allow_ffmpeg_cpu_fallback", lambda: True)
+    output = tmp_path / "final.mp4"
+    output.write_bytes(b"existing")
+    commands = []
+
+    async def execute(command, timeout=None):
+        commands.append(command)
+        Path(command[-1]).write_bytes(b"partial")
+        if len(commands) == 2:
+            raise failure
+        return b"", b""
+
+    monkeypatch.setattr(runner, "_run_command", execute)
+    if isinstance(failure, (asyncio.CancelledError, FFmpegTimeoutError)):
+        with pytest.raises(type(failure)):
+            await runner.overlay_sprite_trucks("input.mp4", "sprite.png", str(output))
+    else:
+        assert not await runner.overlay_sprite_trucks("input.mp4", "sprite.png", str(output))
+    assert len(commands) == 2  # A mux error must never restart video encoding.
+    assert output.read_bytes() == b"existing"
+    assert all(not Path(command[-1]).exists() for command in commands)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("audio_durations", [[], [3.0], [3.0, 0.6]], ids=["silent", "single-audio", "unequal-audio"])
+async def test_sprite_real_media_retains_audio_packet_payloads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, audio_durations: list[float],
+):
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        pytest.skip("FFmpeg and FFprobe required for media regression")
+    source, output = tmp_path / "source.mp4", tmp_path / "result.mp4"
+    command = [ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10:duration=3"]
+    for index, duration in enumerate(audio_durations):
+        command.extend(["-f", "lavfi", "-i", f"sine=frequency={440+index*220}:duration={duration}"])
+    command.extend(["-map", "0:v:0"])
+    for index in range(len(audio_durations)):
+        command.extend(["-map", f"{index+1}:a:0"])
+    command.extend(["-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", "-c:a", "aac", str(source)])
+    subprocess.run(command, check=True, capture_output=True, timeout=20)
+    runner = _runner_with(HWAccelConfig.for_encoder("libx264"))
+    runner.ffmpeg_path, runner.ffprobe_path = ffmpeg, ffprobe
+    monkeypatch.setattr(runner, "_hw_encoder", lambda: "libx264")
+    sprite = Path(__file__).resolve().parents[1] / "assets" / "truck_sprite.png"
+    assert await runner.overlay_sprite_trucks(str(source), str(sprite), str(output), count=2, sprite_height=18, spacing_seconds=0.5, travel_seconds=1)
+
+    def probe(path: Path):
+        completed = subprocess.run([
+            ffprobe, "-v", "error", "-show_streams", "-show_packets", "-show_data_hash", "sha256",
+            "-show_entries", "stream=index,codec_type,duration,nb_frames:packet=stream_index,data_hash", "-of", "json", str(path),
+        ], check=True, capture_output=True, timeout=10)
+        return json.loads(completed.stdout)
+
+    before, after = probe(source), probe(output)
+    assert len(after["streams"]) == 1 + len(audio_durations)
+    assert abs(float(after["streams"][0]["duration"]) - 3.0) < 0.11
+    for index in range(1, len(audio_durations)+1):
+        assert after["streams"][index]["codec_type"] == "audio"
+        assert abs(float(after["streams"][index]["duration"]) - float(before["streams"][index]["duration"])) < 0.03
+        assert [p["data_hash"] for p in after["packets"] if p["stream_index"] == index] == [
+            p["data_hash"] for p in before["packets"] if p["stream_index"] == index
+        ]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["result.mp4", "source.mp4"]
 
 
 @pytest.mark.asyncio

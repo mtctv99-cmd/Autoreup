@@ -1456,7 +1456,7 @@ class FFmpegRunner:
         travel_seconds: float = 6.0,
         ai_badge: dict[str, Any] | None = None,
     ) -> bool:
-        """Overlay repeated truck sprites (and optional AI badge) in one pass."""
+        """Render sprites, then copy every original audio track into the result."""
         duration = await self.get_duration(input_path)
         if duration <= 0:
             logger.error("overlay_sprite_trucks: invalid duration for %s", input_path)
@@ -1531,19 +1531,24 @@ class FFmpegRunner:
 
         encoder = self._hw_encoder()
         tmp_output = f"{output_path}.part{Path(output_path).suffix}"
+        # FFmpeg 6.1 can buffer video without bound when this infinite-image
+        # graph shares an output with copied audio tracks of different lengths.
+        # Isolate the graph from audio EOF scheduling, then remux without
+        # decoding or dropping any audio tracks. Publish only the remuxed file.
+        tmp_video = f"{output_path}.sprite-{uuid.uuid4().hex}.video{Path(output_path).suffix}"
         def _build_cmd(video_encoder: str) -> list[str]:
             built = [
                 self.ffmpeg_path, "-y", "-i", input_path,
                 "-loop", "1", "-framerate", "30", "-i", sprite_path,
                 *ai_inputs,
                 "-filter_complex", filter_complex,
-                "-map", "[vout]", "-map", "0:a?",
-                "-c:v", video_encoder, "-pix_fmt", "yuv420p", "-c:a", "copy",
+                "-map", "[vout]", "-an",
+                "-c:v", video_encoder, "-pix_fmt", "yuv420p",
                 "-t", f"{duration:.3f}",
             ]
             if video_encoder == "libx264":
                 built.extend(["-threads", "4"])
-            built.append(tmp_output)
+            built.append(tmp_video)
             return built
         timeout = max(600, int(duration * 2.0))
         try:
@@ -1553,7 +1558,7 @@ class FFmpegRunner:
                 raise
             except Exception as exc:
                 try:
-                    Path(tmp_output).unlink(missing_ok=True)
+                    Path(tmp_video).unlink(missing_ok=True)
                 except OSError:
                     pass
                 if encoder != "libx264" and get_allow_ffmpeg_cpu_fallback():
@@ -1568,13 +1573,27 @@ class FFmpegRunner:
                 else:
                     logger.error("overlay_sprite_trucks: ffmpeg failed for %s: %s", input_path, exc)
                     return False
-            if not Path(tmp_output).is_file() or Path(tmp_output).stat().st_size == 0:
+            if not Path(tmp_video).is_file() or Path(tmp_video).stat().st_size == 0:
                 logger.error("overlay_sprite_trucks: no output produced for %s", input_path)
+                return False
+            try:
+                await self._run_command([
+                    self.ffmpeg_path, "-y", "-i", tmp_video, "-i", input_path,
+                    "-map", "0:v:0", "-map", "1:a?", "-c", "copy",
+                    "-t", f"{duration:.3f}", tmp_output,
+                ], timeout=timeout)
+            except (asyncio.CancelledError, FFmpegTimeoutError):
+                raise
+            except Exception as exc:
+                logger.error("overlay_sprite_trucks: audio remux failed for %s: %s", input_path, exc)
+                return False
+            if not Path(tmp_output).is_file() or Path(tmp_output).stat().st_size == 0:
+                logger.error("overlay_sprite_trucks: audio remux produced no output for %s", input_path)
                 return False
             os.replace(tmp_output, output_path)
             return True
         finally:
-            for p in [*cleanup_paths, tmp_output]:
+            for p in [*cleanup_paths, tmp_video, tmp_output]:
                 if p:
                     try:
                         Path(p).unlink(missing_ok=True)
