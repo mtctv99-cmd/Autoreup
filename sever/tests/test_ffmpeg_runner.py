@@ -95,6 +95,43 @@ def _runner_with(hwaccel: HWAccelConfig) -> FFmpegRunner:
     return runner
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [
+    FFmpegTimeoutError("FFmpeg stalled after 90s without encode progress or file growth"),
+    FFmpegTimeoutError("FFmpeg timed out after 600s"),
+    FFmpegError("NVENC encoder session unavailable"),
+], ids=["stall", "total-deadline", "ordinary-encoder-error"])
+async def test_nvenc_failover_preserves_terminal_timeouts(monkeypatch: pytest.MonkeyPatch, failure):
+    runner = _runner_with(HWAccelConfig.for_encoder("h264_nvenc"))
+    acquire = AsyncMock(side_effect=[(1, "token-0"), (2, "token-1")])
+    release = AsyncMock()
+    execute = AsyncMock(side_effect=[failure, (b"ok", b"")])
+    monkeypatch.setattr(runner, "_wait_nvenc_oom_cooldown", AsyncMock())
+    monkeypatch.setattr(runner, "_acquire_nvenc_slot", acquire)
+    monkeypatch.setattr(runner, "_release_nvenc_slot", release)
+    monkeypatch.setattr(runner, "_execute_subprocess", execute)
+    monkeypatch.setattr("sever.core.ffmpeg.get_render_gpu", lambda: "auto")
+    monkeypatch.setattr("sever.core.ffmpeg.pick_best_nvenc_gpu", lambda: 0)
+    monkeypatch.setattr("sever.core.ffmpeg.get_nvenc_candidate_gpus", lambda exclude=(): [gpu for gpu in (0, 1) if gpu not in exclude])
+    command = ["ffmpeg", "-i", "in.mp4", "-c:v", "h264_nvenc", "out.mp4"]
+
+    if isinstance(failure, FFmpegTimeoutError):
+        with pytest.raises(FFmpegTimeoutError) as raised:
+            await runner._run_command(command, timeout=600, stall_timeout=90)
+        assert raised.value is failure
+        assert execute.await_count == acquire.await_count == release.await_count == 1
+        release.assert_awaited_once_with(1, "token-0", gpu_index=0)
+    else:
+        assert await runner._run_command(command, timeout=600, stall_timeout=90) == (b"ok", b"")
+        assert execute.await_count == acquire.await_count == release.await_count == 2
+        assert [call.kwargs["gpu_index"] for call in acquire.await_args_list] == [0, 1]
+        assert {(call.args[0], call.args[1], call.kwargs["gpu_index"]) for call in release.await_args_list} == {(1, "token-0", 0), (2, "token-1", 1)}
+    for call in execute.await_args_list:
+        assert call.kwargs["timeout"] == 600
+        assert call.kwargs["stall_timeout"] == 90
+        assert "h264_nvenc" in call.args[0]
+
+
 def test_ffmpeg_runner_defaults_to_repo_local_tools_when_present() -> None:
     runner = FFmpegRunner()
 

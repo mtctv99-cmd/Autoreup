@@ -350,6 +350,17 @@ def _classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
             f"stage {input.stage} is running without valid inflight — requeue same stage",
         )
 
+    # Exhausted translation failures must not bypass the budget through stale
+    # queue flags or deferred-ready recovery.
+    # Ready STT input cannot be repaired by replaying source-media stages.
+    if (
+        _base_stage(input.stage) == "translate"
+        and input.stage_state in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value}
+        and input.readiness_ready
+        and input.retry_count >= get_stage_retry_budget(input.stage)
+    ):
+        return _classify_failed_ready(input)
+
     # ── retry_scheduled with queue item present ────────────────────────
     if input.stage_state == StageState.RETRY_SCHEDULED.value and input.queue_contains_item:
         return ClassifierDecision(
@@ -559,6 +570,14 @@ def _classify_failed_ready(input: ClassifierInput) -> ClassifierDecision:
         )
 
     # Exhausted retry budget — look for a rollback target or fail terminal
+    if _base_stage(input.stage) == "translate":
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"translation exhausted retry budget ({input.retry_count} >= {budget}) with ready inputs "
+            "- manual remediation required; upstream replay cannot repair translation",
+        )
+
     if input.job_escalation_count > MAX_ESCALATION_COUNT:
         return ClassifierDecision(
             ClassifierDecisionType.TERMINAL_FAILURE,

@@ -10,7 +10,7 @@ from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
 from sever.core.keys import chunk_key, inflight_key, job_key, segment_key
 from sever.recovery import recovery_executor
-from sever.recovery.classifier import ClassifierDecision, ClassifierDecisionType, classify
+from sever.recovery.classifier import ClassifierDecision, ClassifierDecisionType, ClassifierInput, classify, get_stage_retry_budget
 from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
 from sever.recovery.recovery_worker import RecoveryWorker
 from sever.tests.test_blackboard import _FakeRedis
@@ -547,30 +547,91 @@ async def test_recovery_translate_retries_same_stage_before_rollback(tmp_path, r
 
 
 @pytest.mark.asyncio
-async def test_recovery_translate_rolls_back_after_same_stage_budget(tmp_path) -> None:
+@pytest.mark.parametrize("stage", ["translate", "translate:vi", "translate:km", "translate:th"])
+@pytest.mark.parametrize("state", ["failed", "retry_scheduled"])
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize("queue_state", ["none", "pending", "queued"])
+@pytest.mark.parametrize("queue_contains_item", [False, True])
+async def test_exhausted_ready_translation_preserves_upstream_and_cached_content(tmp_path, stage, state, deferred, queue_state, queue_contains_item) -> None:
     redis = _FakeRedis()
-    video_path = tmp_path / "source.mp4"
-    video_path.write_bytes(b"video")
-    await redis.hset(job_key("job-1"), mapping={"video_path": str(video_path)})
+    await _register_job(redis)
+    artifacts = [tmp_path / name for name in ("source.mp4", "chunk.wav", "stt.jsonl", "overlay.mp4")]
+    for artifact in artifacts:
+        artifact.write_bytes(b"cached media or persisted content")
+    original_bytes = {path: path.read_bytes() for path in artifacts}
+    stage_field = "translate_state" + (":" + stage.split(":")[1] if ":" in stage and not stage.endswith(":vi") else "")
+    job_fields = {
+        "status": "running", "tts_state:th": "running", "num_chunks": "1", "output_dir": str(tmp_path),
+        "video_path": str(artifacts[0]), "download_state": "done",
+        "watermark_state": "done", "audio_chunk_state": "done",
+        "translate_state": "done", "translate_state:km": "done", "translate_state:th": "done",
+        "retry_count": str(get_stage_retry_budget(stage)), stage_field: state, "queue_state": queue_state,
+    }
+    if deferred:
+        job_fields.update(recovery_deferred="true", recovery_deferred_stage=stage)
+    await redis.hset(job_key("job-1"), mapping=job_fields)
+    chunk_fields = {
+        "stt_state": "done", "audio_segment_path": str(artifacts[1]),
+        "segments": json.dumps([{"text": "source", "start": 0, "end": 1}]),
+        "translated_segments": "cached vi", "translated_segments_km": "cached km",
+        "translated_segments_th": "cached th", "overlay_chunk_state": "done",
+        "overlay_chunk_path": str(artifacts[3]),
+    }
+    segment_fields = {"text": "source", "translated": "vi", "translated_km": "km", "translated_th": "th", "tts_state": "done"}
+    await redis.hset(chunk_key("job-1", 0), mapping=chunk_fields)
+    await redis.hset(segment_key("job-1", 0, 0), mapping=segment_fields)
+    if queue_contains_item:
+        await redis.rpush(f"queue:{stage}", "job-1")
+    original_queues = {key: list(items) for key, items in redis._lists.items()}
     worker = _worker(redis)
     candidate = RecoveryCandidate(
-        job_id="job-1",
-        item_id="job-1",
-        stage="translate",
-        queue_state=QueueState.NONE,
-        runtime_state=RuntimeState.FAILED,
-        retry_count=4,
-        recovery_level=0,
-        last_success_stage=None,
-        chunk_index=0,
-        segment_index=None,
+        job_id="job-1", item_id="job-1", stage=stage, queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED, retry_count=get_stage_retry_budget(stage),
+        recovery_level=0, last_success_stage="stt", chunk_index=None, segment_index=None,
+        error_message="translation validation/provider failure", language=stage.partition(":")[2] or "vi",
     )
+    snapshot = await worker._build_classifier_input(candidate)
+    assert snapshot.readiness_ready
+    decision = classify(snapshot)
+    assert decision.decision_type == ClassifierDecisionType.SKIP
+    assert "manual remediation required" in decision.reason
+    assert decision.stage == stage
+    action = recovery_executor._decision_to_action(candidate, decision)
+    refined = await worker.refine_action_with_artifacts(action)
+    assert refined is action
+    assert refined.target_stage == stage
+    await worker._execute_decision(decision, candidate)
 
-    action = await worker.refine_action_with_artifacts(worker.decide_recovery_action(candidate))
+    actual_job = await worker._blackboard.get_job_fields("job-1")
+    for field, value in job_fields.items():
+        if field != "status":
+            assert actual_job[field] == value
+    assert actual_job == job_fields
+    # Repeated scans must stay parked, including an old deferred marker.
+    repeated = classify(await worker._build_classifier_input(candidate))
+    assert repeated.decision_type == ClassifierDecisionType.SKIP
+    await worker._execute_decision(repeated, candidate)
+    assert await worker._blackboard.get_job_fields("job-1") == job_fields
+    assert await worker._blackboard.get_chunk_fields("job-1", 0) == chunk_fields
+    assert await worker._blackboard.get_segment_fields("job-1", 0, 0) == segment_fields
+    assert {path: path.read_bytes() for path in artifacts} == original_bytes
+    worker._blackboard.reset_stage_state_for_recovery.assert_not_awaited()
+    worker._blackboard.enqueue_stage_item.assert_not_awaited()
+    worker._blackboard.schedule_stage_recovery.assert_not_awaited()
+    worker._blackboard.clear_chunk_fields.assert_not_awaited()
+    worker._blackboard.clear_segment_fields.assert_not_awaited()
 
-    assert action.target_stage == "watermark"
-    # target (watermark) differs from candidate stage (translate) → rollback
-    assert action.action_type == "rollback"
+    worker._blackboard.set_job_fields.assert_not_awaited()
+    worker._blackboard.set_job_status.assert_not_awaited()
+    worker._blackboard.set_chunk_fields.assert_not_awaited()
+    worker._blackboard.set_segment_fields.assert_not_awaited()
+    assert {key: list(items) for key, items in redis._lists.items()} == original_queues
+    # A manual repair that resets the retry counter permits the normal retry.
+    await redis.hset(job_key("job-1"), mapping={"retry_count": "0", "queue_state": "none"})
+    await redis.lrem(f"queue:{stage}", 0, "job-1")
+    repaired = classify(await worker._build_classifier_input(candidate))
+    assert repaired.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+    assert repaired.stage == stage
 
 
 @pytest.mark.asyncio
@@ -2449,25 +2510,22 @@ def test_stt_runtime_failure_retries_same_stage_within_budget() -> None:
     assert action.target_stage == "stt"
 
 
-def test_translate_runtime_failure_rolls_back_after_same_stage_budget() -> None:
-    worker = RecoveryWorker.__new__(RecoveryWorker)
+def test_translate_runtime_failure_parks_after_same_stage_budget() -> None:
     candidate = RecoveryCandidate(
-        job_id="job-1",
-        item_id=chunk_key("job-1", 0),
-        stage="translate",
-        queue_state=QueueState.NONE,
-        runtime_state=RuntimeState.FAILED,
-        retry_count=4,
-        recovery_level=0,
-        last_success_stage=None,
-        chunk_index=0,
-        segment_index=None,
+        job_id="job-1", item_id="job-1", stage="translate", queue_state=QueueState.NONE,
+        runtime_state=RuntimeState.FAILED, retry_count=get_stage_retry_budget("translate"),
+        recovery_level=0, last_success_stage="stt", chunk_index=None, segment_index=None,
     )
-
-    action = worker.decide_recovery_action(candidate)
-
-    assert action.action_type == "rollback"
-    assert action.target_stage == "audio_chunk"
+    decision = classify(ClassifierInput(
+        job_id="job-1", item_id="job-1", stage="translate", scope="job",
+        job_status="running", stage_state="failed", readiness_ready=True,
+        retry_count=candidate.retry_count,
+    ))
+    action = recovery_executor._decision_to_action(candidate, decision)
+    assert decision.decision_type == ClassifierDecisionType.SKIP
+    assert "manual remediation required" in decision.reason
+    assert action.reason.startswith("skip:")
+    assert action.target_stage == "translate"
 
 
 def test_stt_runtime_failure_terminals_after_same_stage_budget() -> None:

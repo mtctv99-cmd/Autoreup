@@ -335,6 +335,10 @@ class FFmpegRunner:
         try:
             try:
                 return await self._execute_subprocess(cmd, timeout=timeout, stall_timeout=stall_timeout, **kwargs)
+            except FFmpegTimeoutError:
+                # A stalled graph or exhausted deadline must reach its caller;
+                # switching GPUs would restart the same work and timeout budget.
+                raise
             except FFmpegError as exc:
                 message = str(exc).lower()
                 oom = any(marker in message for marker in (

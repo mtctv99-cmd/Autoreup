@@ -6,6 +6,8 @@ contract design spec.
 
 from __future__ import annotations
 
+import pytest
+
 from sever.recovery.classifier import (
     MAX_ESCALATION_COUNT,
     PIPELINE_STAGES,
@@ -569,8 +571,8 @@ def test_pending_not_ready_with_deferred_marker_defer() -> None:
 
 # ── Failed ready stages redo same stage even after budget ────────────────
 
-def test_retry_budget_exhausted_rolls_back_to_upstream() -> None:
-    """When retry_count reaches budget (strict), recovery escalates to rollback."""
+def test_translation_retry_budget_exhausted_stops_before_upstream() -> None:
+    """Ready translation failures must not replay completed source stages."""
     budget = get_stage_retry_budget("translate")
     d = classify(_input(
         stage="translate",
@@ -579,8 +581,9 @@ def test_retry_budget_exhausted_rolls_back_to_upstream() -> None:
         readiness_ready=True,
         retry_count=budget,
     ))
-    assert d.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
-    assert d.rollback_target == "audio_chunk"
+    assert d.decision_type == ClassifierDecisionType.SKIP
+    assert d.stage == "translate"
+    assert d.rollback_target is None
 
 
 def test_output_owner_stage_exhausted_with_ready_inputs_rolls_back() -> None:
@@ -624,8 +627,8 @@ def test_retry_budget_strict_boundary() -> None:
         readiness_ready=True,
         retry_count=budget,
     ))
-    assert d_at.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
-    assert d_at.rollback_target == "audio_chunk"
+    assert d_at.decision_type == ClassifierDecisionType.SKIP
+    assert d_at.rollback_target is None
 
 def test_retry_budget_exhausted_at_floor_requeues() -> None:
     budget = get_stage_retry_budget("audio_chunk")
@@ -889,3 +892,64 @@ def test_dependency_target_cancelled_promotes() -> None:
     ))
     assert d.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY
     assert d.stage == "publish"
+
+
+@pytest.mark.parametrize("stage", ["translate", "translate:vi", "translate:km", "translate:th"])
+@pytest.mark.parametrize("state", ["failed", "retry_scheduled"])
+@pytest.mark.parametrize("deferred", [False, True])
+@pytest.mark.parametrize("queue_state", ["none", "pending", "queued"])
+@pytest.mark.parametrize("queue_contains_item", [False, True])
+def test_ready_translation_exhaustion_preserves_lane(stage, state, deferred, queue_state, queue_contains_item) -> None:
+    decision = classify(_input(
+        stage=stage, stage_state=state, readiness_ready=True,
+        retry_count=get_stage_retry_budget(stage), recovery_deferred=deferred,
+        queue_state=queue_state, queue_contains_item=queue_contains_item,
+    ))
+    assert decision.decision_type == ClassifierDecisionType.SKIP
+    assert decision.stage == stage
+    assert "manual remediation required" in decision.reason
+    assert decision.rollback_target is None
+
+
+@pytest.mark.parametrize("stage", ["translate", "translate:vi", "translate:km", "translate:th"])
+@pytest.mark.parametrize("state", ["failed", "retry_scheduled"])
+@pytest.mark.parametrize("deferred", [False, True])
+def test_ready_translation_below_budget_retries_same_lane(stage, state, deferred) -> None:
+    decision = classify(_input(
+        stage=stage, stage_state=state, readiness_ready=True,
+        retry_count=get_stage_retry_budget(stage) - 1, recovery_deferred=deferred,
+    ))
+    assert decision.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+    assert decision.stage == stage
+
+
+def test_translation_missing_input_keeps_prerequisite_repair() -> None:
+    decision = classify(_input(
+        stage="translate", stage_state="failed", readiness_ready=False,
+        readiness_missing=("stt_state",), retry_count=get_stage_retry_budget("translate"),
+    ))
+    assert decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert decision.rollback_target == "stt"
+
+
+def test_translation_explicit_missing_artifact_keeps_artifact_policy() -> None:
+    decision = classify(_input(
+        stage="translate", stage_state="failed", readiness_ready=True,
+        error_code="ArtifactMissing", retry_count=0,
+    ))
+    assert decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE
+    assert decision.rollback_target == "translate"
+
+
+@pytest.mark.parametrize("stage", ["translate", "translate:vi", "translate:km", "translate:th"])
+@pytest.mark.parametrize("guard", [
+    {"stage_state": "running", "inflight_valid": True},
+    {"stage_state": "retry_scheduled", "queue_contains_item": True},
+    {"job_status": "failed"},
+])
+def test_ready_translation_exhaustion_keeps_existing_skip_guards(stage, guard) -> None:
+    fields = dict(stage=stage, stage_state="failed", readiness_ready=True,
+                  retry_count=get_stage_retry_budget(stage))
+    fields.update(guard)
+    decision = classify(_input(**fields))
+    assert decision.decision_type == ClassifierDecisionType.SKIP
