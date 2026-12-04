@@ -14,6 +14,7 @@ from sever.config.static import get_tiktok_max_video_seconds, get_tiktok_min_vid
 from sever.core.enums import JobStatus, StageState, TERMINAL_JOB_STATUSES
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import lang_field, series_episodes_key
+from sever.core.stage_readiness import StageNotReadyError, StageReadiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.core.transitions import InvalidTransitionError
 from sever.services.publish_service import PublishService
@@ -78,6 +79,24 @@ class PublishWorker(StageWorkerBase):
         self._order_block_delay_seconds = 0
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
+        if isinstance(error, StageNotReadyError) and error.stage == "publish":
+            # A queued publish can outlive a final reset. Wait for final ownership
+            # without spending retries or setting the series-only dependency flag.
+            job_id = item["job_id"]
+            language = str(item.get("language") or "vi").strip().lower() or "vi"
+            try:
+                deferred = await self._blackboard.set_stage_state(
+                    job_id, "publish", StageState.RUNNING, StageState.RETRY_SCHEDULED,
+                    language=language,
+                )
+                if deferred:
+                    await self._blackboard.set_job_fields(job_id, {
+                        "error_code": "StageNotReadyError",
+                        "error_message": str(error)[:200],
+                    })
+            finally:
+                await self._inflight.release(self.stage, item.get("item_id", job_id))
+            return
         if isinstance(error, PublishOrderBlocked):
             try:
                 job_id = item.get("job_id", "")
@@ -175,7 +194,7 @@ class PublishWorker(StageWorkerBase):
 
     async def load_input(self, item: dict) -> PublishInput:
         job_id = item["job_id"]
-        language = item.get("language", "vi")
+        language = str(item.get("language") or "vi").strip().lower() or "vi"
         job_data = await self._blackboard.get_job_fields(job_id)
 
         video_field = lang_field("final_video_path", language)
@@ -226,6 +245,14 @@ class PublishWorker(StageWorkerBase):
             )
 
         job_data = await self._blackboard.get_job_fields(stage_input.job_id)
+        language = str(stage_input.language or "vi").strip().lower() or "vi"
+        final_state_field = lang_field("final_concat_state", language)
+        if job_data.get(final_state_field) != StageState.DONE.value:
+            raise StageNotReadyError("publish", StageReadiness(
+                ready=False,
+                reason=f"{final_state_field} must be done before publishing",
+                missing=(final_state_field,),
+            ))
         if str(job_data.get("translation_degraded", "")).lower() in ("true", "1", "yes"):
             reason = job_data.get("degraded_reason", "contains untranslated Chinese text or passthrough segments")
             raise RuntimeError(

@@ -576,6 +576,7 @@ async def test_publish_worker_does_not_wait_when_first_series_episode_has_no_ear
         job_key("episode-1"),
         mapping={
             "final_video_path": str(video_path),
+            "final_concat_state": "done",
             "target_channels": json.dumps(["yt-main"]),
             "source_id": "series-1",
             "episode_number": "1",
@@ -610,6 +611,7 @@ async def test_publish_worker_waits_for_earlier_series_episode_before_upload_que
         job_key("episode-2"),
         mapping={
             "final_video_path": str(video_path),
+            "final_concat_state": "done",
             "target_channels": json.dumps(["yt-main"]),
             "series_key": "series-1",
             "episode_number": "2",
@@ -691,6 +693,7 @@ async def test_publish_worker_waits_for_earlier_source_episode_without_series_ke
         job_key("episode-2"),
         mapping={
             "final_video_path": str(video_path),
+            "final_concat_state": "done",
             "target_channels": json.dumps(["yt-main"]),
             "source_id": "bili-series-2794611",
             "episode_number": "2",
@@ -1006,6 +1009,7 @@ async def test_publish_worker_ignores_cancelled_or_completed_earlier_episode(tmp
         job_key("episode-2"),
         mapping={
             "final_video_path": str(video_path),
+            "final_concat_state": "done",
             "target_channels": json.dumps(["yt-main"]),
             "series_key": "series-1",
             "episode_number": "2",
