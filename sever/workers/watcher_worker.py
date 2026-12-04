@@ -610,6 +610,9 @@ class WatcherWorker(WorkerRuntimeBase):
             existing_job_id = video.get("job_id")
             if existing_job_id:
                 job_data = await self._blackboard.get_job_fields(str(existing_job_id))
+                if job_data.get("recovery_terminal") == "true":
+                    rewritten_items.append(raw_item)
+                    continue
                 status = str(job_data.get("status") or video.get("status") or "").strip().lower()
                 if status == "queued":
                     now = datetime.now(tz=timezone.utc).isoformat()
@@ -629,6 +632,9 @@ class WatcherWorker(WorkerRuntimeBase):
                     seed_language_stage_states(updates, target_langs)
                     if source_options.get("series_title_reuse") is True:
                         updates["series_title_reuse"] = "true"
+                    if (await self._blackboard.get_job_fields(str(existing_job_id))).get("recovery_terminal") == "true":
+                        rewritten_items.append(raw_item)
+                        continue
                     await self._blackboard.set_job_fields(str(existing_job_id), updates)
                     await self._blackboard.add_job_to_active(str(existing_job_id))
                     await self._blackboard.enqueue_stage_item(

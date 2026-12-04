@@ -127,6 +127,8 @@ class WatcherCommandHandler:
 
         w = self._worker
         job_id = str(payload["job_id"])
+        if (await w._blackboard.get_job_fields(job_id)).get("recovery_terminal") == "true":
+            return
         source_url = str(payload.get("source_url") or payload.get("video_url") or "")
         title = payload.get("title")
         now = datetime.now(tz=timezone.utc).isoformat()
@@ -155,6 +157,9 @@ class WatcherCommandHandler:
                 if profile_config.get("video"):
                     fields["video_config"] = json.dumps(profile_config["video"])
                 fields["render_config"] = json.dumps(profile_config)
+        # Profile hydration can yield while an operator parks an existing job.
+        if (await w._blackboard.get_job_fields(job_id)).get("recovery_terminal") == "true":
+            return
         await w._blackboard.create_job_record(job_id, fields)
         await w._blackboard.enqueue_stage_item(
             "job_init", {"job_id": job_id, "item_id": job_id}

@@ -39,6 +39,7 @@ from sever.recovery.classifier import (
     _rollback_target,
 )
 from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
+from sever.recovery.parent_hold import automatic_recovery_allowed
 from sever.telemetry.client import track
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,14 @@ async def execute_decision(
     Recovery may requeue, rollback, defer, or terminal-fail work.
     It MUST NOT mark business stages as ``done`` — that is owned by workers.
     """
+    dependency_operation = decision.decision_type == ClassifierDecisionType.PROMOTE_FROM_DEPENDENCY or (
+        decision.decision_type == ClassifierDecisionType.SKIP
+        and ("waiting for dependency target" in decision.reason or "waiting for target recovery" in decision.reason)
+    )
+    if not await _candidate_recovery_allowed(
+        blackboard, candidate, publish_dependency=dependency_operation,
+    ):
+        return
     logger.debug(
         "classifier decision: item=%s stage=%s decision=%s reason=%s rollback=%s",
         candidate.item_id,
@@ -225,22 +234,20 @@ async def _promote_from_dependency(
     decision: ClassifierDecision,
 ) -> None:
     """Re-enqueue a publish candidate whose dependency just resolved."""
-    await blackboard.clear_job_fields(
-        candidate.job_id,
-        (
-            "waiting_for_dependency",
-            "waiting_for_reason",
-            "waiting_for_job_id",
-            "waiting_for_episode",
-            "waiting_since",
-            "series_stall_detected",
-            "series_blocking_downstream",
-        ),
+    if not await _candidate_recovery_allowed(blackboard, candidate, publish_dependency=True):
+        return
+    wait_fields = (
+        "waiting_for_dependency", "waiting_for_reason", "waiting_for_job_id",
+        "waiting_for_episode", "waiting_since", "series_stall_detected",
+        "series_blocking_downstream",
     )
     current_state = await blackboard.get_stage_state(
         candidate.job_id, candidate.stage,
     )
     if current_state != StageState.RETRY_SCHEDULED:
+        if not await _candidate_recovery_allowed(blackboard, candidate, publish_dependency=True):
+            return
+        await blackboard.clear_job_fields(candidate.job_id, wait_fields)
         logger.debug(
             "promote_from_dependency: state diverged for job %s (%s) — skipping requeue",
             candidate.job_id,
@@ -255,6 +262,10 @@ async def _promote_from_dependency(
         await write_audit_trail(redis, audit_action)
         return
     payload = await _build_queue_payload(blackboard, candidate, candidate.stage)
+    if not await _candidate_recovery_allowed(blackboard, candidate, publish_dependency=True):
+        return
+    # Keep the exact wait/target evidence through the final fresh hold check.
+    await blackboard.clear_job_fields(candidate.job_id, wait_fields)
     await blackboard.enqueue_stage_item(candidate.stage, payload)
     logger.info(
         "promote_from_dependency: requeued job %s to %s (%s)",
@@ -278,6 +289,17 @@ async def _promote_from_dependency(
 
 # === Decision Execution =======================
 
+async def _candidate_recovery_allowed(
+    blackboard: BlackboardClient, candidate: RecoveryCandidate, *, publish_dependency: bool = False,
+) -> bool:
+    is_parent = candidate.chunk_index is None and candidate.segment_index is None
+    return await automatic_recovery_allowed(
+        blackboard, candidate.job_id,
+        require_parent=not is_parent,
+        publish_dependency_stage=candidate.stage if is_parent and publish_dependency else None,
+    )
+
+
 async def _execute_recovery(
     redis: aioredis.Redis,
     blackboard: BlackboardClient,
@@ -293,6 +315,8 @@ async def _execute_recovery(
     fails (state diverged), the queue item is removed to avoid orphaned work.
     """
     candidate = action.candidate
+    if not await _candidate_recovery_allowed(blackboard, candidate):
+        return
 
     instance_id = uuid.uuid4().hex
     lock_key = recovery_lock_key(candidate.item_id)
@@ -306,6 +330,9 @@ async def _execute_recovery(
 
     try:
         try:
+            # Direct callers and decisions queued before a hold must both stop.
+            if not await _candidate_recovery_allowed(blackboard, candidate):
+                return
             if action.action_type == "terminal_failure":
                 logger.warning(
                     "execute_recovery: terminal_failure item_id=%s stage=%s reason=%s",
@@ -340,6 +367,8 @@ async def _execute_recovery(
                 chunk_index=target_candidate.chunk_index,
                 segment_index=target_candidate.segment_index,
             )
+            if not await _candidate_recovery_allowed(blackboard, candidate):
+                return
             if not readiness.ready:
                 logger.info(
                     "execute_recovery: target stage not ready item_id=%s target_stage=%s reason=%s",
@@ -419,6 +448,8 @@ async def _execute_recovery(
                     expected_fields.update({artifact_field: path, "updated_at": fields.get("updated_at", "")})
                     if path and Path(path).is_file() and await FFmpegRunner().has_video_stream(path):
                         return
+                if not await _candidate_recovery_allowed(blackboard, candidate):
+                    return
                 if await blackboard.schedule_stage_recovery(
                     target_candidate.job_id, target_stage, current, payload=payload,
                     expected_fields=expected_fields,
@@ -428,6 +459,8 @@ async def _execute_recovery(
                     if action.action_type == "retry_same_stage" and retry_attempt > 0:
                         await redis.setex(f"retry:hold:{candidate.item_id}", min(10 * retry_attempt ** 2, 3600), "1")
                 await write_audit_trail(redis, action)
+                return
+            if not await _candidate_recovery_allowed(blackboard, candidate):
                 return
             await blackboard.enqueue_stage_item(base_target_stage, payload)
             if action.action_type == "rollback":
@@ -1862,6 +1895,8 @@ async def _mark_candidate_terminal_failure(
     candidate: RecoveryCandidate,
     reason: str,
 ) -> None:
+    if not await _candidate_recovery_allowed(blackboard, candidate):
+        return
     updates = {
         "queue_state": QueueState.NONE.value,
         "runtime_state": RuntimeState.FAILED.value,

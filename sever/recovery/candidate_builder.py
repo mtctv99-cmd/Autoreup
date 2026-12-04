@@ -29,6 +29,7 @@ from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import chunk_key, job_key, queue_key, stage_queue_keys
 from sever.core.stage_readiness import check_stage_readiness
 from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
+from sever.recovery.parent_hold import automatic_recovery_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -590,6 +591,14 @@ class CandidateBuilder:
         else:
             return None
 
+        # A parent hold covers every ownership scope, not only the parent hash.
+        # Check before orphan cleanup/status healing can mutate anything.
+        if not await automatic_recovery_allowed(
+            self._blackboard, job_id, require_parent=chunk_index is not None,
+            publish_dependency_stage="publish" if chunk_index is None else None,
+        ):
+            return None
+
         # Fast gate: check if job is active / authoritative / terminal first
         if not await self._job_active(job_id):
             if not await self._job_authoritative(job_id):
@@ -739,6 +748,14 @@ class CandidateBuilder:
                 artifact_error_code = "ArtifactMissing"
                 artifact_error_message = done_missing_message
                 stage = artifact_stage
+
+        # Discovery's job-scope exception must resolve to publish, not an
+        # unrelated failed stage on the same parent.
+        if not await automatic_recovery_allowed(
+            self._blackboard, job_id, require_parent=chunk_index is not None,
+            publish_dependency_stage=stage if chunk_index is None else None,
+        ):
+            return None
 
         terminal_stage = fields.get("recovery_terminal_stage")
         if stage and await self._job_is_terminal(job_id, stage):

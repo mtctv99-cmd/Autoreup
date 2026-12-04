@@ -41,6 +41,7 @@ from sever.core.keys import (
     series_episodes_key,
 )
 from sever.recovery.models import QueueState
+from sever.recovery.parent_hold import automatic_recovery_allowed
 from sever.core.stage_readiness import (
     build_queue_payload_for_stage,
     choose_artifact_resume_target,
@@ -397,6 +398,22 @@ async def heal_series_blocker(
     blocker_job_id = diagnosis.blocker_job_id
     series_key = diagnosis.series_key
 
+    async def allowed() -> bool:
+        # Ghost pruning remains possible, but an unreadable or held record is
+        # never authority for a reset, child unlink, queue cleanup or restart.
+        if not await automatic_recovery_allowed(
+            blackboard, blocker_job_id,
+            require_parent=decision != SeriesDoctorDecision.UNBLOCK_PRUNE,
+        ):
+            return False
+        return not diagnosis.waiting_job_id or await automatic_recovery_allowed(
+            blackboard, diagnosis.waiting_job_id, require_parent=False,
+            publish_dependency_stage="publish",
+        )
+
+    if not await allowed():
+        return False
+
     if decision in {
         SeriesDoctorDecision.WAIT_ACTIVE,
         SeriesDoctorDecision.IN_QUEUE,
@@ -411,6 +428,8 @@ async def heal_series_blocker(
         return False
 
     try:
+        if not await allowed():
+            return False
         cooldown_key = f"series:doctor:cooldown:{blocker_job_id}"
         attempts_key = f"series:doctor:attempts:{blocker_job_id}"
 

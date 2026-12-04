@@ -33,6 +33,7 @@ from typing import List
 
 import redis.asyncio as aioredis
 
+from sever.config.static import get_observer_cleanup_enabled
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import PIPELINE_STAGES
 from sever.core.enums import JobStatus
@@ -200,16 +201,17 @@ class PipelineObserverWorker(WorkerRuntimeBase):
             except Exception as exc:  # noqa: BLE001
                 logger.error("observe_event_stream error: %s", exc, exc_info=True)
 
-            try:
-                await self.cleanup_failed_jobs()
-            except Exception as exc:  # noqa: BLE001
-                logger.error("cleanup_failed_jobs error: %s", exc, exc_info=True)
+            if get_observer_cleanup_enabled():
+                try:
+                    await self.cleanup_failed_jobs()
+                except Exception as exc:  # noqa: BLE001
+                    logger.error("cleanup_failed_jobs error: %s", exc, exc_info=True)
 
-            try:
-                from sever.config.static import cleanup_stale_scratch_files
-                await asyncio.to_thread(cleanup_stale_scratch_files)
-            except Exception as exc:  # noqa: BLE001
-                logger.error("cleanup_stale_scratch_files error: %s", exc, exc_info=True)
+                try:
+                    from sever.config.static import cleanup_stale_scratch_files
+                    await asyncio.to_thread(cleanup_stale_scratch_files)
+                except Exception as exc:  # noqa: BLE001
+                    logger.error("cleanup_stale_scratch_files error: %s", exc, exc_info=True)
 
             await asyncio.sleep(self._scan_interval)
 
@@ -643,6 +645,8 @@ class PipelineObserverWorker(WorkerRuntimeBase):
         If so, safely removes intermediate and output files from disk (e.g. shutil.rmtree)
         to free disk space.
         """
+        if not get_observer_cleanup_enabled():
+            return
         now = datetime.now(tz=timezone.utc)
         cursor = 0
 
@@ -659,6 +663,10 @@ class PipelineObserverWorker(WorkerRuntimeBase):
                 job_id = key[4:]
                 try:
                     job_fields = await self._blackboard.get_job_fields(job_id)
+                    # Recovery holds retain their evidence even if the business
+                    # status is terminal and the usual retention TTL has elapsed.
+                    if str(job_fields.get("recovery_terminal", "")).strip().lower() == "true":
+                        continue
                     status_str = job_fields.get("status")
                     if status_str not in {"failed", "cancelled", "uploaded", "completed", "upload_failed"}:
                         continue

@@ -29,6 +29,9 @@ class _MediaProbe:
 
 
 async def _register_job(redis: _FakeRedis, job_id: str = "job-1") -> None:
+    # Registered descendant recovery requires an authoritative parent record.
+    if not await redis.exists(job_key(job_id)):
+        await redis.hset(job_key(job_id), mapping={"status": JobStatus.RUNNING.value})
     await redis.sadd("jobs:all", job_id)
     await redis.sadd("jobs:active", job_id)
 
@@ -1077,9 +1080,7 @@ async def test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job(sta
 
 @pytest.mark.asyncio
 async def test_scan_blackboard_terminal_marker_yields_to_dependency_wait() -> None:
-    """A publish job cascade-marked terminal while its dependency target was
-    failed, then re-entering the wait after the target recovers, must still be
-    scanned as a candidate — the stale marker must not swallow the promote."""
+    """The exact legacy automatic cascade reason can still reach promotion."""
     redis = _FakeRedis()
     key = job_key("job-1")
     await redis.hset(
@@ -1094,6 +1095,7 @@ async def test_scan_blackboard_terminal_marker_yields_to_dependency_wait() -> No
             "recovery_terminal_stage": "publish",
             "waiting_for_dependency": "true",
             "waiting_for_job_id": "job-0",
+            "recovery_terminal_reason": "dependency target job-0 reached terminal-failure (failed) - cascading terminal dependency",
         },
     )
     await _register_job(redis)
@@ -1106,9 +1108,7 @@ async def test_scan_blackboard_terminal_marker_yields_to_dependency_wait() -> No
 
 @pytest.mark.asyncio
 async def test_scan_blackboard_language_lane_terminal_marker_yields_to_dependency_wait() -> None:
-    """Same as the plain-lane dependency-wait exemption, but for a marker that
-    stores the language-suffixed stage (``recovery_terminal_stage=publish:th``).
-    The base-stage comparison must still exempt it."""
+    """The known automatic publish cascade remains scoped to publish lanes."""
     redis = _FakeRedis()
     await redis.hset(
         job_key("job-1"),
@@ -1121,6 +1121,7 @@ async def test_scan_blackboard_language_lane_terminal_marker_yields_to_dependenc
             "recovery_terminal_stage": "publish:th",
             "waiting_for_dependency": "true",
             "waiting_for_job_id": "job-0",
+            "recovery_terminal_reason": "dependency target job-0 reached terminal-failure (failed) - cascading terminal dependency",
         },
     )
     await _register_job(redis)

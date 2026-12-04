@@ -175,6 +175,11 @@ def get_retry_attempt_ttl_seconds() -> int:
     return _get_positive_int_env("SEVER_RETRY_ATTEMPT_TTL_SECONDS", 86400)
 
 
+def get_observer_cleanup_enabled() -> bool:
+    """Allow observer output/scratch cleanup; disable for monitoring-only operation."""
+    return get_bool_env("SEVER_OBSERVER_CLEANUP_ENABLED", True)
+
+
 def get_observer_max_alerts() -> int:
     """Maximum number of stored pipeline alerts."""
     return _get_positive_int_env("SEVER_OBSERVER_MAX_ALERTS", 100)

@@ -329,6 +329,17 @@ class ThumbnailAlreadyClaimed(RuntimeError):
     """Another live or recently crashed generation still holds the job lock."""
 
 
+class ThumbnailParentHeld(RuntimeError):
+    """The parent job was parked; discard this event without retrying it."""
+
+
+async def _thumbnail_job(redis: aioredis.Redis, job_id: str) -> dict[str, str]:
+    job = _decode_map(await redis.hgetall(job_key(job_id)))
+    if job.get("recovery_terminal") == "true":
+        raise ThumbnailParentHeld(job_id)
+    return job
+
+
 async def _renew_thumbnail_lock(redis: aioredis.Redis, key: str, token: str) -> None:
     while True:
         await asyncio.sleep(60)
@@ -353,7 +364,7 @@ async def _release_thumbnail_lock(redis: aioredis.Redis, key: str, token: str) -
 
 async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> str | None:
     """Summarize transcript + original cover via AI and produce `{output_dir}/ai_thumbnail.jpg`."""
-    job = _decode_map(await redis.hgetall(job_key(job_id)))
+    job = await _thumbnail_job(redis, job_id)
     if not job:
         return None
 
@@ -364,6 +375,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
     if output_dir:
         candidate = Path(output_dir) / "ai_thumbnail.jpg"
         if candidate.exists():
+            await _thumbnail_job(redis, job_id)
             await redis.hset(job_key(job_id), mapping={"ai_thumbnail_path": str(candidate)})
             return str(candidate)
 
@@ -380,6 +392,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
             owner.cancel()  # Only this generation task loses permission to proceed.
     lock_renewal.add_done_callback(lock_finished)
     try:
+        job = await _thumbnail_job(redis, job_id)
         cover_path = job.get("thumbnail_path") or job.get("cover_path") or ""
         if not cover_path and output_dir:
             cover_candidate = Path(output_dir) / "cover.jpg"
@@ -399,6 +412,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
         except Exception:
             tiers = []
         url_18080, key_18080, vision_model, opencode_candidates = _resolve_endpoints_from_tiers(tiers)
+        await _thumbnail_job(redis, job_id)
 
         # 1. Vision inspect original cover (scene + any printed foreign text to translate)
         vis_desc = ""
@@ -467,6 +481,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
             llm_candidates.append((url_18080, vision_model, key_18080))
 
         for oc_url, oc_model, oc_key in llm_candidates:
+            await _thumbnail_job(redis, job_id)
             try:
                 def _opencode_call(u: str = oc_url, m: str = oc_model, k: str = oc_key) -> dict[str, Any]:
                     raw = _post_json_sync(
@@ -500,6 +515,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
         from_gemini = False
         if image_prompt:
             for attempt in range(2):
+                await _thumbnail_job(redis, job_id)
                 try:
                     def _gen_image() -> bytes:
                         raw = _post_json_sync(
@@ -531,6 +547,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
             else:
                 return None
 
+        await _thumbnail_job(redis, job_id)
         dest_dir = Path(output_dir) if output_dir else Path(cover_path).parent
         dest_path = dest_dir / "ai_thumbnail.jpg"
         temp_path = dest_dir / f".ai_thumbnail.{lock_token}.tmp.jpg"
@@ -559,6 +576,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
                 current_token = current_token.decode()
             if current_token != lock_token:
                 raise RuntimeError("thumbnail generation lock ownership lost before publish")
+            await _thumbnail_job(redis, job_id)
             os.replace(temp_path, dest_path)
         finally:
             if compose_task.done():
@@ -569,6 +587,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
         updates = {"ai_thumbnail_path": str(dest_path)}
         if summary:
             updates["thumbnail_summary"] = summary
+        await _thumbnail_job(redis, job_id)
         await redis.hset(job_key(job_id), mapping=updates)
         logger.info("thumbnail_worker: generated %s (gemini=%s) for job %s", dest_path, from_gemini, job_id)
         return str(dest_path)
@@ -649,6 +668,8 @@ class ThumbnailWorker(WorkerRuntimeBase):
                         logger.warning("ThumbnailWorker discarded malformed payload")
                         await self._ack(processing, raw)
                         continue
+                    # A parked event is acknowledged without consuming a provider attempt.
+                    job = await _thumbnail_job(self._redis, job_id)
                     # Store the attempt before provider work so repeated process
                     # deaths are bounded just like ordinary generation failures.
                     claimed = json.dumps({"job_id": job_id, "attempt": attempt + 1})
@@ -658,13 +679,15 @@ class ThumbnailWorker(WorkerRuntimeBase):
                         logger.warning("ThumbnailWorker discarded exhausted/empty request job=%s attempts=%s", job_id, attempt)
                         await self._ack(processing, raw)
                         continue
-                    job = _decode_map(await self._redis.hgetall(job_key(job_id)))
+                    job = await _thumbnail_job(self._redis, job_id)
                     if job.get("status") in {"cancelled", "failed", "uploaded", "completed", "upload_failed"}:
                         await self._ack(processing, raw)
                         continue
                     result = await generate_ai_thumbnail_for_job(self._redis, job_id)
                     if not result:
                         raise RuntimeError("thumbnail generation unavailable or already claimed")
+                    await self._ack(processing, raw)
+                except ThumbnailParentHeld:
                     await self._ack(processing, raw)
                 except ThumbnailAlreadyClaimed:
                     # A crashed process's job lock can outlive its processing

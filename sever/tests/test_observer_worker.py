@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -109,3 +110,83 @@ async def test_cleanup_failed_jobs_ignores_subkeys_with_wrongtype(tmp_path) -> N
     # Should not raise exception
     await worker.cleanup_failed_jobs()
     await worker.observe_stuck_jobs()
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.asyncio
+async def test_observer_cleanup_switch_keeps_monitoring(enabled, monkeypatch, caplog) -> None:
+    import sever.observer.observer_worker as observer_module
+    import sever.config.static as static
+
+    monkeypatch.setenv("SEVER_OBSERVER_CLEANUP_ENABLED", str(enabled).lower())
+    worker = PipelineObserverWorker(redis=_FakeRedis(), event_emitter=_EventEmitter())
+    worker._running = True
+    worker.observe_worker_heartbeats = AsyncMock(side_effect=RuntimeError("heartbeat probe failed"))
+    worker.observe_queue_depth = AsyncMock()
+    worker.observe_stuck_jobs = AsyncMock()
+    worker.observe_event_stream = AsyncMock()
+    worker.cleanup_failed_jobs = AsyncMock()
+    scratch_cleanup = Mock()
+    monkeypatch.setattr(static, "cleanup_stale_scratch_files", scratch_cleanup)
+
+    async def stop_after_cycle(_seconds):
+        worker._running = False
+
+    monkeypatch.setattr(observer_module.asyncio, "sleep", stop_after_cycle)
+    with caplog.at_level(logging.ERROR):
+        await worker.run()
+
+    worker.observe_worker_heartbeats.assert_awaited_once()
+    worker.observe_queue_depth.assert_awaited_once()
+    worker.observe_stuck_jobs.assert_awaited_once()
+    worker.observe_event_stream.assert_awaited_once()
+    assert "heartbeat probe failed" in caplog.text
+    assert worker.cleanup_failed_jobs.await_count == int(enabled)
+    assert scratch_cleanup.call_count == int(enabled)
+
+
+def test_observer_cleanup_switch_defaults_to_existing_enabled_behavior(monkeypatch) -> None:
+    from sever.config.static import get_observer_cleanup_enabled
+
+    monkeypatch.delenv("SEVER_OBSERVER_CLEANUP_ENABLED", raising=False)
+    assert get_observer_cleanup_enabled() is True
+    monkeypatch.setenv("SEVER_OBSERVER_CLEANUP_ENABLED", "false")
+    assert get_observer_cleanup_enabled() is False
+
+
+@pytest.mark.asyncio
+async def test_cleanup_disabled_preserves_expired_output_on_direct_call(tmp_path, monkeypatch) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setenv("SEVER_OBSERVER_CLEANUP_ENABLED", "false")
+    redis = _FakeRedis()
+    worker = PipelineObserverWorker(redis=redis, event_emitter=_EventEmitter())
+    artifact = tmp_path / "retained" / "final.mp4"
+    artifact.parent.mkdir()
+    artifact.write_bytes(b"historical output")
+    await redis.hset("job:retained", mapping={"status": "completed", "output_dir": str(artifact.parent),
+                                            "updated_at": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()})
+    before = await redis.hgetall("job:retained")
+    await worker.cleanup_failed_jobs()
+    assert artifact.read_bytes() == b"historical output"
+    assert await redis.hgetall("job:retained") == before
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "uploaded", "completed", "upload_failed"])
+@pytest.mark.asyncio
+async def test_cleanup_preserves_recovery_held_terminal_output(status, tmp_path, monkeypatch) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setenv("SEVER_OBSERVER_CLEANUP_ENABLED", "true")
+    redis = _FakeRedis()
+    worker = PipelineObserverWorker(redis=redis, event_emitter=_EventEmitter())
+    artifact = tmp_path / status / "final.mp4"
+    artifact.parent.mkdir()
+    artifact.write_bytes(b"held evidence")
+    await redis.hset("job:held", mapping={"status": status, "recovery_terminal": "true",
+                                        "updated_at": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(),
+                                        "output_dir": str(artifact.parent)})
+    before = await redis.hgetall("job:held")
+    await worker.cleanup_failed_jobs()
+    assert artifact.read_bytes() == b"held evidence"
+    assert await redis.hgetall("job:held") == before
