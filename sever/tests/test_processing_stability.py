@@ -133,6 +133,7 @@ async def test_thumbnail_cancellation_preserves_claim(monkeypatch):
 @pytest.mark.asyncio
 async def test_tts_batch_waits_before_provider_dispatch(monkeypatch):
     worker = tts_worker.TTSWorker.__new__(tts_worker.TTSWorker)
+    worker._blackboard = SimpleNamespace(get_job_fields=AsyncMock(return_value={}))
     worker.stage = "tts"
     worker.worker_id = "test"
     worker._inflight_ttl = 60
