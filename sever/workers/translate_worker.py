@@ -47,11 +47,8 @@ class TranslateWorker(StageWorkerBase):
         self._adapter = adapter or TranslateAdapter()
 
     async def _workflow_mode(self, job_id: str) -> str:
-        job_data = await self._blackboard.get_job_fields(job_id)
-        render_profile_id = str(job_data.get("render_profile_id") or "0")
-        render_config = await get_render_config(render_profile_id)
-        workflow = render_config.get("workflow", {}) if isinstance(render_config.get("workflow"), dict) else {}
-        return str(workflow.get("mode") or "tts_dubbed")
+        from sever.config.runtime_settings import resolve_job_workflow_mode
+        return await resolve_job_workflow_mode(self._blackboard, job_id)
 
     async def load_input(self, item: dict) -> TranslateInput:
         job_id = item["job_id"]
@@ -149,7 +146,7 @@ class TranslateWorker(StageWorkerBase):
             if language == "vi":
                 fields["translated"] = trans_str
 
-            if workflow_mode == "subtitle_only":
+            if workflow_mode in {"subtitle_only", "original_vocals"}:
                 await self._blackboard.set_segment_fields(
                     job_id, chunk_index, idx, fields,
                 )
@@ -355,18 +352,18 @@ class TranslateWorker(StageWorkerBase):
 
     async def emit_next(self, output: TranslateOutput) -> None:
         languages_emitted = set()
+        workflow_mode = await self._workflow_mode(output.job_id)
         for chunk in output.chunks:
             ci = chunk["chunk_index"]
             segs = chunk["segments"]
             lang = chunk.get("language", "vi")
-            if not segs:
+            if not segs and workflow_mode != "original_vocals":
                 continue
             if (ci, lang) in languages_emitted:
                 continue
             languages_emitted.add((ci, lang))
 
-            workflow_mode = await self._workflow_mode(output.job_id)
-            if workflow_mode == "subtitle_only":
+            if workflow_mode in {"subtitle_only", "original_vocals"}:
                 overlay_item = {
                     "job_id": output.job_id,
                     "chunk_index": ci,

@@ -655,6 +655,10 @@ class TTSWorker(StageWorkerBase):
         and executes batch synthesis via TTSAdapter.generate_batch.
         If only 1 item is available, delegates to standard single-item pipeline.
         """
+        from sever.config.runtime_settings import resolve_job_workflow_mode
+        if await resolve_job_workflow_mode(self._blackboard, item["job_id"]) == "original_vocals":
+            logger.info("tts: ignoring stale item for original_vocals job %s", item["job_id"])
+            return
         batch = await self._drain_batch_items(item, max_batch=25)
         if len(batch) <= 1:
             await super()._process_item(item)
@@ -663,8 +667,11 @@ class TTSWorker(StageWorkerBase):
         await self._process_batch(batch)
 
     async def _process_batch(self, items: list[dict]) -> None:
+        from sever.config.runtime_settings import resolve_job_workflow_mode
         claimed_items: list[dict] = []
         for it in items:
+            if await resolve_job_workflow_mode(self._blackboard, it["job_id"]) == "original_vocals":
+                continue
             it_id = it.get("item_id", "unknown")
             job_id = it.get("job_id", "unknown")
             claimed_at = datetime.now(tz=timezone.utc).isoformat()

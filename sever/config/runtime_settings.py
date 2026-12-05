@@ -449,3 +449,21 @@ async def get_render_config(profile_id: str = "0") -> dict[str, Any]:
 
 async def get_default_render_config() -> dict[str, Any]:
     return await get_render_config()
+
+
+WORKFLOW_MODES = frozenset({"tts_dubbed", "subtitle_only", "original_vocals"})
+
+def validate_workflow_mode(mode: str) -> str:
+    if mode not in WORKFLOW_MODES:
+        raise ValueError(f"Unsupported workflow mode: {mode!r}")
+    return mode
+
+def snapshot_workflow_mode(fields: dict, profile: dict) -> None:
+    workflow = profile.get("workflow") or {}
+    fields["workflow_mode"] = validate_workflow_mode(str(workflow.get("mode") or "tts_dubbed"))
+
+async def resolve_job_workflow_mode(blackboard, job_id: str, job_fields=None) -> str:
+    fields = job_fields if job_fields is not None else await blackboard.get_job_fields(job_id)
+    # Legacy/inflight jobs retain their established dubbing behavior. New jobs
+    # snapshot the profile at creation; subsequent profile edits cannot reroute them.
+    return validate_workflow_mode(str(fields.get("workflow_mode") or "tts_dubbed"))

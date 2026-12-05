@@ -109,7 +109,7 @@ async def test_translate_worker_emits_overlay_chunk_only_for_subtitle_only(monke
     monkeypatch.setattr("sever.workers.translate_worker.get_render_config", fake_get_render_config)
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
-    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()
+    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0", "workflow_mode": "subtitle_only"})})()
     output = TranslateOutput(
         job_id="job-1",
         chunks=[

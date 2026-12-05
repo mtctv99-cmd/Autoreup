@@ -314,6 +314,12 @@ class OverlayRenderService:
                 translated_text=translated_text,
             )
 
+            if config.get("_workflow_mode") == "original_vocals":
+                entry.plan_start_ms = abs_start
+                entry.plan_duration_ms = max(0.0, abs_end - abs_start)
+                entries.append(entry)
+                continue
+
             # 1. Start time must never precede the previous segment's end
             earliest_start = last_occupied_end_ms + (min_gap_keep_ms if i > 0 else 0.0)
             candidate_start = max(abs_start, earliest_start)
@@ -973,7 +979,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             logger.error("overlay_render: source video not found: %s", source_video)
             return False
 
-        if not segments:
+        if not segments and render_config.get("_workflow_mode") != "original_vocals":
             logger.warning("overlay_render: no segments provided, copying source")
             import shutil
             try:
@@ -996,7 +1002,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         # For long videos with many segments, use chunk-level rendering
         chunk_threshold = 100
-        if len(segments) > chunk_threshold:
+        if len(segments) > chunk_threshold and render_config.get("_workflow_mode") != "original_vocals":
             return await self._render_chunked(
                 source_video, segments, output_path, render_config, total_duration_ms
             )
@@ -1285,9 +1291,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # Step 1: Build overlay plan
             plan = self._build_overlay_plan(segments, total_duration_ms, render_config)
 
-            # Step 2: Build TTS audio track
-            tts_success = await self._build_tts_track(plan, total_duration_ms, tts_track_path)
-            if not tts_success:
+            original_vocals = render_config.get("_workflow_mode") == "original_vocals"
+            if original_vocals:
+                tts_track_path = str(render_config.get("_original_vocals_path") or "")
+                if not tts_track_path or not Path(tts_track_path).is_file():
+                    raise ValueError("Missing original vocals stem; refusing raw source fallback")
+            elif not await self._build_tts_track(plan, total_duration_ms, tts_track_path):
                 logger.error("overlay_render: failed to build TTS track")
                 return False
 
@@ -1430,7 +1439,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             )
 
             has_clean_tts_track = False
-            if mute_filter == "volume=0" or not bg_enabled:
+            if original_vocals or mute_filter == "volume=0" or not bg_enabled:
                 audio_part = "[1:a]anull[audio_out]"
             else:
                 bg_input_label = "[2:a]" if use_external_bg else "[0:a]"

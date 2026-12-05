@@ -135,11 +135,14 @@ class AudioChunkService:
         chunk_paths: list[str],
         split_points: list[float],
         video_chunk_paths: list[str],
+        original_vocals_paths: list[str] | None = None,
     ) -> None:
         """Standardized persistence for chunk records."""
         if not self._blackboard:
             raise RuntimeError("BlackboardClient required for persist_chunks")
 
+        if original_vocals_paths and len(original_vocals_paths) != len(chunk_paths):
+            raise ValueError("Original vocals must cover every source chunk")
         await self.assert_split_safe(job_id)
         now = datetime.now(tz=timezone.utc).isoformat()
 
@@ -174,6 +177,9 @@ class AudioChunkService:
                 "translate_state": StageState.PENDING.value,
                 "overlay_chunk_state": StageState.PENDING.value,
             }
+            if original_vocals_paths:
+                fields["source_audio_segment_path"] = chunk_path
+                fields["original_vocals_path"] = original_vocals_paths[i]
             fields.update({
                 f"overlay_chunk_state:{language}": StageState.PENDING.value
                 for language in target_languages

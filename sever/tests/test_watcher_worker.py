@@ -758,7 +758,8 @@ async def test_drip_feed_source_creates_video_execution_job() -> None:
 
 
 @pytest.mark.asyncio
-async def test_short_film_drip_propagates_content_type_and_series_key() -> None:
+async def test_short_film_drip_propagates_content_type_and_series_key(monkeypatch) -> None:
+    monkeypatch.setattr("sever.config.runtime_settings.get_render_config", AsyncMock(return_value={"workflow": {"mode": "original_vocals"}}))
     from sever.core.keys import playlist_source_key, playlist_source_queue_key
 
     redis = _FakeRedis()
@@ -793,6 +794,7 @@ async def test_short_film_drip_propagates_content_type_and_series_key() -> None:
     assert stored[b"content_type"] == b"short_film"
     assert stored[b"source_type"] == b"short_film"
     assert stored[b"series_key"] == b"short-1"
+    assert stored[b"workflow_mode"] == b"original_vocals"
 
 
 
@@ -1323,3 +1325,17 @@ async def test_reconcile_stale_running_item_without_job_hash() -> None:
     assert len(items) == 2
     assert items[0]["watcher_status"] == "queued" and "job_id" not in items[0]
     assert items[1]["watcher_status"] == "running" and items[1]["job_id"] == "live-job"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile_id", [None, "render-1"])
+async def test_command_snapshots_original_voice_default(monkeypatch, profile_id):
+    monkeypatch.setattr("sever.config.runtime_settings.get_render_config", AsyncMock(return_value={"workflow": {"mode": "original_vocals"}}))
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    payload = {"job_id": "vocals-job", "video_url": "https://example.com/video"}
+    if profile_id:
+        payload["render_profile_id"] = profile_id
+    await worker._create_job_from_command(payload)
+    stored = await redis.hgetall("job:vocals-job")
+    assert stored[b"workflow_mode"] == b"original_vocals"

@@ -840,6 +840,7 @@ function RcSelect(props: {
   label: string;
   value: string;
   options: string[];
+  optionLabels?: Record<string, string>;
   onChange: (v: string) => void;
 }) {
   return (
@@ -851,7 +852,7 @@ function RcSelect(props: {
       >
         {props.options.map((o) => (
           <option key={o} value={o}>
-            {o}
+            {props.optionLabels?.[o] ?? o}
           </option>
         ))}
       </select>
@@ -1042,10 +1043,20 @@ function DefaultConfigSection() {
           <RcSelect
             label="Workflow Mode"
             value={rc.workflow.mode}
-            options={["tts_dubbed", "subtitle_only"]}
+            options={["tts_dubbed", "subtitle_only", "original_vocals"]}
+            optionLabels={{ original_vocals: "Bỏ nhạc, giữ giọng nói gốc" }}
             onChange={(v) => patchNested("workflow", "mode", v)}
           />
         </RcGrid>
+
+        {rc.workflow.mode === "original_vocals" && (
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Tách nhạc nền và giữ giọng nói gốc, giữ nguyên ngôn ngữ của người nói.
+            Không tạo giọng TTS; phụ đề dịch vẫn có thể hiển thị theo ngôn ngữ đích.
+            Nhận dạng giọng nói (STT) vẫn dùng âm thanh gốc trước khi tách nhạc.
+            Chất lượng tách phụ thuộc âm thanh nguồn và có thể còn sót nhạc hoặc mất một phần giọng nói.
+          </p>
+        )}
 
         {/* Subtitle */}
         <RcSectionHeader title="Subtitle" />

@@ -411,6 +411,16 @@ async def _check_overlay_chunk_readiness(
     if not _has_file(chunk.get("video_chunk_path")):
         return _not_ready(f"chunk:{chunk_index}:video_chunk_path")
 
+    from sever.config.runtime_settings import resolve_job_workflow_mode
+    mode = await resolve_job_workflow_mode(blackboard, job_id, job)
+    if mode == "original_vocals":
+        if not _has_file(chunk.get("original_vocals_path")):
+            return _not_ready(f"chunk:{chunk_index}:original_vocals_path")
+        translate_language = language if language and language != "vi" else None
+        if not _done(chunk, "translate", language=translate_language):
+            return _not_ready(f"chunk:{chunk_index}:translate_state")
+        return _ready()
+
     total_segments_raw = chunk.get("total_segments")
     total_segments = int(total_segments_raw) if total_segments_raw is not None else 0
     if total_segments == 0:
