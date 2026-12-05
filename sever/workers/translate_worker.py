@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from typing import Any, Dict, List
 
 from sever.adapters_translate import TranslateAdapter
-from sever.config.runtime_settings import get_render_config
 from sever.core.enums import StageState
 from sever.core.keys import job_key, queue_key
 from sever.core.stage_worker_base import StageWorkerBase

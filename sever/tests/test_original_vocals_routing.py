@@ -7,12 +7,57 @@ from sever.workers.tts_worker import TTSWorker
 @pytest.mark.asyncio
 async def test_snapshot_strict_and_legacy_stable():
     bb = AsyncMock()
-    assert await resolve_job_workflow_mode(bb, 'j', {}) == 'tts_dubbed'
+    assert await resolve_job_workflow_mode(bb, 'j', {'workflow_mode': 'tts_dubbed'}) == 'tts_dubbed'
     fields = {}
     snapshot_workflow_mode(fields, {'workflow': {'mode': 'original_vocals'}})
     assert await resolve_job_workflow_mode(bb, 'j', fields) == 'original_vocals'
     with pytest.raises(ValueError):
         snapshot_workflow_mode({}, {'workflow': {'mode': 'typo'}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('legacy_mode', 'expected'),
+    [
+        ('tts_dubbed', 'tts_dubbed'),
+        ('subtitle_only', 'subtitle_only'),
+        ('original_vocals', 'tts_dubbed'),
+        ('', 'tts_dubbed'),
+        (None, 'tts_dubbed'),
+    ],
+)
+async def test_legacy_jobs_keep_safe_effective_legacy_workflow(monkeypatch, legacy_mode, expected):
+    import sever.config.runtime_settings as settings
+
+    get_config = AsyncMock(return_value={'workflow': {'mode': legacy_mode}})
+    monkeypatch.setattr(settings, 'get_render_config', get_config)
+    board = AsyncMock()
+    fields = {'render_profile_id': 'profile-7'}
+    board.get_job_fields.return_value = fields
+
+    actual = await settings.resolve_job_workflow_mode(board, 'legacy-job')
+
+    assert actual == expected
+    board.get_job_fields.assert_awaited_once_with('legacy-job')
+    get_config.assert_awaited_once_with('profile-7')
+    board.set_job_fields.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_explicit_job_workflow_snapshot_wins_over_current_global_mode(monkeypatch):
+    import sever.config.runtime_settings as settings
+
+    get_config = AsyncMock(return_value={'workflow': {'mode': 'subtitle_only'}})
+    monkeypatch.setattr(settings, 'get_render_config', get_config)
+    board = AsyncMock()
+
+    actual = await settings.resolve_job_workflow_mode(
+        board, 'new-job', {'workflow_mode': 'original_vocals'}
+    )
+
+    assert actual == 'original_vocals'
+    board.get_job_fields.assert_not_awaited()
+    get_config.assert_not_awaited()
 
 @pytest.mark.asyncio
 async def test_stale_tts_does_not_drain_or_generate():

@@ -40,6 +40,46 @@ async def _scenario(tmp_path, *, status="uploading", active=False):
 
 
 @pytest.mark.asyncio
+async def test_recovery_worker_requeues_only_expired_lease_when_startup_resume_is_disabled(monkeypatch):
+    from sever.api.app import _is_startup_resume_enabled
+
+    monkeypatch.setenv("SEVER_STARTUP_RESUME", "false")
+    assert not _is_startup_resume_enabled()
+
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    for job_id, status in (("interrupted", "running"), ("still-live", "running"), ("complete", "completed")):
+        await redis.sadd("jobs:all", job_id)
+        await redis.sadd("jobs:active", job_id)
+        await redis.hset(job_key(job_id), mapping={
+            "status": status,
+            "current_stage": "download",
+            "download_state": "running",
+            "runtime_state": "processing",
+            "queue_state": "none",
+            "source_url": "https://example.test/source.mp4",
+            "output_dir": "/tmp/recovery-test",
+        })
+
+    await redis.set(inflight_key("download", "interrupted"), "old-worker", ex=0)
+    await redis.set(inflight_key("download", "still-live"), "live-worker", ex=180)
+
+    worker = RecoveryWorker(redis, bb, None)
+    candidates = await worker.scan_blackboard()
+
+    assert [(candidate.job_id, candidate.stage) for candidate in candidates] == [
+        ("interrupted", "download"),
+    ]
+    candidate = candidates[0]
+    decision = classify(await worker._build_classifier_input(candidate))
+    await worker._execute_decision(decision, candidate)
+
+    queued = [json.loads(raw) for raw in await redis.lrange("queue:download", 0, -1)]
+    assert [item["job_id"] for item in queued] == ["interrupted"]
+    assert await redis.lrange("queue:metadata", 0, -1) == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("active", [False, True])
 @pytest.mark.parametrize("missing_lane_field", [False, True])
 async def test_normal_scan_finds_only_km_publish_gap(tmp_path, active, missing_lane_field):

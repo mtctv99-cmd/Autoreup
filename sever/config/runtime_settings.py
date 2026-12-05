@@ -464,6 +464,17 @@ def snapshot_workflow_mode(fields: dict, profile: dict) -> None:
 
 async def resolve_job_workflow_mode(blackboard, job_id: str, job_fields=None) -> str:
     fields = job_fields if job_fields is not None else await blackboard.get_job_fields(job_id)
-    # Legacy/inflight jobs retain their established dubbing behavior. New jobs
-    # snapshot the profile at creation; subsequent profile edits cannot reroute them.
-    return validate_workflow_mode(str(fields.get("workflow_mode") or "tts_dubbed"))
+    snapshot = fields.get("workflow_mode")
+    if snapshot:
+        return validate_workflow_mode(str(snapshot))
+
+    # Before workflow snapshots existed, jobs followed the effective global
+    # workflow setting. Preserve that behavior for dubbing and subtitle-only.
+    # Original-vocals requires a prepared stem, so only explicitly snapshotted
+    # jobs may enter it; legacy jobs remain on the established dubbing route.
+    render_profile_id = str(fields.get("render_profile_id") or "0")
+    render_config = await get_render_config(render_profile_id)
+    workflow = render_config.get("workflow")
+    workflow = workflow if isinstance(workflow, dict) else {}
+    legacy_mode = validate_workflow_mode(str(workflow.get("mode") or "tts_dubbed"))
+    return "tts_dubbed" if legacy_mode == "original_vocals" else legacy_mode
