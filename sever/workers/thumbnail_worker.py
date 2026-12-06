@@ -190,8 +190,8 @@ def compose_drama_thumbnail(
 
     w, h = base.size
     if crop_gemini_watermark and w >= 128 and h >= 72:
-        # Chỉ cắt gọn vùng góc dưới-phải chứa watermark Gemini mà không xén lẹm nhân vật bên phải.
-        base = base.crop((int(w * 0.03), int(h * 0.02), int(w * 0.94), int(h * 0.91)))
+        # Cắt gọn góc dưới-phải để xóa sạch dấu sao Gemini mà không lẹm nhân vật.
+        base = base.crop((int(w * 0.02), int(h * 0.02), int(w * 0.91), int(h * 0.89)))
 
     # Center-crop/fit to 16:9 1280x720 cleanly regardless of cover aspect ratio.
     target_ratio = 1280 / 720
@@ -262,22 +262,13 @@ def compose_drama_thumbnail(
         l3 = _fmt(line3, "KHÔNG THỂ NGỜ TỚI!")
 
     max_w = 560
-    f_b, bw, bh = _fit_font(td, sans_fonts, badge_txt, 340, 34, 22)
-    f_1, _, h1 = _fit_font(td, display_fonts, l1, max_w, 66, 36)
-    f_2, _, h2 = _fit_font(td, display_fonts, l2, max_w, 78, 40)
-    f_3, _, h3 = _fit_font(td, display_fonts, l3, max_w, 72, 38)
+    f_1, _, h1 = _fit_font(td, display_fonts, l1, max_w, 72, 40)
+    f_2, _, h2 = _fit_font(td, display_fonts, l2, max_w, 84, 44)
+    f_3, _, h3 = _fit_font(td, display_fonts, l3, max_w, 76, 40)
 
-    y = 30
-    pad_x, pad_y = 18, 8
-    td.rounded_rectangle(
-        [24, y, 24 + bw + pad_x * 2, y + bh + pad_y * 2 + 4],
-        radius=8,
-        fill=(225, 20, 35, 255),
-        outline=(255, 220, 60, 255),
-        width=3,
-    )
-    td.text((24 + pad_x, y + pad_y - 2), badge_txt, font=f_b, fill=(255, 255, 255, 255))
-    y += bh + pad_y * 2 + 24
+    gap = 30
+    total_h = h1 + h2 + h3 + gap * 2
+    y = max(36, (canvas_h - total_h) // 2)
 
     lines_spec = [
         (l1, f_1, h1, (255, 255, 255, 255)),
@@ -292,7 +283,7 @@ def compose_drama_thumbnail(
             td.text((24, y), txt, font=fnt, fill=(255, 255, 255, 255), stroke_width=4, stroke_fill=(15, 10, 12, 255))
         else:
             td.text((24, y), txt, font=fnt, fill=col, stroke_width=6, stroke_fill=(10, 10, 14, 255))
-        y += lh + 26
+        y += lh + gap
 
     sh_canvas = sh_canvas.filter(ImageFilter.GaussianBlur(5))
     combo = Image.alpha_composite(sh_canvas, txt_canvas)
