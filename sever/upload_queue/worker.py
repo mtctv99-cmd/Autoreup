@@ -143,6 +143,24 @@ def _load_upload_holds() -> tuple[set[str], set[str]] | None:
         return None
 
 
+def _is_short_film_or_playlist_manifest(manifest: dict[str, Any]) -> bool:
+    """Chỉ cho phép tự retry 24h khi uploadLimitExceeded đối với short film hoặc playlist/series."""
+    content_type = str(manifest.get("content_type") or "").strip().lower()
+    if content_type in {"short_film", "playlist", "series"}:
+        return True
+    series_key = str(manifest.get("series_key") or "").strip().lower()
+    return series_key.startswith((
+        "sf-",
+        "playlist-",
+        "series-",
+        "bili-series-",
+        "bili-playlist-",
+        "bili-fav-",
+        "bili-video-",
+        "iqiyi:",
+    ))
+
+
 def _manifest_upload_held(
     manifest: dict[str, Any], holds: tuple[set[str], set[str]] | None, channel_id: str = ""
 ) -> bool:
@@ -1981,13 +1999,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 await quota_budget.mark_exhausted(self._redis)
                 delay = quota_budget.seconds_to_reset()
             elif "uploadlimitexceeded" in err_msg:
-                delay = 24 * 60 * 60
+                retry_manifest = self._read_manifest(final_dir)
+                if _is_short_film_or_playlist_manifest(retry_manifest):
+                    retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=24 * 60 * 60)).isoformat()
+                else:
+                    retry_manifest["no_auto_retry"] = "true"
+                retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
+                (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
             else:
-                delay = 30 * 60
-            retry_manifest = self._read_manifest(final_dir)
-            retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=delay)).isoformat()
-            retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
-            (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                retry_manifest = self._read_manifest(final_dir)
+                retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=30 * 60)).isoformat()
+                retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
+                (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         elif "quotaexceeded" in err_msg:
             await quota_budget.mark_exhausted(self._redis)
             retry_manifest = self._read_manifest(final_dir)

@@ -258,6 +258,46 @@ def test_step_publish_confirm_refuses_double_click_on_replay() -> None:
     assert clicks == 1
 
 
+def test_verify_scheduled_posts_accepts_new_slot_row_when_dom_has_no_post_id(monkeypatch) -> None:
+    uploader = FacebookManifestUploader("profile")
+    uploader._page = MagicMock()
+    uploader._scheduled_before_ids = set()
+    uploader._scheduled_before_snapshot = {"ids": set(), "rows": ["bài cũ 12 tháng 12 10:00"]}
+    uploader._active_scheduled_time = "2026-12-13T10:00:00+07:00"
+    uploader._scheduled_rows = lambda page: [
+        {"text": "bài cũ 12 tháng 12 10:00", "url": ""},
+        {"text": "thước phim của bạn 13 tháng 12 10:00", "url": ""},
+    ]
+    uploader._dismiss_all_popups = lambda: None
+    monkeypatch.setattr("sever.upload_queue.facebook_uploader.time.sleep", lambda _: None)
+    assert uploader._verify_scheduled_posts("61593672740040", "Caption moi") == (
+        "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61593672740040"
+    )
+
+
+def test_verify_scheduled_posts_rejects_unchanged_slot_count_without_post_id(monkeypatch) -> None:
+    uploader = FacebookManifestUploader("profile")
+    uploader._page = MagicMock()
+    uploader._scheduled_before_ids = set()
+    uploader._scheduled_before_snapshot = {"ids": set(), "rows": ["thước phim của bạn 13 tháng 12 10:00"]}
+    uploader._active_scheduled_time = "2026-12-13T10:00:00+07:00"
+    uploader._scheduled_rows = lambda page: [{"text": "thước phim của bạn 13 tháng 12 10:00", "url": ""}]
+    uploader._dismiss_all_popups = lambda: None
+    monkeypatch.setattr("sever.upload_queue.facebook_uploader.time.sleep", lambda _: None)
+    assert uploader._verify_scheduled_posts("61593672740040", "Caption moi") is None
+
+
+def test_verify_scheduled_posts_requires_snapshot_when_dom_has_no_post_id(monkeypatch) -> None:
+    uploader = FacebookManifestUploader("profile")
+    uploader._page = MagicMock()
+    uploader._scheduled_before_ids = set()
+    uploader._active_scheduled_time = "2026-12-13T10:00:00+07:00"
+    uploader._scheduled_rows = lambda page: [{"text": "thước phim của bạn 13 tháng 12 10:00", "url": ""}]
+    uploader._dismiss_all_popups = lambda: None
+    monkeypatch.setattr("sever.upload_queue.facebook_uploader.time.sleep", lambda _: None)
+    assert uploader._verify_scheduled_posts("61593672740040", "Caption moi") is None
+
+
 def test_video_already_uploaded_public_ignores_slot_rows_without_caption_match() -> None:
     uploader = FacebookManifestUploader("profile")
     class FakePage:

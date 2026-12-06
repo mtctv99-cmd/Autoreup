@@ -257,3 +257,12 @@ async def test_held_stale_uploading_entry_is_not_parked_or_rewritten(worker, set
     before = snapshot(worker)
     assert await worker.process_once() == 0
     assert snapshot(worker) == before and stale.is_dir()
+
+
+def test_is_short_film_or_playlist_manifest() -> None:
+    assert upload._is_short_film_or_playlist_manifest({"content_type": "short_film"}) is True
+    assert upload._is_short_film_or_playlist_manifest({"content_type": "playlist"}) is True
+    assert upload._is_short_film_or_playlist_manifest({"series_key": "bili-series-2464183"}) is True
+    assert upload._is_short_film_or_playlist_manifest({"series_key": "bili-video-BV17JsV6PEsW"}) is True
+    assert upload._is_short_film_or_playlist_manifest({"content_type": "single", "series_key": ""}) is False
+    assert upload._is_short_film_or_playlist_manifest({}) is False

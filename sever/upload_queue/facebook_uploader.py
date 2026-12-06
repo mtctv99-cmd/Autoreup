@@ -200,6 +200,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             # above may deduplicate a completed upload. Capture existing post IDs
             # in a separate tab so verification cannot mistake an old row for ours.
             self._scheduled_before_ids = None
+            self._scheduled_before_snapshot = None
             if privacy == "schedule" or scheduled_time:
                 self._scheduled_before_ids = self._capture_scheduled_ids(page_target)
 
@@ -1701,18 +1702,29 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         match = re.search(r"/(?:reel|videos|posts)/(\d+)|[?&]story_fbid=(\d+)", str(url))
         return (match.group(1) or match.group(2)) if match else ""
 
+    @staticmethod
+    def _row_matches_slot(text: str, date: str, slot: str, slot_no_pad: str) -> bool:
+        return bool(date and date in text and (slot in text or slot_no_pad in text))
+
     def _capture_scheduled_ids(self, page_target: str) -> set[str] | None:
         probe = None
         try:
             target = getattr(self, "_active_asset_id", None) or str(page_target).strip()
             probe = self._page.context.new_page()
             probe.goto(f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={target}",
-                       timeout=20000, wait_until="networkidle")
+                       timeout=20000, wait_until="domcontentloaded")
+            time.sleep(3)
+            try:
+                self._dismiss_all_popups()
+            except Exception:
+                pass
             rows = self._scheduled_rows(probe)
-            # Rows without stable IDs make the baseline incomplete: fail closed.
-            if any(not self._scheduled_post_id(row.get("url", "")) for row in rows if re.search(r"\d{1,2}:\d{2}", row.get("text", ""))):
-                return None
-            return {self._scheduled_post_id(row.get("url", "")) for row in rows} - {""}
+            ids = {self._scheduled_post_id(row.get("url", "")) for row in rows} - {""}
+            self._scheduled_before_snapshot = {
+                "ids": ids,
+                "rows": [str(row.get("text") or "") for row in rows],
+            }
+            return ids
         except Exception:
             self.logger.warning("Cannot capture scheduled-post identity baseline", exc_info=True)
             return None
@@ -1721,7 +1733,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 probe.close()
 
     def _verify_scheduled_posts(self, page_target: str, caption: str = "") -> str | None:
-        """Accept only a new identified row with the full caption and requested slot."""
+        """Accept only a new identified row or a new slot-matched row vs baseline."""
         baseline = getattr(self, "_scheduled_before_ids", None)
         if baseline is None or self._page is None or not caption:
             return None
@@ -1730,19 +1742,58 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             dt = datetime.fromisoformat(str(self._active_scheduled_time).replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
             date = f"{dt.day} Tháng {dt.month}".lower()
             slot = f"{dt.hour:02d}:{dt.minute:02d}"
+            slot_no_pad = f"{dt.hour}:{dt.minute:02d}"
             clean = re.sub(r'[\u200B-\u200D\uFEFF\u034F\u2060\u00AD]', '', caption)
             key = re.sub(r'\s+', ' ', clean).strip().lower()
-            self._page.goto(f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={target}",
-                            timeout=20000, wait_until="domcontentloaded")
+            caption_prefix = key[:25] if len(key) >= 25 else key
+            sched_url = f"https://business.facebook.com/latest/posts/scheduled_posts?asset_id={target}"
+            self._page.goto(sched_url, timeout=20000, wait_until="domcontentloaded")
             time.sleep(3)
             self._dismiss_all_popups()
-            matches = {}
-            for row in self._scheduled_rows(self._page):
-                text, url = row.get("text", ""), row.get("url", "")
-                post_id = self._scheduled_post_id(url)
-                if post_id and post_id not in baseline and key in text and date in text and slot in text:
-                    matches[post_id] = url
-            return next(iter(matches.values())) if len(matches) == 1 else None
+            rows = self._scheduled_rows(self._page)
+
+            # Nhánh 1: Bảng Business Suite có link post_id -> đối chiếu chính xác theo post_id mới.
+            has_any_post_id = any(self._scheduled_post_id(row.get("url", "")) for row in rows)
+            if has_any_post_id:
+                matches = {}
+                for row in rows:
+                    text, url = row.get("text", ""), row.get("url", "")
+                    post_id = self._scheduled_post_id(url)
+                    cap_ok = key in text or (len(caption_prefix) >= 25 and caption_prefix in text)
+                    if post_id and post_id not in baseline and cap_ok and self._row_matches_slot(text, date, slot, slot_no_pad):
+                        matches[post_id] = url
+                return next(iter(matches.values())) if len(matches) == 1 else None
+
+            # Nhánh 2: DOM Business Suite không render <a href="/reel/..."> -> đối chiếu theo số dòng mới ở đúng slot.
+            snapshot = getattr(self, "_scheduled_before_snapshot", None)
+            if not isinstance(snapshot, dict):
+                return None
+            before_rows = [str(t or "") for t in (snapshot.get("rows") or [])]
+            before_slot_rows = [t for t in before_rows if self._row_matches_slot(t, date, slot, slot_no_pad)]
+            after_slot_rows = [r for r in rows if self._row_matches_slot(r.get("text", ""), date, slot, slot_no_pad)]
+
+            if len(after_slot_rows) == len(before_slot_rows) + 1:
+                self.logger.info(
+                    "facebook_uploader: verified scheduled post via slot count (%s %s: %d -> %d)",
+                    date, slot, len(before_slot_rows), len(after_slot_rows),
+                )
+                return sched_url
+
+            if len(after_slot_rows) > len(before_slot_rows) and caption_prefix:
+                before_cap_count = sum(1 for t in before_slot_rows if caption_prefix in t)
+                after_cap_count = sum(1 for r in after_slot_rows if caption_prefix in r.get("text", ""))
+                if after_cap_count == before_cap_count + 1:
+                    self.logger.info(
+                        "facebook_uploader: verified scheduled post via slot+caption count (%s %s: %d -> %d)",
+                        date, slot, before_cap_count, after_cap_count,
+                    )
+                    return sched_url
+
+            self.logger.warning(
+                "facebook_uploader: scheduled post not verified in slot (%s %s: before=%d after=%d)",
+                date, slot, len(before_slot_rows), len(after_slot_rows),
+            )
+            return None
         except Exception:
             self.logger.warning("Cannot correlate scheduled upload to a new post", exc_info=True)
             return None
