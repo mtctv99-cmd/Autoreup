@@ -71,6 +71,7 @@ docs/sever-v2-review-and-roadmap-2026-05-28.md
 docs/worker_migration_risk_report.md
 scripts/
 !scripts/cleanup.sh
+!scripts/prune_redis_jobs.py
 
 # AI agent metadata
 *.rvf
