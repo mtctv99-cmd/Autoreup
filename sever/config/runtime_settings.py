@@ -154,7 +154,8 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
     },
     "lip_sync": {"enabled": False},
     "workflow": {"mode": "tts_dubbed"},
-    "final_speed": 1.05,
+    "final_speed": 1.15,
+    "final_speed_reference": "original",
     "render_engine": "legacy_concat",
     "overlay": {
         "max_atempo": 1.25,
@@ -426,6 +427,19 @@ def reset_voice_engine_cache() -> None:
     _VOICE_ENGINE_CACHE.clear()
 
 
+def normalize_speed_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Upgrade historical default multipliers once, without changing saved data."""
+    result = copy.deepcopy(config)
+    if result.get("final_speed_reference") != "original":
+        try:
+            if float(result.get("final_speed", 1.15)) in (1.0, 1.05):
+                result["final_speed"] = 1.15
+        except (TypeError, ValueError):
+            pass
+    result["final_speed_reference"] = "original"
+    return result
+
+
 async def get_render_config(profile_id: str = "0") -> dict[str, Any]:
     """Return the effective pipeline default render config.
 
@@ -443,7 +457,7 @@ async def get_render_config(profile_id: str = "0") -> dict[str, Any]:
     defaults = settings.get("defaults") if isinstance(settings, dict) else None
     user_config = defaults.get("render_config") if isinstance(defaults, dict) else None
     if isinstance(user_config, dict) and user_config:
-        return _deep_merge(_DEFAULT_RENDER_CONFIG, user_config)
+        return _deep_merge(_DEFAULT_RENDER_CONFIG, normalize_speed_config(user_config))
     return copy.deepcopy(_DEFAULT_RENDER_CONFIG)
 
 

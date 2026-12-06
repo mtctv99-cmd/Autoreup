@@ -80,6 +80,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           schedule: editingProfile.schedule || null,
           language: editingProfile.language || 'vi',
           voice_id: editingProfile.voice_id || null,
+          final_speed_reference: "original",
           final_speed: editingProfile.final_speed !== undefined ? Number(editingProfile.final_speed) : null,
           zoom: editingProfile.zoom !== undefined ? Number(editingProfile.zoom) : null,
           remove_sub: editingProfile.remove_sub !== undefined ? Boolean(editingProfile.remove_sub) : true,
@@ -204,15 +205,15 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Speed (Tốc độ video)</label>
-              <input type="number" min={0.5} max={2.0} step={0.05} value={editingProfile.final_speed ?? 1.0}
+              <input type="number" min={0.5} max={2.0} step={0.05} value={editingProfile.final_speed ?? 1.15}
                 onChange={(e) => update({ final_speed: e.target.value === '' ? undefined : Number(e.target.value) })}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" />
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.15" title="Speed relative to original: 1.15 = 15% faster. Download slowdown is compensated automatically." />
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Zoom (Thu phóng khung hình)</label>
               <input type="number" min={0.5} max={3.0} step={0.05} value={editingProfile.zoom ?? 1.0}
                 onChange={(e) => update({ zoom: e.target.value === '' ? undefined : Number(e.target.value) })}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" />
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.3" title="Zoom factor relative to the source frame." />
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Xoá sub &amp; Đè sub dịch</label>

@@ -678,6 +678,7 @@ interface RenderConfig {
   remove_sub: boolean;
   remove_watermark: boolean;
   final_speed: number;
+  final_speed_reference?: "original";
   render_engine: string;
   workflow: { mode: string };
   lip_sync: { enabled: boolean };
@@ -696,7 +697,8 @@ const RENDER_CONFIG_DEFAULTS: RenderConfig = {
   flip: false,
   remove_sub: true,
   remove_watermark: true,
-  final_speed: 1.0,
+  final_speed: 1.15,
+  final_speed_reference: "original",
   render_engine: "legacy_concat",
   workflow: { mode: "tts_dubbed" },
   lip_sync: { enabled: false },
@@ -944,7 +946,10 @@ function DefaultConfigSection() {
         upload_immediately: Boolean(raw.upload_immediately),
         render_config: deepMerge(
           RENDER_CONFIG_DEFAULTS,
-          ((raw.render_config ?? {}) as Partial<RenderConfig>) ?? {},
+          { ...((raw.render_config ?? {}) as Partial<RenderConfig>),
+            final_speed: raw.render_config?.final_speed_reference !== "original" && [1, 1.05].includes(Number(raw.render_config?.final_speed)) ? 1.15 : (raw.render_config?.final_speed ?? 1.15),
+            final_speed_reference: "original",
+          },
         ),
       });
     } catch (e) {
@@ -1028,7 +1033,7 @@ function DefaultConfigSection() {
         <RcSectionHeader title="Video" />
         <RcGrid>
           <RcNumber label="Zoom" value={rc.zoom} step={0.05} onChange={(v) => patchTop("zoom", v)} />
-          <RcNumber label="Final Speed" value={rc.final_speed} step={0.05} onChange={(v) => patchTop("final_speed", v)} />
+          <RcNumber label="Speed relative to original (1.15 = 15% faster)" value={rc.final_speed} step={0.05} onChange={(v) => patchTop("final_speed", v)} />
         </RcGrid>
         <RcBools>
           <RcBool label="Flip Video" checked={rc.flip} onChange={(v) => patchTop("flip", v)} />

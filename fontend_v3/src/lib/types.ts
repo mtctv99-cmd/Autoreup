@@ -95,6 +95,7 @@ export interface BrowserProfile {
   language?: string;
   voice_id?: string;
   final_speed?: number;
+  final_speed_reference?: "original";
   zoom?: number;
   remove_sub?: boolean;
   remove_watermark?: boolean;

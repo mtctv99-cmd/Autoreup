@@ -147,7 +147,8 @@ async def test_api_worker_scale_persists_control_state_payload() -> None:
 @pytest.mark.asyncio
 async def test_api_worker_stop_persists_control_state_payload() -> None:
     redis = _FakeRedis()
-    runtime_manager = WorkerRuntimeManager(redis)
+    # This checks API control persistence; process lifecycle has its own tests.
+    runtime_manager = _FakeRuntimeManager()
     await start_worker("stt", redis=redis, runtime_manager=runtime_manager)
 
     await stop_worker("stt", redis=redis, runtime_manager=runtime_manager)
@@ -159,7 +160,6 @@ async def test_api_worker_stop_persists_control_state_payload() -> None:
         desired_scale="0",
     )
 
-    await runtime_manager.shutdown()
 
 
 @pytest.mark.asyncio

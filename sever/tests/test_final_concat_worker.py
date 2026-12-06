@@ -65,7 +65,8 @@ async def test_final_concat_persists_final_and_emits_publish(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
-async def test_final_concat_applies_channel_final_speed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("baseline", [0.85, 0.9, 1.0])
+async def test_final_concat_applies_channel_final_speed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, baseline: float) -> None:
     from sever.workers.final_concat_worker import FinalConcatInput
 
     redis = _FakeRedis()
@@ -96,7 +97,7 @@ async def test_final_concat_applies_channel_final_speed(tmp_path: Path, monkeypa
         return {"final_speed": 1.15}
 
     monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_upload_target)
-    await redis.hset(job_key("job-1"), mapping={"target_channels": '["chan-1"]'})
+    await redis.hset(job_key("job-1"), mapping={"target_channels": '["chan-1"]', "download_speed": str(baseline)})
 
     stage_input = FinalConcatInput(
         job_id="job-1",
@@ -108,7 +109,7 @@ async def test_final_concat_applies_channel_final_speed(tmp_path: Path, monkeypa
     output = await worker.execute_stage(stage_input)
     assert output.final_video_path == str(out_video)
     assert len(speed_calls) == 1
-    assert speed_calls[0][1] == 1.15
+    assert speed_calls[0][1] == pytest.approx(1.15 / baseline)
 
 
 @pytest.mark.asyncio
@@ -139,7 +140,7 @@ async def test_final_concat_skips_speed_when_one(tmp_path: Path, monkeypatch: py
 
     # Channel final_speed = 1.0 -> no apply_speed call
     async def fake_get_upload_target(cid):
-        return {"final_speed": 1.0}
+        return {"final_speed": 1.0, "final_speed_reference": "original"}
 
     monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_upload_target)
     await redis.hset(job_key("job-1"), mapping={"target_channels": '["chan-1"]'})
@@ -248,3 +249,96 @@ async def test_enabled_sticker_missing_asset_fails_closed(tmp_path: Path, monkey
     monkeypatch.setattr("sever.config.runtime_settings.get_render_config", fake_get_render_config)
     with pytest.raises(RuntimeError, match="Required sticker configuration unavailable"):
         await FinalConcatWorker._resolve_sticker_config(worker, "job-missing-sticker")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields, expected", [
+    ({"download_speed": "0.85"}, .85),
+    ({"download_speed": "0.9"}, .9),
+    ({"download_speed": "1"}, 1),
+    ({"video_path": r"C:\videos\clip.trim1.0.speed0.85.mp4"}, .85),
+    ({"video_path": "/tmp/clip.speed0.9.mp4"}, .9),
+    ({"video_path": "/tmp/.clip.suberase.abc123.mp4", "subtitle_erase_original_path": "/tmp/clip.speed0.85.mp4"}, .85),
+    ({"video_path": "/tmp/original.mp4"}, 1),
+    ({}, 1),
+])
+async def test_actual_download_baseline(fields, expected):
+    redis = _FakeRedis()
+    await redis.hset(job_key("baseline"), mapping=fields or {"title": "test"})
+    assert await _worker(redis)._resolve_download_speed("baseline") == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["nan", "inf", "0", "-1", "bad"])
+async def test_invalid_download_baseline_fails(value):
+    redis = _FakeRedis()
+    await redis.hset(job_key("baseline"), mapping={"download_speed": value})
+    with pytest.raises(ValueError, match="Invalid download_speed"):
+        await _worker(redis)._resolve_download_speed("baseline")
+
+
+@pytest.mark.parametrize("config, expected", [
+    ({"final_speed": 1}, 1.15),
+    ({"final_speed": 1.05}, 1.15),
+    ({"final_speed": 1.3}, 1.3),
+    ({"final_speed": 1, "final_speed_reference": "original"}, 1),
+    ({"final_speed": 1.05, "final_speed_reference": "original"}, 1.05),
+])
+def test_speed_compatibility_migration(config, expected):
+    from sever.config.runtime_settings import normalize_speed_config
+    result = normalize_speed_config(config)
+    assert result["final_speed"] == expected
+    assert result["final_speed_reference"] == "original"
+
+
+@pytest.mark.parametrize("marker, expected", [(None, 1.15), ("original", 1.0)])
+def test_channel_speed_migration_reaches_upload_target(marker, expected):
+    from sever.api.services.profiles import flatten_browser_profile, upload_target_from_browser_profile
+    config = {"final_speed": 1.0}
+    if marker:
+        config["final_speed_reference"] = marker
+    profile = {"id": "channel", "name": "Channel", "config": config}
+    assert flatten_browser_profile(profile)["final_speed"] == expected
+    target = upload_target_from_browser_profile(profile)
+    assert target["final_speed"] == expected
+    assert target["final_speed_reference"] == "original"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marker, expected", [(None, 1.15), ("original", 1.0)])
+async def test_global_speed_migrates_before_default_merge(monkeypatch, marker, expected):
+    from sever.config import runtime_settings
+    config = {"final_speed": 1.0}
+    if marker:
+        config["final_speed_reference"] = marker
+    monkeypatch.setattr(runtime_settings, "get_runtime_settings", AsyncMock(return_value={"defaults": {"render_config": config}}))
+    result = await runtime_settings.get_render_config()
+    assert result["final_speed"] == expected
+    assert result["final_speed_reference"] == "original"
+
+
+@pytest.mark.asyncio
+async def test_existing_full_series_rebuilt_after_episode_refresh(tmp_path, monkeypatch):
+    from sever.workers.final_concat_worker import FinalConcatInput
+    worker = _worker(_FakeRedis())
+    worker._blackboard.acquire_lock = AsyncMock(return_value=True)
+    worker._blackboard.release_lock = AsyncMock()
+    worker._short_film_episode_jobs = AsyncMock(return_value=[{"_episode_number": "1", "final_video_path": "refreshed-episode.mp4"}])
+    worker._short_film_series_ready = AsyncMock(return_value=True)
+    worker._excluded_episodes = AsyncMock(return_value=set())
+    worker._ffmpeg = AsyncMock()
+    async def concat(paths, output, reencode=False):
+        assert paths == ["refreshed-episode.mp4"]
+        Path(output).write_bytes(b"new speed")
+        return True
+    worker._ffmpeg.concat_videos.side_effect = concat
+    monkeypatch.setattr("sever.workers.final_concat_worker.get_series_dir", lambda: tmp_path)
+    destination = tmp_path / "series" / "series_full_series.mp4"
+    destination.parent.mkdir()
+    destination.write_bytes(b"old speed")
+    stage_input = FinalConcatInput("episode", [], "", content_type="short_film", series_key="series")
+    result = await worker._concat_short_film_series(stage_input)
+    assert result == str(destination)
+    assert destination.read_bytes() == b"new speed"
+    worker._blackboard.acquire_lock.assert_awaited_once()
+    worker._blackboard.release_lock.assert_awaited_once()

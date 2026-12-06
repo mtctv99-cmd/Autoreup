@@ -51,6 +51,7 @@ BROWSER_PROFILE_CONFIG_FIELDS = (
     "voice_id",
     "tts_profile_id",
     "final_speed",
+    "final_speed_reference",
     "zoom",
     "remove_sub",
     "remove_watermark",
@@ -114,9 +115,15 @@ def flatten_browser_profile(profile: dict[str, object]) -> dict[str, object]:
     voice_id = profile.get("voice_id") or config.get("voice_id") or ""
     if voice_id:
         flattened["voice_id"] = voice_id
+    from sever.config.runtime_settings import normalize_speed_config
+    speed_config = normalize_speed_config({
+        "final_speed": profile.get("final_speed") if profile.get("final_speed") is not None else config.get("final_speed"),
+        "final_speed_reference": profile.get("final_speed_reference") or config.get("final_speed_reference"),
+    })
+    flattened["final_speed_reference"] = "original"
     if profile.get("final_speed") is not None or config.get("final_speed") is not None:
         try:
-            flattened["final_speed"] = float(profile.get("final_speed") if profile.get("final_speed") is not None else config.get("final_speed"))
+            flattened["final_speed"] = float(speed_config["final_speed"])
         except (ValueError, TypeError):
             pass
     if profile.get("zoom") is not None or config.get("zoom") is not None:
@@ -168,6 +175,7 @@ def upload_target_from_browser_profile(profile: dict[str, object]) -> dict[str, 
         target["voice_id"] = str(voice_id)
     if flattened.get("final_speed") is not None:
         target["final_speed"] = flattened["final_speed"]
+        target["final_speed_reference"] = "original"
     if flattened.get("zoom") is not None:
         target["zoom"] = flattened["zoom"]
     if flattened.get("remove_sub") is not None:

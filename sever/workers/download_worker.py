@@ -213,6 +213,8 @@ class DownloadWorker(StageWorkerBase):
         if output_path.exists():
             duration = await self._ffmpeg.get_duration(str(output_path))
             if duration > 0:
+                if job_id:
+                    await self._blackboard.set_job_fields(job_id, {"download_speed": str(speed)})
                 return str(output_path), duration
             logger.warning("download: discarding unreadable speed output %s", output_path)
             output_path.unlink(missing_ok=True)

@@ -131,3 +131,20 @@ async def test_download_worker_rerenders_unreadable_cached_speed_file(tmp_path, 
     assert stale.read_bytes() == b"rendered-video"  # unreadable cache replaced, not reused
 
 
+
+
+@pytest.mark.asyncio
+async def test_cached_download_restores_actual_baseline(tmp_path, monkeypatch):
+    worker = DownloadWorker.__new__(DownloadWorker)
+    worker._blackboard = AsyncMock()
+    worker._read_job_fields = AsyncMock(return_value={})
+    worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.get_duration.return_value = 12.0
+    monkeypatch.setattr("sever.workers.download_worker.get_download_speed", lambda: .85)
+    source = tmp_path / "source.mp4"
+    cached = tmp_path / "source.speed0.85.mp4"
+    cached.write_bytes(b"cached")
+    result = await worker._apply_default_speed(str(source), "cached-job")
+    assert result == (str(cached), 12.0)
+    worker._blackboard.set_job_fields.assert_awaited_once_with("cached-job", {"download_speed": "0.85"})
+    worker._ffmpeg.apply_speed.assert_not_awaited()

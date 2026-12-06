@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -128,7 +129,11 @@ class FinalConcatWorker(StageWorkerBase):
                 raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
 
             # Ap dung final_speed cau hinh tren channel dich neu khac 1.0
-            final_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
+            desired_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
+            baseline = await self._resolve_download_speed(stage_input.job_id)
+            if not math.isfinite(desired_speed) or desired_speed <= 0:
+                raise ValueError(f"Invalid final_speed: {desired_speed}")
+            final_speed = desired_speed / baseline
             if abs(final_speed - 1.0) > 0.001:
                 tmp_speed = str(Path(get_scratch_dir()) / f"sever-finalspeed-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
                 try:
@@ -141,14 +146,10 @@ class FinalConcatWorker(StageWorkerBase):
                         tmp_concat = None
                         target_src = tmp_speed
                     else:
-                        logger.warning("final_concat: apply_speed %s failed for %s, keeping unadjusted", final_speed, stage_input.job_id)
-                except Exception as exc:
-                    logger.warning(
-                        "final_concat: apply_speed %s encountered error (%s) for %s, keeping unadjusted video",
-                        final_speed,
-                        exc,
-                        stage_input.job_id,
-                    )
+                        raise RuntimeError(f"final_concat speed adjustment failed: {final_speed}")
+                except Exception:
+                    Path(tmp_speed).unlink(missing_ok=True)
+                    raise
 
             if target_src and Path(target_src).exists():
                 sticker = await self._resolve_sticker_config(stage_input.job_id)
@@ -298,10 +299,33 @@ class FinalConcatWorker(StageWorkerBase):
             language=stage_input.language,
         )
 
+    async def _resolve_download_speed(self, job_id: str) -> float:
+        """Recover the actual download baseline, never today's environment default."""
+        data = await self._blackboard.get_job_fields(job_id) if job_id else {}
+        raw = data.get("download_speed")
+        if raw is not None and raw != "":
+            try:
+                baseline = float(raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid download_speed metadata: {raw!r}") from exc
+            if not math.isfinite(baseline) or baseline <= 0:
+                raise ValueError(f"Invalid download_speed metadata: {raw!r}")
+            return baseline
+        # Older/cached downloads encode their applied baseline in the basename.
+        name = re.split(r"[\\/]", str(data.get("subtitle_erase_original_path") or data.get("video_path") or ""))[-1]
+        match = re.search(r"\.speed([0-9]+(?:\.[0-9]+)?)\.[^.]+$", name)
+        if match:
+            baseline = float(match.group(1))
+            if baseline <= 0:
+                raise ValueError(f"Invalid download baseline in filename: {name}")
+            return baseline
+        logger.warning("final_concat: no download baseline evidence for %s; treating source as unprocessed (1x)", job_id)
+        return 1.0
+
     async def _resolve_final_speed(self, job_id: str, language: str = "vi") -> float:
         """Lấy final_speed từ cấu hình channel đích theo ngôn ngữ hoặc fallback render profile."""
         if not job_id:
-            return 1.05
+            return 1.15
         try:
             job_data = await self._blackboard.get_job_fields(job_id)
             raw_targets = job_data.get("target_channels", "")
@@ -320,7 +344,8 @@ class FinalConcatWorker(StageWorkerBase):
                         check_targets = lang_targets if lang_targets else target_objs
                         for target in check_targets:
                             if target.get("final_speed") is not None:
-                                return float(target["final_speed"])
+                                from sever.config.runtime_settings import normalize_speed_config
+                                return float(normalize_speed_config(target)["final_speed"])
                 except Exception:
                     pass
 
@@ -331,7 +356,7 @@ class FinalConcatWorker(StageWorkerBase):
                 return float(profile["final_speed"])
         except Exception as e:
             logger.error("final_concat: failed to resolve final_speed for job %s: %s", job_id, e)
-        return 1.05
+        return 1.15
 
     async def _resolve_sticker_config(self, job_id: str) -> dict[str, Any] | None:
         """GIF sticker cuối video: bật/tắt qua render profile, path tương đối repo."""
@@ -453,10 +478,6 @@ class FinalConcatWorker(StageWorkerBase):
         series_dir = get_series_dir() / stage_input.series_key
         series_dir.mkdir(parents=True, exist_ok=True)
         output_path = str(series_dir / f"{stage_input.series_key}_full_series{lang_suffix}.mp4")
-        if Path(output_path).exists():
-            logger.info("final_concat: short film series already concated at %s", output_path)
-            return output_path
-
         # Per-series lock so N episodes' final_concat racing the same series
         # converge to one concat instead of N parallel ffmpeg jobs.
         lock_id = f"{stage_input.series_key}:{stage_input.language}"
@@ -465,8 +486,8 @@ class FinalConcatWorker(StageWorkerBase):
             logger.info("final_concat: series %s full_series concat already in progress by another worker", stage_input.series_key)
             return ""
         try:
-            if Path(output_path).exists():
-                return output_path
+            # A refreshed episode may have the same pathname but different speed.
+            # Rebuild under the series lock; existence alone is never freshness.
             lang = stage_input.language
             excluded = await self._excluded_episodes(stage_input.series_key)
             episode_paths = [
