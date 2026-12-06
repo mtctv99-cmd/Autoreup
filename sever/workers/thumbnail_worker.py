@@ -154,7 +154,9 @@ def _fonts_for_language(language: str = "vi") -> tuple[list[str], list[str]]:
             "C:/Windows/Fonts/arialbd.ttf",
         ]
         return khmer_fonts, khmer_fonts
+    calligraphy_vi = str(Path(__file__).resolve().parents[1] / "assets" / "fonts" / "Charm-Bold.ttf")
     display_fonts = [
+        calligraphy_vi,
         "/usr/share/fonts/truetype/noto/NotoSansDisplay-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -240,10 +242,13 @@ def compose_drama_thumbnail(
     sd = ImageDraw.Draw(sh_canvas)
 
     lang_norm = (language or "vi").strip().lower()
-    use_upper = lang_norm not in {"th", "km"}
     def _fmt(val: str, fallback: str) -> str:
         raw = (val or fallback).strip()
-        return raw.upper() if use_upper else raw
+        if lang_norm in {"th", "km"}:
+            return raw
+        if lang_norm == "vi":
+            return " ".join(w[:1].upper() + w[1:].lower() for w in raw.split())
+        return raw.upper()
 
     if lang_norm == "th":
         badge_txt = _fmt(badge, "ห้ามพลาด")
@@ -262,9 +267,9 @@ def compose_drama_thumbnail(
         l3 = _fmt(line3, "KHÔNG THỂ NGỜ TỚI!")
 
     max_w = 560
-    f_1, _, h1 = _fit_font(td, display_fonts, l1, max_w, 72, 40)
-    f_2, _, h2 = _fit_font(td, display_fonts, l2, max_w, 84, 44)
-    f_3, _, h3 = _fit_font(td, display_fonts, l3, max_w, 76, 40)
+    f_1, _, h1 = _fit_font(td, display_fonts, l1, max_w, 78, 42)
+    f_2, _, h2 = _fit_font(td, display_fonts, l2, max_w, 90, 46)
+    f_3, _, h3 = _fit_font(td, display_fonts, l3, max_w, 82, 42)
 
     gap = 30
     total_h = h1 + h2 + h3 + gap * 2

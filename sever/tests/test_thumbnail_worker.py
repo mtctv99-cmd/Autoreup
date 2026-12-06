@@ -280,8 +280,10 @@ async def test_thumbnail_worker_run_throttles_recovery_interval(monkeypatch: pyt
 
 
 def test_fonts_for_language_selects_thai_and_khmer() -> None:
+    vi_disp, _ = thumbnail_worker._fonts_for_language("vi")
     th_disp, _ = thumbnail_worker._fonts_for_language("th")
     km_disp, _ = thumbnail_worker._fonts_for_language("km")
+    assert any("Charm-Bold.ttf" in p for p in vi_disp)
     assert any("NotoSansThai-Bold.ttf" in p for p in th_disp)
     assert any("NotoSansKhmer-Bold.ttf" in p for p in km_disp)
 
