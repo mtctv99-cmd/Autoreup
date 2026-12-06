@@ -463,3 +463,32 @@ async def get_render_config(profile_id: str = "0") -> dict[str, Any]:
 
 async def get_default_render_config() -> dict[str, Any]:
     return await get_render_config()
+
+
+WORKFLOW_MODES = frozenset({"tts_dubbed", "subtitle_only", "original_vocals"})
+
+def validate_workflow_mode(mode: str) -> str:
+    if mode not in WORKFLOW_MODES:
+        raise ValueError(f"Unsupported workflow mode: {mode!r}")
+    return mode
+
+def snapshot_workflow_mode(fields: dict, profile: dict) -> None:
+    workflow = profile.get("workflow") or {}
+    fields["workflow_mode"] = validate_workflow_mode(str(workflow.get("mode") or "tts_dubbed"))
+
+async def resolve_job_workflow_mode(blackboard, job_id: str, job_fields=None) -> str:
+    fields = job_fields if job_fields is not None else await blackboard.get_job_fields(job_id)
+    snapshot = fields.get("workflow_mode")
+    if snapshot:
+        return validate_workflow_mode(str(snapshot))
+
+    # Before workflow snapshots existed, jobs followed the effective global
+    # workflow setting. Preserve that behavior for dubbing and subtitle-only.
+    # Original-vocals requires a prepared stem, so only explicitly snapshotted
+    # jobs may enter it; legacy jobs remain on the established dubbing route.
+    render_profile_id = str(fields.get("render_profile_id") or "0")
+    render_config = await get_render_config(render_profile_id)
+    workflow = render_config.get("workflow")
+    workflow = workflow if isinstance(workflow, dict) else {}
+    legacy_mode = validate_workflow_mode(str(workflow.get("mode") or "tts_dubbed"))
+    return "tts_dubbed" if legacy_mode == "original_vocals" else legacy_mode

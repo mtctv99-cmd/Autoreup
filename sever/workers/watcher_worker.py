@@ -698,6 +698,10 @@ class WatcherWorker(WorkerRuntimeBase):
             if source_options.get("series_title_reuse") is True:
                 job_fields["series_title_reuse"] = "true"
 
+            from sever.config.runtime_settings import get_render_config, snapshot_workflow_mode
+            snapshot_workflow_mode(job_fields, await get_render_config(
+                str(job_fields.get("render_profile_id") or job_fields.get("profile_id") or "0")
+            ))
             await self._blackboard.create_job_record(job_id, job_fields)
             await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
             src_id = str(job_fields.get("source_id") or job_fields.get("series_key") or "")
@@ -920,6 +924,8 @@ class WatcherWorker(WorkerRuntimeBase):
             if intro_trim_seconds > 0:
                 fields["intro_trim_seconds"] = str(intro_trim_seconds)
             seed_language_stage_states(fields, target_langs)
+            from sever.config.runtime_settings import snapshot_workflow_mode
+            snapshot_workflow_mode(fields, profile_config or {})
             await self._blackboard.create_job_record(job_id, fields)
             await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
             await self._watcher_state.mark_watcher_job(source_id, job_id)

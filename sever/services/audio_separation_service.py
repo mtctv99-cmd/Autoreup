@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import asyncio
 import contextlib
 import logging
@@ -132,8 +133,11 @@ def separate_no_vocals_sync(
     *,
     model_name: str = "htdemucs",
     segment: int = 7,
+    stem: str = "no_vocals",
 ) -> str | None:
     """Separate music/SFX (`no_vocals`) from a media chunk using Demucs."""
+    if stem not in {"vocals", "no_vocals"}:
+        raise ValueError(f"Unsupported stem: {stem}")
     out = Path(output_path)
     if out.is_file() and out.stat().st_size > 44:
         return str(out)
@@ -176,8 +180,10 @@ def separate_no_vocals_sync(
     sources = sources * (std + 1e-8) + ref.mean()
 
     vocals_idx = model.sources.index("vocals")
-    no_vocals = sum(sources[i] for i in range(len(model.sources)) if i != vocals_idx).cpu().numpy()
-    _write_wav_int16(out, no_vocals)
+    selected = sources[vocals_idx] if stem == "vocals" else sum(
+        sources[i] for i in range(len(model.sources)) if i != vocals_idx
+    )
+    _write_wav_int16(out, selected.cpu().numpy())
     return str(out)
 
 
@@ -196,12 +202,13 @@ async def _stop_separation_process(proc) -> None:
     await proc.wait()
 
 
-async def separate_no_vocals(
+async def _separate_stem(
     source_path: str,
     output_path: str,
     *,
     gpu_index: int = 0,
     timeout: float = 300.0,
+    stem: str = "no_vocals",
 ) -> str | None:
     """Run Demucs separation in a bounded, GPU-serialized subprocess."""
     out = Path(output_path)
@@ -238,7 +245,7 @@ async def separate_no_vocals(
                 try:
                     proc = await asyncio.create_subprocess_exec(
                         sys.executable, "-m", "sever.services.audio_separation_service",
-                        "--input", source_path, "--output", str(temporary), env=env,
+                        "--input", source_path, "--output", str(temporary), "--stem", stem, env=env,
                         start_new_session=(os.name == "posix"),
                         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     )
@@ -264,12 +271,45 @@ async def separate_no_vocals(
         return None
 
 
+async def separate_no_vocals(source_path: str, output_path: str, *, gpu_index: int = 0,
+                             timeout: float = 300.0) -> str | None:
+    """Compatibility entry point for the existing background-music policy."""
+    return await _separate_stem(source_path, output_path, gpu_index=gpu_index, timeout=timeout)
+
+
+def _vocals_cache_path(source_path: str, output_path: str) -> Path:
+    # Hash bytes, not mutable timestamps: retries and shared language outputs
+    # can reuse only the exact source, model, stem and decoding contract.
+    digest = hashlib.sha256(b"htdemucs:vocals:44100:stereo:segment7:v1")
+    with open(source_path, "rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    target = Path(output_path)
+    return target.with_name(f"{target.stem}.{digest.hexdigest()}.wav")
+
+
+async def separate_vocals(source_path: str, output_path: str, *, gpu_index: int = 0,
+                          timeout: float = 300.0) -> str | None:
+    """Return an atomic content-addressed original-vocals stem, or fail explicitly.
+
+    Callers must treat None as a stage failure, never substitute source music.
+    Cache names encode source bytes and separator configuration; the shared
+    subprocess path serializes GPU use and removes partial output on cancel.
+    """
+    if not source_path or not Path(source_path).is_file():
+        return None
+    target = await asyncio.to_thread(_vocals_cache_path, source_path, output_path)
+    return await _separate_stem(source_path, str(target), gpu_index=gpu_index,
+                                timeout=timeout, stem="vocals")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Separate no_vocals stem using Demucs")
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--model", default="htdemucs")
     parser.add_argument("--segment", type=int, default=7)
+    parser.add_argument("--stem", choices=("no_vocals", "vocals"), default="no_vocals")
     args = parser.parse_args()
 
     res = separate_no_vocals_sync(
@@ -277,6 +317,7 @@ def main() -> int:
         args.output,
         model_name=args.model,
         segment=args.segment,
+        stem=args.stem,
     )
     return 0 if res else 1
 

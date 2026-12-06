@@ -6,7 +6,8 @@ Stage thứ 4 trong pipeline. Chuyển đổi phạm vi từ JOB sang CHUNK.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 from sever.adapters import AudioChunkAdapter
@@ -21,6 +22,7 @@ class AudioChunkInput:
     vocals_path: Optional[str]
     output_dir: str
     background_video_path: Optional[str] = None
+    audio_mode: str = "tts_dubbed"
 
 @dataclass
 class AudioChunkOutput:
@@ -29,6 +31,7 @@ class AudioChunkOutput:
     chunk_paths: list[str]
     split_points: list[float]
     video_chunk_paths: list[str]
+    original_vocals_paths: list[str] = field(default_factory=list)
 
 class AudioChunkWorker(StageWorkerBase):
     """Worker tách audio thành chunks."""
@@ -49,12 +52,16 @@ class AudioChunkWorker(StageWorkerBase):
 
         job_data = await self._blackboard.get_job_fields(job_id)
 
+        from sever.config.runtime_settings import resolve_job_workflow_mode
+        mode = await resolve_job_workflow_mode(self._blackboard, job_id, job_data)
+
         return AudioChunkInput(
             job_id=job_id,
             video_path=job_data.get("video_path") or None,
             vocals_path=job_data.get("vocals_path") or None,
             output_dir=job_data.get("output_dir", ""),
             background_video_path=job_data.get("background_video_path") or None,
+            audio_mode=mode,
         )
 
     async def validate_preconditions(self, stage_input: AudioChunkInput) -> None:
@@ -69,12 +76,22 @@ class AudioChunkWorker(StageWorkerBase):
 
         await AudioChunkService(self._blackboard).assert_split_safe(stage_input.job_id)
         result = await self._adapter.split_into_chunks(stage_input)
+        vocals_paths: list[str] = []
+        if stage_input.audio_mode == "original_vocals":
+            from sever.services.audio_separation_service import separate_vocals
+            for index, source in enumerate(result.chunk_paths):
+                target = str(Path(stage_input.output_dir) / f"audio_chunk_{index}_original_vocals.wav")
+                separated = await separate_vocals(source, target)
+                if not separated:
+                    raise RuntimeError(f"Original vocals separation failed for chunk {index}; source audio was not substituted")
+                vocals_paths.append(separated)
         return AudioChunkOutput(
             job_id=stage_input.job_id,
             num_chunks=result.num_chunks,
             chunk_paths=result.chunk_paths,
             split_points=result.split_points,
             video_chunk_paths=result.video_chunk_paths,
+            original_vocals_paths=vocals_paths,
         )
 
     async def persist_done(self, output: AudioChunkOutput) -> None:
@@ -88,6 +105,7 @@ class AudioChunkWorker(StageWorkerBase):
             chunk_paths=output.chunk_paths,
             split_points=output.split_points,
             video_chunk_paths=output.video_chunk_paths,
+            original_vocals_paths=output.original_vocals_paths,
         )
 
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:

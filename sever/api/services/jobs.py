@@ -504,6 +504,8 @@ async def create_job_payload(
     if IqiyiSourceService.is_iqiyi_url(source_url):
         fields.update(await prepare_iqiyi_job_fields(job_id, source_url, series_mode))
 
+    from sever.config.runtime_settings import get_render_config, snapshot_workflow_mode
+    snapshot_workflow_mode(fields, await get_render_config(str(fields.get("render_profile_id") or "0")))
     await blackboard.create_job_record(job_id, fields)
     try:
         await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})

@@ -149,9 +149,10 @@ class WatcherCommandHandler:
         if payload.get("series_key"):
             fields["series_key"] = str(payload["series_key"])
         render_profile_id = str(payload.get("render_profile_id") or "")
+        from sever.config.runtime_settings import get_render_config, snapshot_workflow_mode
+        profile_config = await get_render_config(render_profile_id or "0")
+        snapshot_workflow_mode(fields, profile_config)
         if render_profile_id:
-            from sever.config.runtime_settings import get_render_config
-            profile_config = await get_render_config(render_profile_id)
             if profile_config:
                 fields["render_profile_id"] = render_profile_id
                 if profile_config.get("video"):

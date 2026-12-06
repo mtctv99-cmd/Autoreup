@@ -103,13 +103,15 @@ async def test_translate_worker_emits_each_tts_language_without_overwriting_vi_s
 
 @pytest.mark.asyncio
 async def test_translate_worker_emits_overlay_chunk_only_for_subtitle_only(monkeypatch) -> None:
+    import sever.config.runtime_settings as settings
+
     async def fake_get_render_config(profile_id: str):
         return {"workflow": {"mode": "subtitle_only"}}
 
-    monkeypatch.setattr("sever.workers.translate_worker.get_render_config", fake_get_render_config)
+    monkeypatch.setattr(settings, "get_render_config", fake_get_render_config)
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
-    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()
+    worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0", "workflow_mode": "subtitle_only"})})()
     output = TranslateOutput(
         job_id="job-1",
         chunks=[
@@ -139,10 +141,12 @@ async def test_translate_worker_skips_overlay_chunk_emit_for_tts_dubbed(monkeypa
     """In tts_dubbed mode, tts_worker enqueues overlay_chunk when all segments finish;
     translate_worker must NOT pre-emit overlay_chunk or overlay_chunk will run before
     TTS audio exists, producing silent/duplicate renders."""
+    import sever.config.runtime_settings as settings
+
     async def fake_get_render_config(profile_id: str):
         return {"workflow": {"mode": "tts_dubbed"}}
 
-    monkeypatch.setattr("sever.workers.translate_worker.get_render_config", fake_get_render_config)
+    monkeypatch.setattr(settings, "get_render_config", fake_get_render_config)
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
     worker._blackboard = type("Blackboard", (), {"get_job_fields": AsyncMock(return_value={"render_profile_id": "0"})})()
@@ -162,6 +166,39 @@ async def test_translate_worker_skips_overlay_chunk_emit_for_tts_dubbed(monkeypa
 
     await worker.emit_next(output)
     assert worker._queue_consumer.enqueue.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_legacy_subtitle_only_persists_without_tts_and_emits_overlay(monkeypatch):
+    from types import SimpleNamespace
+    import sever.config.runtime_settings as settings
+
+    async def subtitle_only_config(profile_id: str):
+        return {"workflow": {"mode": "subtitle_only"}}
+
+    monkeypatch.setattr(settings, "get_render_config", subtitle_only_config)
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(job_key("legacy"), mapping={"status": "running", "render_profile_id": "0"})
+    worker._queue_consumer = SimpleNamespace(enqueue=AsyncMock())
+    segment = TranslatedSegment(index=0, text="source", translated="translated", start=0.0, end=1.0)
+
+    await worker._persist_segments("legacy", 0, [segment])
+
+    fields = await worker._blackboard.get_segment_fields("legacy", 0, 0)
+    assert fields["translated"] == "translated"
+    assert "tts_state" not in fields
+    assert await redis.llen("queue:tts") == 0
+
+    await worker.emit_next(TranslateOutput(
+        job_id="legacy",
+        chunks=[{"chunk_index": 0, "segments": [{"translated": "translated"}], "language": "vi"}],
+    ))
+
+    worker._queue_consumer.enqueue.assert_awaited_once_with("queue:overlay_chunk", {
+        "job_id": "legacy", "chunk_index": 0,
+        "item_id": "legacy:chunk:0:vi", "language": "vi",
+    })
 
 
 @pytest.mark.asyncio

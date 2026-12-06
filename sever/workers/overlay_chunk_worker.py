@@ -79,6 +79,8 @@ class OverlayChunkWorker(StageWorkerBase):
 
         job_data = await self._blackboard.get_job_fields(job_id)
         chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
+        from sever.config.runtime_settings import resolve_job_workflow_mode
+        workflow_mode = await resolve_job_workflow_mode(self._blackboard, job_id, job_data)
 
         video_chunk_path = chunk_data.get("video_chunk_path", "")
         output_dir = job_data.get("output_dir", "")
@@ -177,7 +179,10 @@ class OverlayChunkWorker(StageWorkerBase):
                 raise ValueError(
                     f"Còn chữ Hán: segment {segment_index} chunk {chunk_index} lang={language} ({trans_text[:50]})"
                 )
-            if not tts_path:
+            if workflow_mode == "original_vocals":
+                tts_path = ""
+                tts_duration_ms = max(1.0, abs_end_ms - abs_start_ms)
+            if not tts_path and workflow_mode != "original_vocals":
                 logger.warning(
                     "overlay_chunk: missing TTS audio for job %s chunk %d segment %d lang=%s; "
                     "rendering remaining segments without voice",
@@ -305,6 +310,13 @@ class OverlayChunkWorker(StageWorkerBase):
         else:
             render_config["subtitle"].setdefault("enabled", True)
 
+        if workflow_mode == "original_vocals":
+            stem = chunk_data.get("original_vocals_path", "")
+            if not stem or not Path(stem).is_file():
+                raise ValueError("Missing original_vocals_path: prepare vocals before overlay")
+            render_config = {**render_config, "_workflow_mode": workflow_mode,
+                             "_original_vocals_path": stem,
+                             "background_audio": {"enabled": False}}
         render_config = self._merge_detected_blur_regions(render_config, job_data)
         output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}.mp4")
         no_vocals_path = str(Path(output_dir) / f"audio_chunk_{chunk_index}_no_vocals.wav")
