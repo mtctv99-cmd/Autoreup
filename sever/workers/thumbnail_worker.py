@@ -20,7 +20,8 @@ import redis.asyncio as aioredis
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 
 from sever.config.static import get_sever_provider_api_key
-from sever.core.keys import chunk_key, job_key, segment_key
+from sever.core.contracts import normalize_target_languages
+from sever.core.keys import chunk_key, job_key, lang_field, segment_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import SettingsDB
 
@@ -132,6 +133,46 @@ def _fit_font(
     return fnt, bbox[2] - bbox[0], bbox[3] - bbox[1]
 
 
+def _fonts_for_language(language: str = "vi") -> tuple[list[str], list[str]]:
+    """Trả về danh sách font ưu tiên cho (display_fonts, sans_fonts) theo ngôn ngữ."""
+    lang = (language or "vi").strip().lower()
+    if lang == "th":
+        thai_fonts = [
+            "/usr/share/fonts/truetype/noto/NotoSansThai-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoLoopedThai-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+        ]
+        return thai_fonts, thai_fonts
+    if lang == "km":
+        khmer_fonts = [
+            "/usr/share/fonts/truetype/noto/NotoSansKhmer-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSerifKhmer-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+        ]
+        return khmer_fonts, khmer_fonts
+    display_fonts = [
+        "/usr/share/fonts/truetype/noto/NotoSansDisplay-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+    ]
+    sans_fonts = [
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+    ]
+    return display_fonts, sans_fonts
+
+
+def _thumbnail_filename(language: str = "vi") -> str:
+    lang = (language or "vi").strip().lower() or "vi"
+    return "ai_thumbnail.jpg" if lang == "vi" else f"ai_thumbnail_{lang}.jpg"
+
+
 def compose_drama_thumbnail(
     source_image_bytes: bytes,
     output_path: str | Path,
@@ -141,15 +182,16 @@ def compose_drama_thumbnail(
     line2: str,
     line3: str,
     crop_gemini_watermark: bool = True,
+    language: str = "vi",
 ) -> Path:
-    """Compose a 1280x720 dramatic Vietnamese YouTube thumbnail without corner tags."""
+    """Compose a 1280x720 dramatic YouTube thumbnail without corner tags."""
     with Image.open(io.BytesIO(source_image_bytes)) as opened:
         base = opened.convert("RGBA")
 
     w, h = base.size
     if crop_gemini_watermark and w >= 128 and h >= 72:
-        # Remove ~15% bottom-right corner to clear Gemini sparkle while keeping 16:9 framing.
-        base = base.crop((int(w * 0.05), int(h * 0.02), int(w * 0.85), int(h * 0.82)))
+        # Chỉ cắt gọn vùng góc dưới-phải chứa watermark Gemini mà không xén lẹm nhân vật bên phải.
+        base = base.crop((int(w * 0.03), int(h * 0.02), int(w * 0.94), int(h * 0.91)))
 
     # Center-crop/fit to 16:9 1280x720 cleanly regardless of cover aspect ratio.
     target_ratio = 1280 / 720
@@ -189,17 +231,7 @@ def compose_drama_thumbnail(
     glow = glow.filter(ImageFilter.GaussianBlur(70))
     base = Image.alpha_composite(base, glow)
 
-    display_fonts = [
-        "/usr/share/fonts/truetype/noto/NotoSansDisplay-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-    ]
-    sans_fonts = [
-        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "C:/Windows/Fonts/arialbd.ttf",
-    ]
+    display_fonts, sans_fonts = _fonts_for_language(language)
 
     canvas_w, canvas_h = 680, 560
     txt_canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
@@ -207,10 +239,27 @@ def compose_drama_thumbnail(
     td = ImageDraw.Draw(txt_canvas)
     sd = ImageDraw.Draw(sh_canvas)
 
-    badge_txt = (badge or "NGƯỢC TÂM").strip().upper()
-    l1 = (line1 or "SỰ THẬT CHẤN ĐỘNG").strip().upper()
-    l2 = (line2 or "PHÚT CUỐI ĐỔI THAY").strip().upper()
-    l3 = (line3 or "KHÔNG THỂ NGỜ TỚI!").strip().upper()
+    lang_norm = (language or "vi").strip().lower()
+    use_upper = lang_norm not in {"th", "km"}
+    def _fmt(val: str, fallback: str) -> str:
+        raw = (val or fallback).strip()
+        return raw.upper() if use_upper else raw
+
+    if lang_norm == "th":
+        badge_txt = _fmt(badge, "ห้ามพลาด")
+        l1 = _fmt(line1, "เรื่องราวสุดเข้มข้น")
+        l2 = _fmt(line2, "จุดพลิกผันชวนตะลึง")
+        l3 = _fmt(line3, "ห้ามพลาดเด็ดขาด!")
+    elif lang_norm == "km":
+        badge_txt = _fmt(badge, "រឿងល្បី")
+        l1 = _fmt(line1, "សាច់រឿងគួរឱ្យចាប់អារម្មណ៍")
+        l2 = _fmt(line2, "ចំណុចកំពូលនៃរឿង")
+        l3 = _fmt(line3, "មិនគួររំលងឡើយ!")
+    else:
+        badge_txt = _fmt(badge, "NỔI BẬT")
+        l1 = _fmt(line1, "SỰ THẬT CHẤN ĐỘNG")
+        l2 = _fmt(line2, "PHÚT CUỐI ĐỔI THAY")
+        l3 = _fmt(line3, "KHÔNG THỂ NGỜ TỚI!")
 
     max_w = 560
     f_b, bw, bh = _fit_font(td, sans_fonts, badge_txt, 340, 34, 22)
@@ -309,9 +358,24 @@ def _sample_transcript(lines: list[str]) -> str:
     return "\n".join(sampled)
 
 
-def _default_hook_from_title(title: str) -> dict[str, str]:
+def _default_hook_from_title(title: str, language: str = "vi") -> dict[str, str]:
     clean = " ".join((title or "").split()).strip()
     words = clean.split()
+    lang_norm = (language or "vi").strip().lower()
+    if lang_norm == "th":
+        return {
+            "badge": "ห้ามพลาด",
+            "line1": clean[:24] or "เรื่องราวสุดเข้มข้น",
+            "line2": clean[24:48].strip() or "จุดพลิกผันชวนตะลึง",
+            "line3": "ห้ามพลาดเด็ดขาด!",
+        }
+    if lang_norm == "km":
+        return {
+            "badge": "រឿងល្បី",
+            "line1": clean[:24] or "សាច់រឿងគួរឱ្យចាប់អារម្មណ៍",
+            "line2": clean[24:48].strip() or "ចំណុចកំពូលនៃរឿង",
+            "line3": "មិនគួររំលងឡើយ!",
+        }
     if len(words) >= 6:
         mid = len(words) // 2
         return {
@@ -321,7 +385,7 @@ def _default_hook_from_title(title: str) -> dict[str, str]:
             "line3": " ".join(words[min(8, mid + 3) : 12]) or "CÁI KẾT BẤT NGỜ!",
         }
     return {
-        "badge": "DRAMA",
+        "badge": "NỔI BẬT",
         "line1": clean or "CÂU CHUYỆN BẤT NGỜ",
         "line2": "DIỄN BIẾN CỰC CĂNG",
         "line3": "KHÔNG THỂ NGỜ TỚI!",
@@ -371,16 +435,35 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
     if not job:
         return None
 
+    target_langs = normalize_target_languages(job) or ["vi"]
     output_dir = job.get("output_dir", "")
-    existing_ai = job.get("ai_thumbnail_path", "")
-    if existing_ai and Path(existing_ai).exists():
-        return existing_ai
-    if output_dir:
-        candidate = Path(output_dir) / "ai_thumbnail.jpg"
-        if candidate.exists():
+
+    # Chỉ trả sớm khi tất cả ngôn ngữ đích đều đã có file thumbnail tương ứng trên disk.
+    existing_paths: dict[str, str] = {}
+    all_exist = True
+    for lang in target_langs:
+        field_name = lang_field("ai_thumbnail_path", lang)
+        existing_val = str(job.get(field_name) or "").strip()
+        if existing_val and Path(existing_val).exists():
+            existing_paths[lang] = existing_val
+            continue
+        if output_dir:
+            candidate = Path(output_dir) / _thumbnail_filename(lang)
+            if candidate.exists():
+                existing_paths[lang] = str(candidate)
+                continue
+        all_exist = False
+        break
+    if all_exist and existing_paths:
+        updates_sync = {
+            lang_field("ai_thumbnail_path", lang): path_str
+            for lang, path_str in existing_paths.items()
+            if not str(job.get(lang_field("ai_thumbnail_path", lang)) or "").strip()
+        }
+        if updates_sync:
             await _thumbnail_job(redis, job_id)
-            await redis.hset(job_key(job_id), mapping={"ai_thumbnail_path": str(candidate)})
-            return str(candidate)
+            await redis.hset(job_key(job_id), mapping=updates_sync)
+        return existing_paths.get("vi") or existing_paths[target_langs[0]]
 
     lock_key = f"lock:thumbnail:{job_id}"
     lock_token = uuid.uuid4().hex
@@ -457,26 +540,40 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
             except Exception as exc:
                 logger.warning("thumbnail_worker: vision step skipped for %s: %s", job_id, exc)
 
-        # 2. OpenCode summarize + dramatic VN copy + photorealistic 16:9 image prompt
-        hook_data = _default_hook_from_title(title)
+        # 2. LLM tóm tắt + viết hook theo từng ngôn ngữ đích + image_prompt bám đúng thể loại video
+        hooks_by_lang: dict[str, dict[str, str]] = {}
+        for lang in target_langs:
+            lang_title = job.get(lang_field("translated_title", lang)) or title
+            hooks_by_lang[lang] = _default_hook_from_title(lang_title, language=lang)
         image_prompt = ""
         summary = ""
+        extra_langs = [lang for lang in target_langs if lang != "vi"]
+        lang_labels = {"vi": "tiếng Việt", "th": "tiếng Thái (Thai script)", "km": "tiếng Khmer (Khmer script)", "en": "English"}
+        extra_copies_spec = ""
+        if extra_langs:
+            lang_desc = ", ".join(f'"{lg}" ({lang_labels.get(lg, lg)})' for lg in extra_langs)
+            extra_copies_spec = (
+                f'- "copies": object chứa bản dịch/viết lại tự nhiên cho các ngôn ngữ {lang_desc}; '
+                'mỗi ngôn ngữ là object gồm 4 field {"badge", "line1", "line2", "line3"} ngắn gọn, đúng chữ viết bản địa.\n'
+            )
+
         oc_prompt = (
-            "Bạn là chuyên gia thiết kế thumbnail YouTube triệu view cho các kênh phim ngắn drama/ngôn tình người thật Việt Nam.\n"
-            f"Tên phim tiếng Việt: {title}\n"
+            "Bạn là chuyên gia thiết kế thumbnail YouTube CTR cao.\n"
+            f"Tên video tiếng Việt: {title}\n"
             f"Tên gốc: {orig_title}\n"
             f"Mô tả & text trên ảnh bìa gốc: {vis_desc or '(không có)'}\n"
-            f"Trích đoạn thoại thực tế trong phim:\n{transcript_sample[:2600]}\n\n"
-            "YÊU CẦU: Bám sát nội dung phim/thoại thật (KHÔNG bịa chi tiết ngoài kịch bản). KHÔNG dùng cụm từ như FULL BỘ hay VIETSUB.\n"
-            "Trả về ĐÚNG 1 JSON object hợp lệ (không markdown) gồm:\n"
-            '- "summary": 1-2 câu tóm tắt ngắn gọn nội dung phim.\n'
-            '- "badge": 2-3 từ TIẾNG VIỆT IN HOA cực ngắn (vd: "NGƯỢC TÂM", "CỰC CĂNG", "PHẢN BỘI").\n'
+            f"Trích đoạn thoại thực tế trong video:\n{transcript_sample[:2600]}\n\n"
+            "YÊU CẦU:\n"
+            "1. Tự nhận diện đúng thể loại video từ ảnh bìa gốc & thoại (vd: hoạt hình 3D/donghua/anime, tiên hiệp, sinh tồn/khám phá, drama người thật, hài...). KHÔNG bịa chi tiết ngoài kịch bản, KHÔNG dùng cụm từ như FULL BỘ hay VIETSUB.\n"
+            "2. Trả về ĐÚNG 1 JSON object hợp lệ (không markdown) gồm:\n"
+            '- "summary": 1-2 câu tóm tắt ngắn gọn nội dung.\n'
+            '- "badge": 2-3 từ TIẾNG VIỆT IN HOA cực ngắn phù hợp thể loại.\n'
             '- "line1": 3-4 từ TIẾNG VIỆT IN HOA dòng 1.\n'
             '- "line2": 3-4 từ TIẾNG VIỆT IN HOA dòng 2 nhấn mạnh cao trào.\n'
-            '- "line3": 2-4 từ TIẾNG VIỆT IN HOA chốt cú sốc.\n'
-            '- "image_prompt": 80-110 từ tiếng Anh bắt đầu bằng "A photorealistic live-action film still photograph of real East Asian actors...", '
-            "tả lại nhân vật/bối cảnh thật từ ảnh bìa gốc và cao trào thoại với cảm xúc căng thẳng drama, ánh sáng điện ảnh ARRI Alexa 50mm f/1.4, "
-            "16:9 widescreen landscape composition, đặt nhân vật lệch phải 60% khung hình, để trống nền tối sạch sẽ bên trái 40% (tuyệt đối không chữ/logo/portrait dọc)."
+            '- "line3": 2-4 từ TIẾNG VIỆT IN HOA chốt điểm nhấn.\n'
+            f"{extra_copies_spec}"
+            '- "image_prompt": 80-110 từ tiếng Anh mô tả cảnh cao trào bám sát phong cách hình ảnh gốc (nếu gốc là hoạt hình/3D donghua/anime thì giữ phong cách 3D/anime điện ảnh; nếu gốc là người thật thì tả live-action cinematic), '
+            "16:9 widescreen landscape composition, đặt chủ thể chính trong vùng giữa-phải (tránh sát mép phải 10% để không bị cắt), để trống nền tối sạch sẽ bên trái 40% (tuyệt đối không chữ/logo/portrait dọc)."
         )
 
         llm_candidates: list[tuple[str, str, str]] = [(u, m, "") for u, m in opencode_candidates]
@@ -502,12 +599,24 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
 
                 parsed = await asyncio.to_thread(_opencode_call)
                 summary = str(parsed.get("summary") or "").strip()
-                hook_data = {
-                    "badge": str(parsed.get("badge") or hook_data["badge"]).strip(),
-                    "line1": str(parsed.get("line1") or hook_data["line1"]).strip(),
-                    "line2": str(parsed.get("line2") or hook_data["line2"]).strip(),
-                    "line3": str(parsed.get("line3") or hook_data["line3"]).strip(),
+                vi_default = hooks_by_lang.get("vi") or _default_hook_from_title(title, language="vi")
+                hooks_by_lang["vi"] = {
+                    "badge": str(parsed.get("badge") or vi_default["badge"]).strip(),
+                    "line1": str(parsed.get("line1") or vi_default["line1"]).strip(),
+                    "line2": str(parsed.get("line2") or vi_default["line2"]).strip(),
+                    "line3": str(parsed.get("line3") or vi_default["line3"]).strip(),
                 }
+                copies = parsed.get("copies") if isinstance(parsed.get("copies"), dict) else {}
+                for lang in extra_langs:
+                    lang_copy = copies.get(lang) if isinstance(copies.get(lang), dict) else None
+                    if lang_copy:
+                        lg_def = hooks_by_lang[lang]
+                        hooks_by_lang[lang] = {
+                            "badge": str(lang_copy.get("badge") or lg_def["badge"]).strip(),
+                            "line1": str(lang_copy.get("line1") or lg_def["line1"]).strip(),
+                            "line2": str(lang_copy.get("line2") or lg_def["line2"]).strip(),
+                            "line3": str(lang_copy.get("line3") or lg_def["line3"]).strip(),
+                        }
                 image_prompt = str(parsed.get("image_prompt") or "").strip()
                 break
             except Exception as exc:
@@ -552,48 +661,55 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
 
         await _thumbnail_job(redis, job_id)
         dest_dir = Path(output_dir) if output_dir else Path(cover_path).parent
-        dest_path = dest_dir / "ai_thumbnail.jpg"
-        temp_path = dest_dir / f".ai_thumbnail.{lock_token}.tmp.jpg"
-        compose_task = asyncio.create_task(asyncio.to_thread(
-            compose_drama_thumbnail,
-            source_bytes,
-            temp_path,
-            badge=hook_data["badge"],
-            line1=hook_data["line1"],
-            line2=hook_data["line2"],
-            line3=hook_data["line3"],
-            crop_gemini_watermark=from_gemini,
-        ))
-        def discard_temporary(task: asyncio.Task) -> None:
-            # A cancelled await cannot stop the executor thread. Keep its writes
-            # private and remove them only after that thread has finished.
-            if not task.cancelled():
-                task.exception()
-            with suppress(OSError):
-                temp_path.unlink(missing_ok=True)
+        updates: dict[str, str] = {}
+        generated_paths: dict[str, str] = {}
 
-        try:
-            await asyncio.shield(compose_task)
-            current_token = await redis.get(lock_key)
-            if isinstance(current_token, bytes):
-                current_token = current_token.decode()
-            if current_token != lock_token:
-                raise RuntimeError("thumbnail generation lock ownership lost before publish")
-            await _thumbnail_job(redis, job_id)
-            os.replace(temp_path, dest_path)
-        finally:
-            if compose_task.done():
-                discard_temporary(compose_task)
-            else:
-                compose_task.add_done_callback(discard_temporary)
+        for lang in target_langs:
+            dest_path = dest_dir / _thumbnail_filename(lang)
+            temp_path = dest_dir / f".ai_thumbnail.{lang}.{lock_token}.tmp.jpg"
+            lang_hook = hooks_by_lang.get(lang) or _default_hook_from_title(title, language=lang)
+            compose_task = asyncio.create_task(asyncio.to_thread(
+                compose_drama_thumbnail,
+                source_bytes,
+                temp_path,
+                badge=lang_hook["badge"],
+                line1=lang_hook["line1"],
+                line2=lang_hook["line2"],
+                line3=lang_hook["line3"],
+                crop_gemini_watermark=from_gemini,
+                language=lang,
+            ))
+            def discard_temporary(task: asyncio.Task, tmp_file: Path = temp_path) -> None:
+                if not task.cancelled():
+                    task.exception()
+                with suppress(OSError):
+                    tmp_file.unlink(missing_ok=True)
 
-        updates = {"ai_thumbnail_path": str(dest_path)}
+            try:
+                await asyncio.shield(compose_task)
+                current_token = await redis.get(lock_key)
+                if isinstance(current_token, bytes):
+                    current_token = current_token.decode()
+                if current_token != lock_token:
+                    raise RuntimeError("thumbnail generation lock ownership lost before publish")
+                await _thumbnail_job(redis, job_id)
+                os.replace(temp_path, dest_path)
+            finally:
+                if compose_task.done():
+                    discard_temporary(compose_task)
+                else:
+                    compose_task.add_done_callback(discard_temporary)
+
+            updates[lang_field("ai_thumbnail_path", lang)] = str(dest_path)
+            generated_paths[lang] = str(dest_path)
+
         if summary:
             updates["thumbnail_summary"] = summary
         await _thumbnail_job(redis, job_id)
         await redis.hset(job_key(job_id), mapping=updates)
-        logger.info("thumbnail_worker: generated %s (gemini=%s) for job %s", dest_path, from_gemini, job_id)
-        return str(dest_path)
+        primary_path = generated_paths.get("vi") or generated_paths[target_langs[0]]
+        logger.info("thumbnail_worker: generated %s (langs=%s, gemini=%s) for job %s", primary_path, target_langs, from_gemini, job_id)
+        return primary_path
     finally:
         lock_renewal.cancel()
         with suppress(asyncio.CancelledError, Exception):

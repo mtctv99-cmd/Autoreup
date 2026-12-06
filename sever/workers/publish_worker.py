@@ -205,9 +205,11 @@ class PublishWorker(StageWorkerBase):
         title_field = lang_field("translated_title", language)
         title = job_data.get(title_field) or job_data.get("translated_title") or job_data.get("title", "Untitled")
         output_dir = job_data.get("output_dir", "")
-        ai_thumbnail_path = str(job_data.get("ai_thumbnail_path") or "").strip()
+        ai_thumb_field = lang_field("ai_thumbnail_path", language)
+        ai_thumbnail_path = str(job_data.get(ai_thumb_field) or "").strip()
         if not ai_thumbnail_path and output_dir:
-            candidate_ai = Path(output_dir) / "ai_thumbnail.jpg"
+            thumb_name = "ai_thumbnail.jpg" if language == "vi" else f"ai_thumbnail_{language}.jpg"
+            candidate_ai = Path(output_dir) / thumb_name
             if candidate_ai.exists():
                 ai_thumbnail_path = str(candidate_ai)
 

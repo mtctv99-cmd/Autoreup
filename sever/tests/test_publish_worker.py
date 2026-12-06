@@ -1106,3 +1106,33 @@ async def test_write_manifest_passes_ai_thumbnail_only_to_youtube(monkeypatch, t
     assert worker._service.calls[0]["thumbnail_path"] == str(ai_thumb)
     assert worker._service.calls[0]["cleanup_paths"] == []
     assert worker._service.calls[1]["thumbnail_path"] == ""
+
+
+@pytest.mark.asyncio
+async def test_publish_worker_load_input_scopes_ai_thumbnail_by_language(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    out_dir = tmp_path / "out_lang"
+    out_dir.mkdir()
+    vi_thumb = out_dir / "ai_thumbnail.jpg"
+    th_thumb = out_dir / "ai_thumbnail_th.jpg"
+    vi_thumb.write_bytes(b"vi")
+    th_thumb.write_bytes(b"th")
+    final_th = out_dir / "final_th.mp4"
+    final_th.write_bytes(b"mp4")
+
+    await redis.hset("job:job-lang-thumb", mapping={
+        "title": "Orig",
+        "final_video_path:th": str(final_th),
+        "translated_title:th": "ชื่อภาษาไทย",
+        "output_dir": str(out_dir),
+        "ai_thumbnail_path": str(vi_thumb),
+        "target_channels": '["yt-th"]',
+    })
+    worker = _worker(redis)
+    th_input = await worker.load_input({"job_id": "job-lang-thumb", "item_id": "job-lang-thumb:th", "language": "th"})
+    assert th_input.ai_thumbnail_path == str(th_thumb)
+
+    # Nếu chưa có bản Thái, tuyệt đối không fallback sang ai_thumbnail.jpg tiếng Việt
+    th_thumb.unlink()
+    th_input_missing = await worker.load_input({"job_id": "job-lang-thumb", "item_id": "job-lang-thumb:th", "language": "th"})
+    assert th_input_missing.ai_thumbnail_path == ""

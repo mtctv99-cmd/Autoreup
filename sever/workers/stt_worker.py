@@ -163,7 +163,11 @@ class STTWorker(StageWorkerBase):
             try:
                 redis_client = getattr(self._blackboard, "redis", None) or getattr(self._blackboard, "_redis", None)
                 if redis_client is not None:
-                    await redis_client.rpush("queue:thumbnail", output.job_id)
+                    should_enqueue = await redis_client.set(
+                        f"thumbnail:enqueued:{output.job_id}", "1", nx=True, ex=86400
+                    )
+                    if should_enqueue:
+                        await redis_client.rpush("queue:thumbnail", output.job_id)
             except Exception as exc:
                 logger.warning("stt_worker: failed to enqueue thumbnail for %s: %s", output.job_id, exc)
         else:

@@ -279,3 +279,84 @@ async def test_thumbnail_worker_run_throttles_recovery_interval(monkeypatch: pyt
     assert recover_calls == 2
 
 
+def test_fonts_for_language_selects_thai_and_khmer() -> None:
+    th_disp, _ = thumbnail_worker._fonts_for_language("th")
+    km_disp, _ = thumbnail_worker._fonts_for_language("km")
+    assert any("NotoSansThai-Bold.ttf" in p for p in th_disp)
+    assert any("NotoSansKhmer-Bold.ttf" in p for p in km_disp)
+
+
+@pytest.mark.asyncio
+async def test_generate_ai_thumbnail_multilang_single_image_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    redis = _FakeRedis()
+    out_dir = tmp_path / "job_multi"
+    out_dir.mkdir()
+    cover = out_dir / "cover.jpg"
+    cover.write_bytes(_png_bytes(1280, 720, color=(45, 65, 95)))
+
+    await redis.hset(
+        job_key("job-thumb-multi"),
+        mapping={
+            "title": "Orig",
+            "translated_title": "Bí Mật Lôi Đài",
+            "target_languages": '["vi", "th", "km"]',
+            "num_chunks": "1",
+            "output_dir": str(out_dir),
+            "thumbnail_path": str(cover),
+        },
+    )
+    await redis.hset(
+        chunk_key("job-thumb-multi", 0),
+        mapping={"segments": json.dumps([{"index": 0, "text": "Triệu hồi Ngân Giác Đại Vương"}])},
+    )
+    monkeypatch.setattr(
+        thumbnail_worker.SettingsDB,
+        "hydrated_shared_tier_configs",
+        staticmethod(lambda: [{"base_url": "http://127.0.0.1:18080/v1", "model": "gemini-3.5-flash-lite", "api_key": "k"}]),
+    )
+
+    image_calls = 0
+    raw_gen = _png_bytes(512, 286, color=(35, 55, 85))
+
+    def fake_post(url: str, payload: dict, *, api_key: str = "", timeout: int = 90) -> bytes:
+        nonlocal image_calls
+        if url.endswith("/images/generations"):
+            image_calls += 1
+            return json.dumps({"data": [{"b64_json": base64.b64encode(raw_gen).decode()}]}).encode()
+        if isinstance(payload["messages"][0]["content"], list):
+            return json.dumps({"choices": [{"message": {"content": "3D fantasy battle scene."}}]}).encode()
+        return json.dumps({
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "summary": "Tóm tắt",
+                        "badge": "HUYỀN HUYỄN",
+                        "line1": "TRIỆU HỒI",
+                        "line2": "ĐẠI VƯƠNG",
+                        "line3": "BÙNG NỔ!",
+                        "copies": {
+                            "th": {"badge": "แฟนตาซี", "line1": "อัญเชิญ", "line2": "ราชันย์", "line3": "สุดมันส์!"},
+                            "km": {"badge": "រឿងល្បី", "line1": "កោះហៅ", "line2": "ស្តេច", "line3": "ខ្លាំងណាស់!"},
+                        },
+                        "image_prompt": "A 3D donghua cinematic battle still.",
+                    })
+                }
+            }]
+        }).encode()
+
+    monkeypatch.setattr(thumbnail_worker, "_post_json_sync", fake_post)
+    result = await generate_ai_thumbnail_for_job(redis, "job-thumb-multi")
+
+    assert image_calls == 1
+    assert result == str(out_dir / "ai_thumbnail.jpg")
+    assert (out_dir / "ai_thumbnail.jpg").exists()
+    assert (out_dir / "ai_thumbnail_th.jpg").exists()
+    assert (out_dir / "ai_thumbnail_km.jpg").exists()
+    fields = {k.decode(): v.decode() for k, v in (await redis.hgetall(job_key("job-thumb-multi"))).items()}
+    assert fields["ai_thumbnail_path"] == str(out_dir / "ai_thumbnail.jpg")
+    assert fields["ai_thumbnail_path:th"] == str(out_dir / "ai_thumbnail_th.jpg")
+    assert fields["ai_thumbnail_path:km"] == str(out_dir / "ai_thumbnail_km.jpg")
+
+
