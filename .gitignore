@@ -109,3 +109,11 @@ debug_*.json
 # One-off operator FB deleter scripts
 fb_*
 
+# Review artifacts & local temporary checks
+.tmp_*
+sub_audit_*.log
+_ver*.png
+time_box.png
+review/
+sever/scripts/
+
