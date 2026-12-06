@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -42,6 +43,28 @@ from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUE
 from sever.core.transitions import validate_job_transition, validate_stage_transition
 
 logger = logging.getLogger(__name__)
+
+# Mặc định đặt TTL 14 ngày cho các job đã kết thúc hoàn toàn (không bao gồm ready_for_upload/uploading).
+_DEFAULT_REDIS_JOB_TTL_SECONDS = 14 * 86400
+_FINAL_EXPIRE_JOB_STATUSES = frozenset({
+    JobStatus.COMPLETED,
+    JobStatus.FAILED,
+    JobStatus.CANCELLED,
+    JobStatus.UPLOADED,
+    JobStatus.UPLOAD_FAILED,
+})
+
+
+def get_redis_job_ttl_seconds() -> int:
+    """Đọc TTL (giây) cho các key Redis của job đã kết thúc hoàn toàn; <= 0 để tắt."""
+    raw = os.getenv("SEVER_REDIS_JOB_TTL_SECONDS")
+    if raw is None or not raw.strip():
+        return _DEFAULT_REDIS_JOB_TTL_SECONDS
+    try:
+        return int(raw.strip())
+    except ValueError:
+        logger.warning("Invalid SEVER_REDIS_JOB_TTL_SECONDS=%r; using default %d", raw, _DEFAULT_REDIS_JOB_TTL_SECONDS)
+        return _DEFAULT_REDIS_JOB_TTL_SECONDS
 
 
 def _stage_field(stage: str) -> str:
@@ -158,6 +181,41 @@ class BlackboardClient:
         """Remove *job_id* from ``jobs:active``. Returns 1 if removed, 0 if absent."""
         return await self._redis.srem(active_jobs_key(), job_id)
 
+    async def expire_job_keys(self, job_id: str, ttl_seconds: int | None = None) -> int:
+        """Gắn TTL cho ``job:{job_id}`` và các key con khi job đã kết thúc hoàn toàn."""
+        ttl = get_redis_job_ttl_seconds() if ttl_seconds is None else ttl_seconds
+        if ttl <= 0:
+            return 0
+        keys_to_expire = [job_key(job_id)]
+        cursor = 0
+        while True:
+            cursor, batch = await self._redis.scan(cursor=cursor, match=f"job:{job_id}:*", count=200)
+            for k in batch:
+                keys_to_expire.append(k.decode() if isinstance(k, bytes) else str(k))
+            if cursor == 0:
+                break
+        applied = 0
+        for key in keys_to_expire:
+            if await self._redis.expire(key, ttl):
+                applied += 1
+        return applied
+
+    async def persist_job_keys(self, job_id: str) -> None:
+        """Gỡ bỏ TTL trên các key của job khi job được kích hoạt lại để retry."""
+        persist_fn = getattr(self._redis, "persist", None)
+        if persist_fn is None:
+            return
+        keys_to_persist = [job_key(job_id)]
+        cursor = 0
+        while True:
+            cursor, batch = await self._redis.scan(cursor=cursor, match=f"job:{job_id}:*", count=200)
+            for k in batch:
+                keys_to_persist.append(k.decode() if isinstance(k, bytes) else str(k))
+            if cursor == 0:
+                break
+        for key in keys_to_persist:
+            await persist_fn(key)
+
     async def reactivate_job_for_retry(self, job_id: str) -> None:
         """Kích hoạt lại job đã thất bại hoặc bị hủy khi thực hiện retry thủ công."""
         await self._redis.hset(
@@ -169,6 +227,7 @@ class BlackboardClient:
                 "error_code": "",
             },
         )
+        await self.persist_job_keys(job_id)
         await self.add_job_to_active(job_id)
 
     async def get_job_fields(self, job_id: str) -> dict[str, str]:
@@ -398,6 +457,8 @@ class BlackboardClient:
         if next_status in TERMINAL_JOB_STATUSES:
             await self._redis.srem(active_jobs_key(), job_id)
             await self._redis.srem(pipeline_active_jobs_key(), job_id)
+        if next_status in _FINAL_EXPIRE_JOB_STATUSES:
+            await self.expire_job_keys(job_id)
 
         logger.debug(
             "job %s status %s → %s", job_id, current.value, next_status.value
@@ -491,6 +552,8 @@ class BlackboardClient:
                 await self._redis.srem(active_jobs_key(), job_id)
             else:
                 await self._redis.sadd(active_jobs_key(), job_id)
+            if next_status in _FINAL_EXPIRE_JOB_STATUSES:
+                await self.expire_job_keys(job_id)
 
         # Write remaining (non-status) fields as fast-path HSET.
         non_status = {k: v for k, v in fields.items() if k != "status"}

@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import os
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -26,6 +27,8 @@ from sever.data.db import SettingsDB
 logger = logging.getLogger(__name__)
 
 THUMBNAIL_QUEUE_KEY = "queue:thumbnail"
+THUMBNAIL_PROCESSING_REGISTRY_KEY = "thumbnail:processing:registry"
+_RECOVER_INTERVAL_SECONDS = 30.0
 _DEFAULT_18080_URL = "http://127.0.0.1:18080/v1"
 _DEFAULT_20128_URL = "http://127.0.0.1:20128/v1"
 _DEPRECATED_OPENCODE_MODELS = {"ocg/beam-free": "ocg/beam-contributor"}
@@ -607,6 +610,7 @@ class ThumbnailWorker(WorkerRuntimeBase):
 
     _LEASE_SECONDS = 120
     _MAX_ATTEMPTS = 3
+    _RECOVER_INTERVAL_SECONDS = _RECOVER_INTERVAL_SECONDS
 
     async def _renew_lease(self, lease: str) -> None:
         while True:
@@ -615,11 +619,11 @@ class ThumbnailWorker(WorkerRuntimeBase):
             await asyncio.sleep(self._LEASE_SECONDS / 3)
 
     async def _recover_expired(self) -> None:
-        # Each process owns a list. An atomic lease check prevents reclaiming
-        # another live instance; crashed instances become recoverable on expiry.
-        async for key in self._redis.scan_iter(match="thumbnail:processing:*"):
-            name = key.decode() if isinstance(key, bytes) else key
-            if name.endswith(":lease"):
+        # Đọc từ registry set nhỏ O(k) thay vì quét toàn bộ keyspace Redis mỗi giây.
+        members = await self._redis.smembers(THUMBNAIL_PROCESSING_REGISTRY_KEY)
+        for key in members or ():
+            name = key.decode("utf-8", errors="ignore") if isinstance(key, bytes) else str(key)
+            if not name or name.endswith(":lease"):
                 continue
             await self._redis.eval("""
                 if redis.call('EXISTS', KEYS[2]) == 1 then return 0 end
@@ -629,6 +633,8 @@ class ThumbnailWorker(WorkerRuntimeBase):
                 end
                 return n
             """, 3, name, name + ":lease", THUMBNAIL_QUEUE_KEY)
+            if not await self._redis.exists(name + ":lease") and await self._redis.llen(name) == 0:
+                await self._redis.srem(THUMBNAIL_PROCESSING_REGISTRY_KEY, name)
 
     async def _ack(self, processing: str, raw: Any, retry: str | None = None) -> None:
         await self._redis.eval("""
@@ -643,17 +649,22 @@ class ThumbnailWorker(WorkerRuntimeBase):
         processing = "thumbnail:processing:" + uuid.uuid4().hex
         lease = processing + ":lease"
         await self._redis.set(lease, "1", ex=self._LEASE_SECONDS)
+        await self._redis.sadd(THUMBNAIL_PROCESSING_REGISTRY_KEY, processing)
         renew = asyncio.create_task(self._renew_lease(lease))
         owner = asyncio.current_task()
         def lease_finished(task: asyncio.Task) -> None:
             if not task.cancelled() and task.exception() is not None and owner is not None:
                 owner.cancel()  # Never keep generating after losing the claim lease.
         renew.add_done_callback(lease_finished)
+        last_recover_at: float | None = None
         try:
             while self._running:
                 raw = None
                 try:
-                    await self._recover_expired()
+                    now = time.monotonic()
+                    if last_recover_at is None or (now - last_recover_at) >= self._RECOVER_INTERVAL_SECONDS:
+                        await self._recover_expired()
+                        last_recover_at = now
                     # Atomic dequeue + durable claim. No pop/claim crash window.
                     raw = await self._redis.lmove(THUMBNAIL_QUEUE_KEY, processing, "LEFT", "RIGHT")
                     if raw is None:
@@ -709,3 +720,6 @@ class ThumbnailWorker(WorkerRuntimeBase):
             with suppress(asyncio.CancelledError, Exception):
                 await renew
             await self._redis.delete(lease)
+            with suppress(Exception):
+                if await self._redis.llen(processing) == 0:
+                    await self._redis.srem(THUMBNAIL_PROCESSING_REGISTRY_KEY, processing)

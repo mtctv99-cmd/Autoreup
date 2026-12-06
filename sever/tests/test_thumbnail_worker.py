@@ -213,3 +213,69 @@ async def test_generate_ai_thumbnail_for_job_happy_path_and_fallback(
     assert "gemini-3.5-flash-lite" in used_models
     assert "gemini-image" in used_models
 
+
+@pytest.mark.asyncio
+async def test_thumbnail_recover_expired_uses_registry_without_scan_iter() -> None:
+    redis = _FakeRedis()
+
+    async def fail_scan_iter(*args, **kwargs):
+        raise AssertionError("scan_iter must not be called during _recover_expired")
+        yield b""
+
+    redis.scan_iter = fail_scan_iter  # type: ignore[method-assign]
+
+    dead_proc = "thumbnail:processing:dead123"
+    live_proc = "thumbnail:processing:live456"
+    await redis.sadd(thumbnail_worker.THUMBNAIL_PROCESSING_REGISTRY_KEY, dead_proc, live_proc)
+    await redis.rpush(dead_proc, json.dumps({"job_id": "job-dead", "attempt": 1}))
+    await redis.rpush(live_proc, json.dumps({"job_id": "job-live", "attempt": 1}))
+    await redis.set(live_proc + ":lease", "1", ex=60)
+
+    worker = thumbnail_worker.ThumbnailWorker(redis)
+    await worker._recover_expired()
+
+    queued = await redis.lrange(thumbnail_worker.THUMBNAIL_QUEUE_KEY, 0, -1)
+    assert [json.loads(x.decode())["job_id"] for x in queued] == ["job-dead"]
+    assert await redis.llen(dead_proc) == 0
+    assert await redis.llen(live_proc) == 1
+    members = {m.decode() for m in await redis.smembers(thumbnail_worker.THUMBNAIL_PROCESSING_REGISTRY_KEY)}
+    assert dead_proc not in members
+    assert live_proc in members
+
+
+@pytest.mark.asyncio
+async def test_thumbnail_worker_run_throttles_recovery_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = _FakeRedis()
+    worker = thumbnail_worker.ThumbnailWorker(redis)
+    worker._RECOVER_INTERVAL_SECONDS = 30.0
+
+    recover_calls = 0
+
+    async def fake_recover() -> None:
+        nonlocal recover_calls
+        recover_calls += 1
+
+    monkeypatch.setattr(worker, "_recover_expired", fake_recover)
+
+    clock = {"now": 100.0}
+    monkeypatch.setattr(thumbnail_worker.time, "monotonic", lambda: clock["now"])
+
+    sleep_calls = 0
+
+    async def fake_sleep(_seconds: float) -> None:
+        nonlocal sleep_calls
+        sleep_calls += 1
+        if sleep_calls < 3:
+            clock["now"] += 1.0  # Chỉ trôi 1s mỗi vòng -> chưa tới 30s
+        elif sleep_calls == 3:
+            clock["now"] += 35.0  # Vượt 30s -> cho phép recover lần 2
+        else:
+            worker._running = False
+
+    monkeypatch.setattr(thumbnail_worker.asyncio, "sleep", fake_sleep)
+    worker._running = True
+    await worker.run()
+
+    assert recover_calls == 2
+
+

@@ -177,10 +177,17 @@ class _FakeRedis:
 
     async def expire(self, key: str, ttl: int) -> bool:
         self._purge_if_expired(key)
-        if key not in self._strings and key not in self._hashes and key not in self._sets:
+        if key not in self._strings and key not in self._hashes and key not in self._lists and key not in self._sets:
             return False
         self._expires_at[key] = time.monotonic() + ttl
         return True
+
+    async def persist(self, key: str) -> bool:
+        self._purge_if_expired(key)
+        if key in self._expires_at:
+            self._expires_at.pop(key, None)
+            return True
+        return False
 
     async def unlink(self, *keys: str) -> int:
         return await self.delete(*keys)
@@ -305,7 +312,17 @@ class _FakeRedis:
         return result
 
     async def eval(self, script: str, numkeys: int, *args):
-        # Support basic lock evaluation for testing Lua scripts
+        # Support basic lock evaluation and thumbnail processing list recovery
+        if "redis.call('EXISTS', KEYS[2]) == 1" in script:
+            proc_key, lease_key, queue_key = args[0], args[1], args[2]
+            if await self.exists(lease_key):
+                return 0
+            items = self._lists.get(proc_key, [])
+            moved = len(items)
+            if moved:
+                self._lists.setdefault(queue_key, []).extend(items)
+                self._lists[proc_key] = []
+            return moved
         if "redis.call('get', KEYS[1]) == ARGV[1]" in script or "redis.call(\"get\", KEYS[1]) == ARGV[1]" in script:
             key = args[0]
             val = args[1]
@@ -1344,3 +1361,39 @@ class TestSegmentOperations:
         key = segment_key(job_id, 0, 0)
         exists = await redis_client.exists(key)
         assert exists == 0
+
+
+@pytest.mark.asyncio
+async def test_final_job_statuses_expire_and_reactivate_persists(monkeypatch: pytest.MonkeyPatch) -> None:
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)  # type: ignore[arg-type]
+    monkeypatch.setenv("SEVER_REDIS_JOB_TTL_SECONDS", "3600")
+
+    job_upload = "job-ttl-upload"
+    await redis.hset(job_key(job_upload), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(chunk_key(job_upload, 0), mapping={"stt_state": "done"})
+
+    # ready_for_upload và uploading không được gán TTL vì còn trong luồng upload_queue
+    assert await bb.set_job_status(job_upload, JobStatus.RUNNING, JobStatus.READY_FOR_UPLOAD)
+    assert await redis.ttl(job_key(job_upload)) == -1
+    assert await redis.ttl(chunk_key(job_upload, 0)) == -1
+
+    assert await bb.set_job_status(job_upload, JobStatus.READY_FOR_UPLOAD, JobStatus.UPLOADING)
+    assert await redis.ttl(job_key(job_upload)) == -1
+
+    # Chuyển sang uploaded -> gắn TTL cho job và chunk
+    assert await bb.set_job_status(job_upload, JobStatus.UPLOADING, JobStatus.UPLOADED)
+    assert await redis.ttl(job_key(job_upload)) > 0
+    assert await redis.ttl(chunk_key(job_upload, 0)) > 0
+
+    # Job failed gắn TTL và retry thủ công gỡ TTL (persist)
+    job_failed = "job-ttl-failed"
+    await redis.hset(job_key(job_failed), mapping={"status": JobStatus.RUNNING.value})
+    await redis.hset(chunk_key(job_failed, 0), mapping={"stt_state": "done"})
+    assert await bb.set_job_status(job_failed, JobStatus.RUNNING, JobStatus.FAILED)
+    assert await redis.ttl(job_key(job_failed)) > 0
+    assert await redis.ttl(chunk_key(job_failed, 0)) > 0
+
+    await bb.reactivate_job_for_retry(job_failed)
+    assert await redis.ttl(job_key(job_failed)) == -1
+    assert await redis.ttl(chunk_key(job_failed, 0)) == -1
