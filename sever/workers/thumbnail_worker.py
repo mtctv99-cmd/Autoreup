@@ -8,6 +8,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -296,6 +297,139 @@ def compose_drama_thumbnail(
     base.convert("RGB").save(tmp, format="JPEG", quality=95)
     os.replace(tmp, out)
     return out
+
+
+def finalize_ai_thumbnail(
+    source_bytes: bytes,
+    output_path: str | Path,
+    *,
+    crop_gemini_watermark: bool = True,
+) -> Path:
+    """Hoàn thiện ảnh thumbnail đã được AI vẽ trọn gói cả nền và chữ (crop dấu sao + xuất 1280x720)."""
+    base = Image.open(io.BytesIO(source_bytes)).convert("RGB")
+    w, h = base.size
+    if crop_gemini_watermark:
+        # Cắt gọn góc dưới-phải để bỏ dấu sao Gemini mà không lẹm vào nhân vật hay chữ.
+        base = base.crop((int(w * 0.01), int(h * 0.01), int(w * 0.92), int(h * 0.90)))
+
+    target_ratio = 1280 / 720
+    cw, ch = base.size
+    cur_ratio = cw / max(1, ch)
+    if abs(cur_ratio - target_ratio) > 0.02:
+        if cur_ratio > target_ratio:
+            new_w = int(ch * target_ratio)
+            left = (cw - new_w) // 2
+            base = base.crop((left, 0, left + new_w, ch))
+        else:
+            new_h = int(cw / target_ratio)
+            top = (ch - new_h) // 4
+            base = base.crop((0, top, cw, top + new_h))
+
+    base = base.resize((1280, 720), Image.Resampling.LANCZOS)
+    base = ImageEnhance.Sharpness(base).enhance(1.15)
+
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".tmp.jpg")
+    base.save(tmp, format="JPEG", quality=95)
+    os.replace(tmp, out)
+    return out
+
+
+def _extract_chat_image_bytes(raw_bytes: bytes) -> bytes | None:
+    """Trích xuất bytes ảnh base64 từ response /v1/chat/completions của gemini-image."""
+    text = raw_bytes.decode("utf-8", errors="replace").strip()
+    if not text:
+        return None
+    if "data: [DONE]" in text:
+        text = text.split("data: [DONE]", 1)[0].strip()
+    try:
+        data = json.loads(text)
+    except Exception:
+        return None
+    msg = ((data.get("choices") or [{}])[0]).get("message") or {}
+
+    def _decode_data_uri(uri: str) -> bytes | None:
+        m = re.search(r"data:image/[a-zA-Z0-9.+-]+;base64,([A-Za-z0-9+/=\s]+)", uri or "")
+        if not m:
+            return None
+        try:
+            return base64.b64decode(m.group(1))
+        except Exception:
+            return None
+
+    for item in msg.get("images") or []:
+        url = (item.get("image_url") or {}).get("url", "") if isinstance(item, dict) else str(item)
+        decoded = _decode_data_uri(url)
+        if decoded:
+            return decoded
+
+    content = msg.get("content")
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "image_url":
+                decoded = _decode_data_uri((part.get("image_url") or {}).get("url", ""))
+                if decoded:
+                    return decoded
+    elif isinstance(content, str):
+        decoded = _decode_data_uri(content)
+        if decoded:
+            return decoded
+    return None
+
+
+def _build_ai_poster_prompt(
+    *,
+    language: str,
+    line1: str,
+    line2: str,
+    line3: str,
+    image_prompt: str,
+    has_reference_image: bool,
+) -> str:
+    """Tạo prompt cho gemini-image vẽ trọn gói ảnh 16:9 + 3 dòng chữ 3D nổi khối đúng ngôn ngữ."""
+    lang_norm = (language or "vi").strip().lower()
+    if lang_norm == "vi":
+        l1 = " ".join(w[:1].upper() + w[1:].lower() for w in (line1 or "").split())
+        l2 = " ".join(w[:1].upper() + w[1:].lower() for w in (line2 or "").split())
+        l3 = " ".join(w[:1].upper() + w[1:].lower() for w in (line3 or "").split())
+        lang_rule = (
+            "bold Vietnamese movie-poster typography with EXACT Vietnamese diacritics and spelling "
+            "(make sure every single Vietnamese accent mark is 100% accurate)"
+        )
+    elif lang_norm == "th":
+        l1, l2, l3 = line1.strip(), line2.strip(), line3.strip()
+        lang_rule = "bold Thai movie-poster typography with EXACT Thai script and tone marks"
+    elif lang_norm == "km":
+        l1, l2, l3 = line1.strip(), line2.strip(), line3.strip()
+        lang_rule = "bold Khmer movie-poster typography with EXACT Khmer script"
+    else:
+        l1, l2, l3 = line1.strip(), line2.strip(), line3.strip()
+        lang_rule = "bold cinematic movie-poster typography with exact spelling"
+
+    if has_reference_image:
+        scene_part = (
+            "Design a high-CTR cinematic YouTube thumbnail (16:9 widescreen) based closely on the reference image. "
+            "Keep the exact main subject, face, expression, outfit, and authentic mood from the reference image "
+            "positioned on the right half (avoid touching the far right 8% edge). "
+            "Remove all original text, subtitles, logos, and black sidebars. "
+            "Darken and clean the left 45% area with cinematic vignette lighting so the text pops cleanly."
+        )
+    else:
+        scene_part = (
+            f"Design a high-CTR cinematic YouTube thumbnail (16:9 widescreen). Scene: {image_prompt or 'dramatic cinematic scene'}. "
+            "Place the main subject on the right half (avoid touching the far right 8% edge) and keep the left 45% dark and clean for text."
+        )
+
+    return (
+        f"{scene_part}\n"
+        f"On the left side, render {lang_rule} (3 stacked lines, large, sharp, perfectly legible, "
+        "3D cinematic metallic glow & thick dark outline, NO red box, NO tilted rotation):\n"
+        f'Line 1 (pure white with dark outline): "{l1}"\n'
+        f'Line 2 (metallic gold yellow with subtle light flare & dark outline, largest): "{l2}"\n'
+        f'Line 3 (fiery orange-red gradient with dark outline): "{l3}"\n'
+        "Spell every single word and accent mark EXACTLY as written above. Output only the final 16:9 thumbnail image."
+    )
 
 
 async def _collect_transcript_lines(redis: aioredis.Redis, job_id: str, job: dict[str, str]) -> list[str]:
@@ -622,63 +756,147 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
             except Exception as exc:
                 logger.warning("thumbnail_worker: opencode %s failed for %s: %s", oc_model, job_id, exc)
 
-        # 3. Generate photorealistic actor background via gemini-image (fallback to cover.jpg)
-        source_bytes: bytes | None = None
-        from_gemini = False
-        if image_prompt:
-            for attempt in range(2):
+        # 3. Ưu tiên gọi gemini-image qua /v1/chat/completions (kèm ảnh tham chiếu cover.jpg + text 3D bên trong).
+        # Chỉ khi lỗi/không trả ảnh mới fallback sang /v1/images/generations (gemini-image -> muse-image -> cover.jpg) + Pillow.
+        ref_b64 = ""
+        if cover_path and Path(cover_path).exists():
+            try:
+                def _encode_ref_cover() -> str:
+                    with Image.open(cover_path) as im:
+                        rgb = im.convert("RGB")
+                        rgb.thumbnail((1024, 1024))
+                        buf = io.BytesIO()
+                        rgb.save(buf, format="JPEG", quality=88)
+                        return base64.b64encode(buf.getvalue()).decode("ascii")
+
+                ref_b64 = await asyncio.to_thread(_encode_ref_cover)
+            except Exception as exc:
+                logger.warning("thumbnail_worker: failed to encode reference cover for %s: %s", job_id, exc)
+
+        fallback_bg_bytes: bytes | None = None
+        fallback_from_gemini = False
+        fallback_bg_loaded = False
+
+        async def _ensure_fallback_bg() -> tuple[bytes | None, bool]:
+            nonlocal fallback_bg_bytes, fallback_from_gemini, fallback_bg_loaded
+            if fallback_bg_loaded:
+                return fallback_bg_bytes, fallback_from_gemini
+            fallback_bg_loaded = True
+            if image_prompt:
+                for img_model in ("gemini-image", "muse-image"):
+                    for attempt in range(2):
+                        await _thumbnail_job(redis, job_id)
+                        try:
+                            def _gen_image(model_name: str = img_model) -> bytes:
+                                raw = _post_json_sync(
+                                    f"{url_18080}/images/generations",
+                                    {"model": model_name, "prompt": image_prompt, "response_format": "b64_json"},
+                                    api_key=key_18080,
+                                    timeout=90,
+                                )
+                                b64_out = json.loads(raw)["data"][0]["b64_json"]
+                                return base64.b64decode(b64_out)
+
+                            fallback_bg_bytes = await asyncio.to_thread(_gen_image)
+                            fallback_from_gemini = (img_model == "gemini-image")
+                            return fallback_bg_bytes, fallback_from_gemini
+                        except urllib.error.HTTPError as exc:
+                            logger.warning("thumbnail_worker: %s HTTP %d for %s", img_model, exc.code, job_id)
+                            if exc.code in (502, 503, 504) and attempt == 0:
+                                await asyncio.sleep(3)
+                                continue
+                            break
+                        except Exception as exc:
+                            logger.warning("thumbnail_worker: %s failed for %s: %s", img_model, job_id, exc)
+                            break
+            if cover_path and Path(cover_path).exists():
+                fallback_bg_bytes = Path(cover_path).read_bytes()
+                fallback_from_gemini = False
+            return fallback_bg_bytes, fallback_from_gemini
+
+        async def _generate_ai_poster_with_text(lang_code: str, hook: dict[str, str]) -> bytes | None:
+            poster_prompt = _build_ai_poster_prompt(
+                language=lang_code,
+                line1=hook["line1"],
+                line2=hook["line2"],
+                line3=hook["line3"],
+                image_prompt=image_prompt,
+                has_reference_image=bool(ref_b64),
+            )
+            content_parts: list[dict[str, object]] = [{"type": "text", "text": poster_prompt}]
+            if ref_b64:
+                content_parts.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{ref_b64}"}})
+            chat_payload = {
+                "model": "gemini-image",
+                "stream": False,
+                "messages": [{"role": "user", "content": content_parts}],
+            }
+            for attempt in range(3):
                 await _thumbnail_job(redis, job_id)
                 try:
-                    def _gen_image() -> bytes:
+                    def _call_chat_image() -> bytes | None:
                         raw = _post_json_sync(
-                            f"{url_18080}/images/generations",
-                            {"model": "gemini-image", "prompt": image_prompt, "response_format": "b64_json"},
+                            f"{url_18080}/chat/completions",
+                            chat_payload,
                             api_key=key_18080,
-                            timeout=90,
+                            timeout=120,
                         )
-                        b64_out = json.loads(raw)["data"][0]["b64_json"]
-                        return base64.b64decode(b64_out)
+                        return _extract_chat_image_bytes(raw)
 
-                    source_bytes = await asyncio.to_thread(_gen_image)
-                    from_gemini = True
-                    break
+                    img_bytes = await asyncio.to_thread(_call_chat_image)
+                    if img_bytes:
+                        return img_bytes
+                    # Endpoint trả 200 nhưng không có ảnh -> chuyển sang fallback ngay.
+                    return None
                 except urllib.error.HTTPError as exc:
-                    logger.warning("thumbnail_worker: gemini-image HTTP %d for %s", exc.code, job_id)
-                    if exc.code in (502, 504) and attempt == 0:
-                        await asyncio.sleep(3)
+                    logger.warning(
+                        "thumbnail_worker: gemini-image chat HTTP %d (lang=%s, attempt=%d) for %s",
+                        exc.code, lang_code, attempt + 1, job_id,
+                    )
+                    if exc.code in (502, 503, 504) and attempt < 2:
+                        await asyncio.sleep(4)
                         continue
-                    break
+                    return None
                 except Exception as exc:
-                    logger.warning("thumbnail_worker: gemini-image failed for %s: %s", job_id, exc)
-                    break
-
-        if source_bytes is None:
-            if cover_path and Path(cover_path).exists():
-                source_bytes = Path(cover_path).read_bytes()
-                from_gemini = False
-            else:
-                return None
+                    logger.warning("thumbnail_worker: gemini-image chat failed (lang=%s) for %s: %s", lang_code, job_id, exc)
+                    return None
+            return None
 
         await _thumbnail_job(redis, job_id)
-        dest_dir = Path(output_dir) if output_dir else Path(cover_path).parent
+        dest_dir = Path(output_dir) if output_dir else (Path(cover_path).parent if cover_path else Path("."))
         updates: dict[str, str] = {}
         generated_paths: dict[str, str] = {}
+        embedded_ai_langs: list[str] = []
 
         for lang in target_langs:
             dest_path = dest_dir / _thumbnail_filename(lang)
             temp_path = dest_dir / f".ai_thumbnail.{lang}.{lock_token}.tmp.jpg"
             lang_hook = hooks_by_lang.get(lang) or _default_hook_from_title(title, language=lang)
-            compose_task = asyncio.create_task(asyncio.to_thread(
-                compose_drama_thumbnail,
-                source_bytes,
-                temp_path,
-                badge=lang_hook["badge"],
-                line1=lang_hook["line1"],
-                line2=lang_hook["line2"],
-                line3=lang_hook["line3"],
-                crop_gemini_watermark=from_gemini,
-                language=lang,
-            ))
+
+            ai_poster_bytes = await _generate_ai_poster_with_text(lang, lang_hook)
+            if ai_poster_bytes:
+                compose_task = asyncio.create_task(asyncio.to_thread(
+                    finalize_ai_thumbnail,
+                    ai_poster_bytes,
+                    temp_path,
+                    crop_gemini_watermark=True,
+                ))
+                embedded_ai_langs.append(lang)
+            else:
+                bg_bytes, bg_from_gemini = await _ensure_fallback_bg()
+                if bg_bytes is None:
+                    return None
+                compose_task = asyncio.create_task(asyncio.to_thread(
+                    compose_drama_thumbnail,
+                    bg_bytes,
+                    temp_path,
+                    badge=lang_hook["badge"],
+                    line1=lang_hook["line1"],
+                    line2=lang_hook["line2"],
+                    line3=lang_hook["line3"],
+                    crop_gemini_watermark=bg_from_gemini,
+                    language=lang,
+                ))
             def discard_temporary(task: asyncio.Task, tmp_file: Path = temp_path) -> None:
                 if not task.cancelled():
                     task.exception()
@@ -708,7 +926,10 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
         await _thumbnail_job(redis, job_id)
         await redis.hset(job_key(job_id), mapping=updates)
         primary_path = generated_paths.get("vi") or generated_paths[target_langs[0]]
-        logger.info("thumbnail_worker: generated %s (langs=%s, gemini=%s) for job %s", primary_path, target_langs, from_gemini, job_id)
+        logger.info(
+            "thumbnail_worker: generated %s (langs=%s, ai_poster=%s, fallback_gemini=%s) for job %s",
+            primary_path, target_langs, embedded_ai_langs, fallback_from_gemini, job_id,
+        )
         return primary_path
     finally:
         lock_renewal.cancel()

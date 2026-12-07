@@ -362,3 +362,91 @@ async def test_generate_ai_thumbnail_multilang_single_image_call(
     assert fields["ai_thumbnail_path:km"] == str(out_dir / "ai_thumbnail_km.jpg")
 
 
+@pytest.mark.asyncio
+async def test_generate_ai_thumbnail_embedded_text_via_gemini_chat(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    redis = _FakeRedis()
+    out_dir = tmp_path / "job_ai_text"
+    out_dir.mkdir()
+    cover = out_dir / "cover.jpg"
+    cover.write_bytes(_png_bytes(1280, 720, color=(40, 50, 60)))
+
+    await redis.hset(
+        job_key("job-thumb-aitext"),
+        mapping={
+            "title": "Orig title",
+            "translated_title": "Mua Nhà Đá Sập",
+            "num_chunks": "1",
+            "output_dir": str(out_dir),
+            "thumbnail_path": str(cover),
+        },
+    )
+    await redis.hset(
+        chunk_key("job-thumb-aitext", 0),
+        mapping={"segments": json.dumps([{"index": 0, "text": "7 ngày cải tạo ấm như biệt thự"}])},
+    )
+    monkeypatch.setattr(
+        thumbnail_worker.SettingsDB,
+        "hydrated_shared_tier_configs",
+        staticmethod(
+            lambda: [
+                {"base_url": "http://127.0.0.1:18080/v1", "model": "gemini-3.5-flash-lite", "api_key": "k18080"},
+                {"base_url": "http://127.0.0.1:20128/v1", "model": "ocg/beam-free"},
+            ]
+        ),
+    )
+
+    ai_poster = _png_bytes(512, 286, color=(15, 25, 40))
+    chat_img_calls = 0
+    fallback_gen_calls = 0
+
+    def fake_post(url: str, payload: dict, *, api_key: str = "", timeout: int = 90) -> bytes:
+        nonlocal chat_img_calls, fallback_gen_calls
+        if "20128" in url:
+            return json.dumps({
+                "choices": [{
+                    "message": {
+                        "content": json.dumps({
+                            "summary": "Cải tạo nhà đá",
+                            "line1": "Mua Nhà Đá Sập",
+                            "line2": "7 Ngày Cải Tạo",
+                            "line3": "Ấm Như Biệt Thự",
+                            "image_prompt": "stone cabin cinematic",
+                        })
+                    }
+                }]
+            }).encode()
+        if url.endswith("/chat/completions") and payload.get("model") == "gemini-image":
+            chat_img_calls += 1
+            parts = payload["messages"][0]["content"]
+            assert any(p.get("type") == "image_url" for p in parts)
+            b64_str = base64.b64encode(ai_poster).decode("ascii")
+            return json.dumps({
+                "choices": [{
+                    "message": {
+                        "content": "![generated](/v1/files/test.png)",
+                        "images": [{"image_url": {"url": f"data:image/png;base64,{b64_str}"}}],
+                    }
+                }]
+            }).encode()
+        if url.endswith("/chat/completions"):
+            return json.dumps({"choices": [{"message": {"content": "Stone house in forest"}}]}).encode()
+        if url.endswith("/images/generations"):
+            fallback_gen_calls += 1
+            return json.dumps({"data": [{"b64_json": base64.b64encode(ai_poster).decode()}]}).encode()
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(thumbnail_worker, "_post_json_sync", fake_post)
+    result = await generate_ai_thumbnail_for_job(redis, "job-thumb-aitext")
+    assert result == str(out_dir / "ai_thumbnail.jpg")
+    assert chat_img_calls == 1
+    assert fallback_gen_calls == 0
+    with Image.open(result) as rendered:
+        assert rendered.size == (1280, 720)
+        # Góc dưới phải phải sạch dấu sao trắng
+        r, g, b = rendered.getpixel((1270, 710))
+        assert max(r, g, b) < 150
+
+
+
