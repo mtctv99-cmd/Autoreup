@@ -13,7 +13,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -554,6 +554,25 @@ async def _release_thumbnail_lock(redis: aioredis.Redis, key: str, token: str) -
     """, 1, key, token)
 
 
+THUMBNAIL_IMAGE_GEN_LOCK_KEY = "lock:thumbnail:image_gen"
+
+
+@asynccontextmanager
+async def _acquire_image_gen_slot(redis: aioredis.Redis, *, ttl_seconds: int = 180, poll_interval: float = 0.5):
+    """Khóa toàn cục đảm bảo tại mọi thời điểm chỉ có duy nhất 1 request gọi tạo ảnh AI."""
+    slot_token = uuid.uuid4().hex
+    while True:
+        acquired = await redis.set(THUMBNAIL_IMAGE_GEN_LOCK_KEY, slot_token, nx=True, ex=ttl_seconds)
+        if acquired:
+            break
+        await asyncio.sleep(poll_interval)
+    try:
+        yield
+    finally:
+        with suppress(Exception):
+            await _release_thumbnail_lock(redis, THUMBNAIL_IMAGE_GEN_LOCK_KEY, slot_token)
+
+
 async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> str | None:
     """Summarize transcript + original cover via AI and produce `{output_dir}/ai_thumbnail.jpg`."""
     job = await _thumbnail_job(redis, job_id)
@@ -797,7 +816,8 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
                                 b64_out = json.loads(raw)["data"][0]["b64_json"]
                                 return base64.b64decode(b64_out)
 
-                            fallback_bg_bytes = await asyncio.to_thread(_gen_image)
+                            async with _acquire_image_gen_slot(redis):
+                                fallback_bg_bytes = await asyncio.to_thread(_gen_image)
                             fallback_from_gemini = (img_model == "gemini-image")
                             return fallback_bg_bytes, fallback_from_gemini
                         except urllib.error.HTTPError as exc:
@@ -843,7 +863,8 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
                         )
                         return _extract_chat_image_bytes(raw)
 
-                    img_bytes = await asyncio.to_thread(_call_chat_image)
+                    async with _acquire_image_gen_slot(redis):
+                        img_bytes = await asyncio.to_thread(_call_chat_image)
                     if img_bytes:
                         return img_bytes
                     # Endpoint trả 200 nhưng không có ảnh -> chuyển sang fallback ngay.
