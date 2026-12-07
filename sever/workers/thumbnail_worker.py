@@ -277,23 +277,18 @@ def compose_drama_thumbnail(
 
     lines_spec = [
         (l1, f_1, h1, (255, 255, 255, 255)),
-        (l2, f_2, h2, (255, 214, 10, 255)),
-        (l3, f_3, h3, (255, 255, 255, 255)),
+        (l2, f_2, h2, (255, 212, 38, 255)),
+        (l3, f_3, h3, (255, 78, 46, 255)),
     ]
-    for idx, (txt, fnt, lh, col) in enumerate(lines_spec):
-        sd.text((30, y + 8), txt, font=fnt, fill=(0, 0, 0, 245), stroke_width=8, stroke_fill=(0, 0, 0, 245))
-        if idx == 2:
-            tb = td.textbbox((24, y), txt, font=fnt)
-            td.rounded_rectangle([16, tb[1] - 8, tb[2] + 18, tb[3] + 12], radius=10, fill=(215, 20, 35, 245))
-            td.text((24, y), txt, font=fnt, fill=(255, 255, 255, 255), stroke_width=4, stroke_fill=(15, 10, 12, 255))
-        else:
-            td.text((24, y), txt, font=fnt, fill=col, stroke_width=6, stroke_fill=(10, 10, 14, 255))
+    for txt, fnt, lh, col in lines_spec:
+        # Bóng đổ sâu tạo hiệu ứng chữ nổi khối điện ảnh, không dùng hộp nền hay xoay nghiêng làm gãy nét thư pháp
+        sd.text((30, y + 10), txt, font=fnt, fill=(0, 0, 0, 248), stroke_width=10, stroke_fill=(0, 0, 0, 248))
+        td.text((24, y), txt, font=fnt, fill=col, stroke_width=8, stroke_fill=(10, 10, 14, 255))
         y += lh + gap
 
-    sh_canvas = sh_canvas.filter(ImageFilter.GaussianBlur(5))
+    sh_canvas = sh_canvas.filter(ImageFilter.GaussianBlur(7))
     combo = Image.alpha_composite(sh_canvas, txt_canvas)
-    combo = combo.rotate(2.2, resample=Image.Resampling.BICUBIC, expand=True)
-    base.alpha_composite(combo, dest=(22, 110))
+    base.alpha_composite(combo, dest=(28, 108))
 
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -549,24 +544,33 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
         if extra_langs:
             lang_desc = ", ".join(f'"{lg}" ({lang_labels.get(lg, lg)})' for lg in extra_langs)
             extra_copies_spec = (
-                f'- "copies": object chứa bản dịch/viết lại tự nhiên cho các ngôn ngữ {lang_desc}; '
-                'mỗi ngôn ngữ là object gồm 4 field {"badge", "line1", "line2", "line3"} ngắn gọn, đúng chữ viết bản địa.\n'
+                f'- "copies": object chứa bản viết lại cực cuốn, tự nhiên cho các ngôn ngữ {lang_desc}; '
+                'mỗi ngôn ngữ là object gồm {"line1", "line2", "line3"} ngắn gọn 2-4 từ/dòng, đúng chữ viết bản địa, giữ nguyên độ gắt/tò mò như bản tiếng Việt.\n'
             )
 
         oc_prompt = (
-            "Bạn là chuyên gia thiết kế thumbnail YouTube CTR cao.\n"
+            "Bạn là biên kịch & chuyên gia viết tiêu đề thumbnail YouTube triệu view (CTR cực cao).\n"
             f"Tên video tiếng Việt: {title}\n"
             f"Tên gốc: {orig_title}\n"
             f"Mô tả & text trên ảnh bìa gốc: {vis_desc or '(không có)'}\n"
             f"Trích đoạn thoại thực tế trong video:\n{transcript_sample[:2600]}\n\n"
-            "YÊU CẦU:\n"
-            "1. Tự nhận diện đúng thể loại video từ ảnh bìa gốc & thoại (vd: hoạt hình 3D/donghua/anime, tiên hiệp, sinh tồn/khám phá, drama người thật, hài...). KHÔNG bịa chi tiết ngoài kịch bản, KHÔNG dùng cụm từ như FULL BỘ hay VIETSUB.\n"
-            "2. Trả về ĐÚNG 1 JSON object hợp lệ (không markdown) gồm:\n"
+            "LUẬT VIẾT TEXT THUMBNAIL (BẮT BUỘC):\n"
+            "1. Tìm ĐÚNG 1 cú twist, bí mật, nghịch lý hoặc chi tiết đắt giá nhất có thật trong tên video / thoại / ảnh gốc.\n"
+            "2. Viết 3 dòng tạo thành 1 câu/ý liền mạch có TƯƠNG PHẢN MẠNH (Bối cảnh/Số liệu -> Biến cố/Đảo ngược -> Hậu quả/Câu hỏi treo).\n"
+            "3. Mỗi dòng chỉ 2-4 từ, ngắn gọn, sắc lẹm, dùng CHỮ SỐ khi có số (vd: '3 Năm', '100 Tỷ', '1 Đêm').\n"
+            "4. CẤM TUYỆT ĐỐI các câu sáo rỗng kiểu AI như: 'Sự Thật Chấn Động', 'Phút Cuối Đổi Thay', 'Không Thể Ngờ Tới', 'Cái Kết Bất Ngờ', 'Câu Chuyện Cảm Động', 'Hành Trình Đầy Thử Thách', 'Bí Ẩn Chưa Có Lời Giải', 'Đừng Bỏ Lỡ', 'Xem Ngay'.\n"
+            "5. CẤM nhãn kỹ thuật như 'FULL BỘ', 'VIETSUB', 'THUYẾT MINH', 'TẬP CUỐI', 'HD'.\n\n"
+            "VÍ DỤ MẪU ĐẠT CHUẨN:\n"
+            '- Phim/Drama: line1="Tưởng Chồng Nghèo", line2="Ai Ngờ Chủ Tịch", line3="Quay Xe Cực Gắt"\n'
+            '- Tiên hiệp/Hoạt hình 3D: line1="Phế Vật 3 Năm", line2="Một Kiếm Chém Bay", line3="Cả Tông Môn"\n'
+            '- Review/Khám phá: line1="Bỏ Phố Về Rừng", line2="Xây Nhà Đá 0 Đồng", line3="Sống Sót Qua Đông"\n'
+            '- Kinh dị/Trinh thám: line1="Cửa Khóa Trong", line2="Nhưng Hung Thủ Vẫn", line3="Thoát Ra Ngoài"\n\n'
+            "Trả về ĐÚNG 1 JSON object hợp lệ (không markdown) gồm:\n"
             '- "summary": 1-2 câu tóm tắt ngắn gọn nội dung.\n'
-            '- "badge": 2-3 từ TIẾNG VIỆT IN HOA cực ngắn phù hợp thể loại.\n'
-            '- "line1": 3-4 từ TIẾNG VIỆT IN HOA dòng 1.\n'
-            '- "line2": 3-4 từ TIẾNG VIỆT IN HOA dòng 2 nhấn mạnh cao trào.\n'
-            '- "line3": 2-4 từ TIẾNG VIỆT IN HOA chốt điểm nhấn.\n'
+            '- "conflict": 1 câu ngắn nêu đúng mâu thuẫn/twist đắt giá nhất.\n'
+            '- "line1": 2-4 từ mở bối cảnh.\n'
+            '- "line2": 2-4 từ đẩy cao trào/lật kèo.\n'
+            '- "line3": 2-4 từ chốt hạ gây tò mò.\n'
             f"{extra_copies_spec}"
             '- "image_prompt": 80-110 từ tiếng Anh mô tả cảnh cao trào bám sát phong cách hình ảnh gốc (nếu gốc là hoạt hình/3D donghua/anime thì giữ phong cách 3D/anime điện ảnh; nếu gốc là người thật thì tả live-action cinematic), '
             "16:9 widescreen landscape composition, đặt chủ thể chính trong vùng giữa-phải (tránh sát mép phải 10% để không bị cắt), để trống nền tối sạch sẽ bên trái 40% (tuyệt đối không chữ/logo/portrait dọc)."
@@ -586,7 +590,7 @@ async def generate_ai_thumbnail_for_job(redis: aioredis.Redis, job_id: str) -> s
                             "model": m,
                             "messages": [{"role": "user", "content": oc_prompt}],
                             "max_tokens": 4096,
-                            "temperature": 0.5,
+                            "temperature": 0.75,
                         },
                         api_key=k,
                         timeout=90,
