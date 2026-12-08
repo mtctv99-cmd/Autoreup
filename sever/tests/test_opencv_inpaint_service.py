@@ -148,3 +148,26 @@ async def test_overlay_render_text_glyph_masking_leaves_clean_frames_untouched(t
     roi_f1 = read_f1[170:210, 40:260]
     non_roi_f1 = read_f1[10:50, 40:260]
     assert np.max(np.abs(roi_f1.astype(int) - non_roi_f1.astype(int))) <= 2
+
+
+def test_build_boxblur_filter_parts_static_timed_and_small_box() -> None:
+    from sever.services.overlay_render_service import OverlayRenderService
+
+    parts, out_lbl = OverlayRenderService._build_boxblur_filter_parts(
+        "[0:v]",
+        [
+            {"x": 100, "y": 600, "w": 800, "h": 80, "sigma": 12},
+            {"x": 50, "y": 620, "w": 400, "h": 60, "sigma": 15, "start_s": 1.25, "end_s": 4.5},
+            {"x": 10, "y": 10, "w": 6, "h": 6, "sigma": 20},
+            {"x": 0, "y": 0, "w": 2, "h": 2},  # quá nhỏ -> bỏ qua
+        ],
+        src_w=1280,
+        src_h=720,
+    )
+    assert out_lbl == "[v_boxblur_2]"
+    joined = ";".join(parts)
+    assert "crop=800:80:100:600,boxblur=luma_radius=12:luma_power=2:chroma_radius=6:chroma_power=1" in joined
+    assert "overlay=50:620:enable='between(t,1.250,4.500)'" in joined
+    # Hộp nhỏ 6x6 phải giới hạn chroma_radius=0 để FFmpeg không báo lỗi
+    assert "crop=6:6:10:10,boxblur=luma_radius=2:luma_power=2:chroma_radius=0:chroma_power=0" in joined
+

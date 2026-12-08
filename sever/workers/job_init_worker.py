@@ -602,6 +602,12 @@ async def ensure_once_subtitle_erase(
     if not bool(subtitle_config.get("erase_once", True)):
         await _skip_once_subtitle_erase(blackboard, job_id, "erase_once_disabled")
         return video_path
+    # Khi dùng FFmpeg native boxblur/delogo (mặc định), bỏ qua bước OpenCV Telea 1-pass trên CPU
+    # để không làm tắc download_worker với video dài; toàn bộ vùng sub sẽ được boxblur song song ở overlay_chunk.
+    inpaint_engine = str(render_config.get("inpaint_engine") or "boxblur").lower()
+    if inpaint_engine != "telea":
+        await _skip_once_subtitle_erase(blackboard, job_id, f"native_{inpaint_engine}_per_chunk")
+        return video_path
 
     renderer = OverlayRenderService()
     config_for_clip = dict(render_config)

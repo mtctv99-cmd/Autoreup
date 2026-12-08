@@ -1338,20 +1338,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             flip_enabled = bool(render_config.get("flip", False))
             blur_regions = render_config.get("blur_regions", [])
 
-            # Check if OpenCV Telea Inpainting should be applied to source video.
-            # Telea is the only removal path for these regions — delogo is
-            # intentionally unused. On failure raise so the stage fails and
-            # worker retry/rollback takes over instead of shipping
-            # watermark/subs untouched.
-            inpaint_engine = str(render_config.get("inpaint_engine", "telea")).lower()
+            # Mặc định dùng FFmpeg native boxblur (chạy 1 pass chung với NVENC, nhanh hơn ~30-50x
+            # so với OpenCV Telea CPU). Chỉ dùng Telea khi render_config chỉ định rõ inpaint_engine="telea".
+            inpaint_engine = str(render_config.get("inpaint_engine") or "boxblur").lower()
             blur_dict_regions = [r for r in blur_regions if isinstance(r, dict)]
+            boxblur_regions: list[dict[str, Any]] = []
             delogo_regions: list[dict[str, Any]] = []
             telea_regions: list[dict[str, Any]] = []
 
             for r in blur_dict_regions:
-                mode = str(r.get("inpaint_mode") or r.get("inpaint_type") or inpaint_engine).lower()
+                explicit_mode = str(r.get("inpaint_mode") or "").lower()
+                if inpaint_engine in {"boxblur", "blur"} and explicit_mode not in {"telea", "delogo"}:
+                    boxblur_regions.append(r)
+                    continue
+                mode = explicit_mode or str(r.get("inpaint_type") or inpaint_engine).lower()
                 if mode == "delogo":
                     delogo_regions.append(r)
+                elif mode in {"boxblur", "blur"}:
+                    boxblur_regions.append(r)
                 else:
                     telea_regions.append(r)
 
@@ -1376,6 +1380,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             vis_parts: list[str] = []
             video_label_in = "[0:v]"
             video_label_out = "[vbase]"
+
+            # Khung boxblur native của FFmpeg (1 pass cùng NVENC, không re-encode thừa)
+            if boxblur_regions and src_w > 0 and src_h > 0:
+                bb_parts, video_label_in = self._build_boxblur_filter_parts(
+                    video_label_in, boxblur_regions, src_w, src_h
+                )
+                vis_parts.extend(bb_parts)
 
             # Native FFmpeg delogo filter on input video (single-pass native filter, zero extra encode)
             if delogo_regions and src_w > 0 and src_h > 0:
@@ -1671,6 +1682,69 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         except Exception as e:
             logger.error("overlay_render: _trim_to_duration failed: %s", e)
             return False
+
+    @staticmethod
+    def _build_boxblur_filter_parts(
+        video_label_in: str,
+        regions: list[dict[str, Any]],
+        src_w: int,
+        src_h: int,
+    ) -> tuple[list[str], str]:
+        """Tạo chuỗi filter FFmpeg crop + boxblur + overlay an toàn cho các vùng sub/watermark."""
+        parts: list[str] = []
+        cur = video_label_in
+        idx = 0
+        for reg in regions:
+            try:
+                dx = max(0, int(reg.get("x", 0)))
+                dy = max(0, int(reg.get("y", 0)))
+                dw = int(reg.get("w", reg.get("width", 0)))
+                dh = int(reg.get("h", reg.get("height", 0)))
+            except (TypeError, ValueError):
+                continue
+            dw = min(dw, src_w - dx)
+            dh = min(dh, src_h - dy)
+            if dw < 4 or dh < 4:
+                continue
+
+            # Giới hạn radius an toàn theo kích thước hộp (FFmpeg yêu cầu radius <= min(w,h)/2 cho luma và /4 cho chroma YUV420)
+            try:
+                raw_sigma = int(reg.get("sigma") or 12)
+            except (TypeError, ValueError):
+                raw_sigma = 12
+            min_dim = min(dw, dh)
+            max_luma_r = max(1, (min_dim // 2) - 1)
+            luma_r = max(1, min(raw_sigma, max_luma_r))
+            max_chroma_r = max(0, (min_dim // 4) - 1)
+            chroma_r = min(max(1, luma_r // 2), max_chroma_r) if max_chroma_r >= 1 else 0
+
+            enable_clause = ""
+            start_s = reg.get("start_s")
+            end_s = reg.get("end_s")
+            if start_s is not None and end_s is not None:
+                try:
+                    s_f = max(0.0, float(start_s))
+                    e_f = float(end_s)
+                    if e_f > s_f:
+                        enable_clause = f":enable='between(t,{s_f:.3f},{e_f:.3f})'"
+                except (TypeError, ValueError):
+                    enable_clause = ""
+
+            base_lbl = f"[vb_base_{idx}]"
+            src_lbl = f"[vb_src_{idx}]"
+            blur_lbl = f"[vb_blur_{idx}]"
+            out_lbl = f"[v_boxblur_{idx}]"
+            blur_expr = (
+                f"boxblur=luma_radius={luma_r}:luma_power=2:chroma_radius={chroma_r}:chroma_power=1"
+                if chroma_r >= 1
+                else f"boxblur=luma_radius={luma_r}:luma_power=2:chroma_radius=0:chroma_power=0"
+            )
+            parts.append(f"{cur}split{base_lbl}{src_lbl}")
+            parts.append(f"{src_lbl}crop={dw}:{dh}:{dx}:{dy},{blur_expr}{blur_lbl}")
+            parts.append(f"{base_lbl}{blur_lbl}overlay={dx}:{dy}{enable_clause}{out_lbl}")
+            cur = out_lbl
+            idx += 1
+        return parts, cur
 
     async def _inpaint_video_with_telea(
         self,
