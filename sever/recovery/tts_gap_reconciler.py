@@ -122,6 +122,8 @@ async def _enqueue_ready_overlay_chunks(
     """Enqueue chunks whose per-language overlay readiness already passes."""
     if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
         return 0
+    # Các item overlay đã nằm sẵn trong queue -> không đẩy trùng, không reset state.
+    queued_ids = await _queued_overlay_item_ids(blackboard, job_id)
     pushed = 0
     for lang in languages:
         overlay_stage = "overlay_chunk" if lang == "vi" else f"overlay_chunk:{lang}"
@@ -136,7 +138,15 @@ async def _enqueue_ready_overlay_chunks(
             chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
             if not chunk:
                 continue
-            if chunk.get(state_field) == StageState.DONE.value:
+            current_state = str(chunk.get(state_field) or "")
+            if current_state == StageState.DONE.value:
+                continue
+            # Chunk đang render: tuyệt đối không reset sang retry_scheduled, nếu không
+            # worker render xong sẽ dính StageCasConflict và phải render lại từ đầu.
+            if current_state == StageState.RUNNING.value:
+                continue
+            item_id = f"job:{job_id}:chunk:{chunk_index}:{lang}"
+            if item_id in queued_ids:
                 continue
             readiness = await check_stage_readiness(
                 blackboard, job_id, overlay_stage, chunk_index=chunk_index
@@ -157,12 +167,39 @@ async def _enqueue_ready_overlay_chunks(
                 {
                     "job_id": job_id,
                     "chunk_index": chunk_index,
-                    "item_id": f"job:{job_id}:chunk:{chunk_index}:{lang}",
+                    "item_id": item_id,
                     "language": lang,
                 },
             )
+            queued_ids.add(item_id)
             pushed += 1
     return pushed
+
+
+async def _queued_overlay_item_ids(blackboard: BlackboardClient, job_id: str) -> set[str]:
+    """Lấy tập item_id overlay của job đang chờ trong queue:overlay_chunk (đúng theo ngôn ngữ)."""
+    ids: set[str] = set()
+    try:
+        raw_items = await blackboard.redis_client.lrange("queue:overlay_chunk", 0, -1)
+    except Exception:
+        return ids
+    prefix = f"job:{job_id}:chunk:"
+    for raw in raw_items or []:
+        text = raw.decode() if isinstance(raw, bytes) else str(raw)
+        if job_id not in text:
+            continue
+        try:
+            payload = json.loads(text)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        item_id = str(payload.get("item_id") or "")
+        if not item_id and payload.get("chunk_index") is not None:
+            item_id = f"{prefix}{payload.get('chunk_index')}:{payload.get('language') or 'vi'}"
+        if item_id.startswith(prefix):
+            ids.add(item_id)
+    return ids
 
 
 async def _enqueue_ready_watermark(
