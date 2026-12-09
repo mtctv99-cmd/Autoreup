@@ -24,14 +24,57 @@ _CONFIRMED_STATUSES = {"PUBLISHED", "SCHEDULED"}
 
 
 def _normalize_time(value: str) -> str:
-    match = re.match(r"^\s*(\d{1,2}):(\d{2})", str(value or ""))
+    match = re.search(r"(\d{1,2}):(\d{2})", str(value or ""))
     if not match:
         return ""
     return f"{int(match.group(1)):02d}:{match.group(2)}"
 
 
+def _normalize_date(value: str, target_date: str = "") -> str:
+    """Chuẩn hóa chuỗi ngày (YYYY-MM-DD, YYYY/MM/DD, DD/MM/YYYY, MM/DD/YYYY) về YYYY-MM-DD."""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    m_iso = re.search(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", raw)
+    if m_iso:
+        return f"{int(m_iso.group(1)):04d}-{int(m_iso.group(2)):02d}-{int(m_iso.group(3)):02d}"
+    m_dmy = re.search(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", raw)
+    if m_dmy:
+        a, b, y = int(m_dmy.group(1)), int(m_dmy.group(2)), int(m_dmy.group(3))
+        cand_dmy = f"{y:04d}-{b:02d}-{a:02d}" if 1 <= b <= 12 and 1 <= a <= 31 else ""
+        cand_mdy = f"{y:04d}-{a:02d}-{b:02d}" if 1 <= a <= 12 and 1 <= b <= 31 else ""
+        if target_date and target_date in (cand_dmy, cand_mdy):
+            return target_date
+        return cand_dmy or cand_mdy
+    return raw
+
+
 def _schedule_values_match(final_date: str, final_time: str, target_date: str, target_time: str) -> bool:
-    return str(final_date or "").strip() == target_date and _normalize_time(final_time) == target_time
+    return (
+        _normalize_date(final_date, target_date) == target_date
+        and _normalize_time(final_time) == target_time
+    )
+
+
+def _calendar_matches_month_year(cal_title: str, target_month: int, target_year: int) -> bool:
+    """Kiểm tra tiêu đề lịch có khớp đúng tháng & năm đích (tránh substring 'tháng 1' khớp nhầm 'tháng 10/11/12')."""
+    title = str(cal_title or "").strip().lower()
+    if not title or str(target_year) not in title:
+        return False
+    en_full = [
+        "january", "february", "march", "april", "may", "june",
+        "july", "august", "september", "october", "november", "december",
+    ]
+    en_short = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    m_full = en_full[target_month - 1]
+    m_short = en_short[target_month - 1]
+    if re.search(rf"\btháng\s+0?{target_month}\b", title):
+        return True
+    if re.search(rf"\b({m_full}|{m_short})\b", title):
+        return True
+    if re.search(rf"(?:{target_year}[-/.年]\s*0?{target_month}\b|\b0?{target_month}[-/.]\s*{target_year})", title):
+        return True
+    return False
 
 
 class _PostOutcomeUnconfirmed(RuntimeError):
@@ -683,11 +726,87 @@ class TikTokManifestUploader(BaseAgentUploader):
                 time.sleep(2)
         return False
 
+    def _read_schedule_fields(self, target: Any) -> dict[str, Any]:
+        """Đọc giá trị ngày/giờ thực tế từ DOM property (.value / innerText) bên trong .scheduled-picker."""
+        res = target.run_js("""
+            const root = document.querySelector('.scheduled-picker, [class*="scheduled-picker"], [class*="schedule-picker"]');
+            if (!root) return { found: false, date: '', time: '', snapshot: 'no-root' };
+            const dateRe = /(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4})/;
+            const timeRe = /\\b(\\d{1,2}:\\d{2})\\b/;
+            const nodes = Array.from(root.querySelectorAll('input, [role="textbox"], [role="combobox"], button'));
+            let dateVal = '';
+            let timeVal = '';
+            const snap = [];
+            for (const el of nodes) {
+                const raw = (typeof el.value === 'string' && el.value.trim())
+                    ? el.value.trim()
+                    : ((el.getAttribute && el.getAttribute('value')) || (el.innerText || el.textContent || '')).trim();
+                const cls = typeof el.className === 'string' ? el.className.slice(0, 40) : '';
+                if (snap.length < 8) snap.push(`${el.tagName.toLowerCase()}[${cls}]=${raw.slice(0, 24)}`);
+                if (!dateVal && dateRe.test(raw)) dateVal = raw.match(dateRe)[1];
+                else if (!timeVal && timeRe.test(raw)) timeVal = raw.match(timeRe)[1];
+            }
+            if (!dateVal || !timeVal) {
+                const txt = (root.innerText || root.textContent || '').trim();
+                if (!dateVal && dateRe.test(txt)) dateVal = txt.match(dateRe)[1];
+                if (!timeVal && timeRe.test(txt)) timeVal = txt.match(timeRe)[1];
+                if (!snap.length && txt) snap.push('text=' + txt.slice(0, 120));
+            }
+            return { found: true, date: dateVal, time: timeVal, snapshot: snap.join(' | ').slice(0, 400) };
+        """)
+        if isinstance(res, dict):
+            return res
+        return {"found": False, "date": "", "time": "", "snapshot": "js-null"}
+
+    def _open_schedule_field(self, target: Any, kind: str) -> bool:
+        """Click mở popover chọn ngày ('date') hoặc giờ ('time') dựa trên DOM .value / innerText thực tế."""
+        return bool(target.run_js("""
+            const kind = arguments[0];
+            const root = document.querySelector('.scheduled-picker, [class*="scheduled-picker"], [class*="schedule-picker"]');
+            if (!root) return false;
+            const dateRe = /(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4})/;
+            const timeRe = /\\b(\\d{1,2}:\\d{2})\\b/;
+            const matcher = kind === 'date' ? dateRe : timeRe;
+            const nodes = Array.from(root.querySelectorAll('input, [role="textbox"], [role="combobox"], button'));
+            let targetEl = null;
+            for (const el of nodes) {
+                const raw = (typeof el.value === 'string' && el.value.trim())
+                    ? el.value.trim()
+                    : ((el.getAttribute && el.getAttribute('value')) || (el.innerText || el.textContent || '')).trim();
+                if (matcher.test(raw)) {
+                    targetEl = el;
+                    break;
+                }
+            }
+            if (!targetEl && nodes.length >= 2) {
+                targetEl = kind === 'date' ? nodes[1] : nodes[0];
+            } else if (!targetEl && nodes.length === 1) {
+                targetEl = nodes[0];
+            }
+            if (!targetEl) return false;
+            targetEl.scrollIntoView({ block: 'center' });
+            let wrapper = targetEl.parentElement;
+            let depth = 0;
+            while (wrapper && wrapper !== root && wrapper !== document.body && depth < 5) {
+                const cls = typeof wrapper.className === 'string' ? wrapper.className : '';
+                if (wrapper.getAttribute('role') === 'button' || wrapper.tabIndex >= 0 || cls.includes('TUX') || cls.includes('jsx-') || cls.includes('picker')) {
+                    wrapper.click();
+                    break;
+                }
+                wrapper = wrapper.parentElement;
+                depth += 1;
+            }
+            targetEl.click();
+            return true;
+        """, kind))
+
     def _set_schedule_once(self, scheduled_time: str | None = None) -> bool:
         if not scheduled_time:
             return True
         if self.page is None:
             return False
+
+        target = self._target()
 
         try:
             dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
@@ -703,7 +822,7 @@ class TikTokManifestUploader(BaseAgentUploader):
                 dt.isoformat(), now_dt.isoformat()
             )
             try:
-                self.page.run_js("""
+                target.run_js("""
                     const inp = document.querySelector('input[name="postSchedule"][value="post_now"]');
                     if (inp) {
                         const fKey = Object.keys(inp).find(k => k.startsWith('__reactFiber'));
@@ -740,7 +859,7 @@ class TikTokManifestUploader(BaseAgentUploader):
 
         # 1. Trigger postSchedule radio button to 'schedule'
         try:
-            self.page.run_js("""
+            target.run_js("""
                 const inp = document.querySelector('input[name="postSchedule"][value="schedule"]');
                 if (inp) {
                     const fKey = Object.keys(inp).find(k => k.startsWith('__reactFiber'));
@@ -762,7 +881,7 @@ class TikTokManifestUploader(BaseAgentUploader):
 
         # 2. Check and click "Allow" / "Cho phép" modal if shown
         try:
-            self.page.run_js("""
+            target.run_js("""
                 const btns = Array.from(document.querySelectorAll('button'));
                 const allowBtn = btns.find(b => {
                     const t = (b.innerText || '').trim().toLowerCase();
@@ -775,62 +894,43 @@ class TikTokManifestUploader(BaseAgentUploader):
 
         time.sleep(1.5)
 
-        # Verify .scheduled-picker exists
-        picker_exists = self.page.run_js("""return !!document.querySelector('.scheduled-picker');""")
-        if not picker_exists:
+        # Kiểm tra container .scheduled-picker và đọc trạng thái ban đầu
+        initial_state = self._read_schedule_fields(target)
+        if not initial_state.get("found"):
             self.logger.warning("tiktok_uploader: .scheduled-picker container not found after selecting schedule")
             return False
 
         # 3. Set Date
-        cur_date_val = self.page.run_js("""
-            return document.querySelector('.scheduled-picker input[value*="-"]')?.value || '';
-        """)
+        cur_date_val = _normalize_date(initial_state.get("date", ""), str_date)
         if cur_date_val != str_date:
             try:
-                # Open date picker
-                self.page.run_js("""
-                    const dateInp = document.querySelector('.scheduled-picker input[value*="-"]');
-                    if (dateInp) {
-                        let p = dateInp.parentElement;
-                        while (p && !p.className.includes('jsx-')) p = p.parentElement;
-                        if (p) p.click();
-                        else dateInp.click();
-                    }
-                """)
+                self._open_schedule_field(target, "date")
                 time.sleep(1.0)
 
-                # Check month/year and navigate calendar to target month if needed
+                # Điều hướng tháng/năm trên lịch (hỗ trợ cả calendar-wrapper cũ và TUX calendar mới)
                 for _ in range(12):
-                    cal_title = (self.page.run_js("""
-                        const cal = document.querySelector('.calendar-wrapper');
-                        return cal ? (cal.querySelector('.title-wrapper')?.innerText || '') : '';
-                    """) or "").strip().lower()
+                    cal_title = (target.run_js("""
+                        const cal = document.querySelector('.calendar-wrapper, [class*="calendar-wrapper"], [class*="Calendar"], [role="dialog"]');
+                        if (!cal) return '';
+                        const hdr = cal.querySelector('.title-wrapper, [class*="month-title"], [class*="header"], [class*="title"]');
+                        return (hdr ? hdr.innerText : cal.innerText.split('\\n')[0]) || '';
+                    """) or "").strip()
 
                     if not cal_title:
                         break
-
-                    vi_months = ["tháng 1", "tháng 2", "tháng 3", "tháng 4", "tháng 5", "tháng 6",
-                                 "tháng 7", "tháng 8", "tháng 9", "tháng 10", "tháng 11", "tháng 12"]
-                    en_months = ["january", "february", "march", "april", "may", "june",
-                                 "july", "august", "september", "october", "november", "december"]
-
-                    target_m_vi = vi_months[target_month - 1]
-                    target_m_en = en_months[target_month - 1]
-
-                    month_matches = (
-                        (target_m_vi in cal_title) or
-                        (target_m_en in cal_title) or
-                        (f"{target_month:02d}" in cal_title and str(target_year) in cal_title)
-                    )
-                    year_matches = str(target_year) in cal_title
-
-                    if month_matches and year_matches:
+                    if _calendar_matches_month_year(cal_title, target_month, target_year):
                         break
 
-                    clicked_next = self.page.run_js("""
-                        const arrows = Array.from(document.querySelectorAll('.calendar-wrapper .arrow'));
+                    clicked_next = target.run_js("""
+                        const cal = document.querySelector('.calendar-wrapper, [class*="calendar-wrapper"], [class*="Calendar"], [role="dialog"]');
+                        if (!cal) return false;
+                        const arrows = Array.from(cal.querySelectorAll('.arrow, [class*="arrow"], button[aria-label*="next" i], button[aria-label*="sau" i]'));
                         if (arrows.length >= 2) {
-                            arrows[1].click();
+                            arrows[arrows.length - 1].click();
+                            return true;
+                        }
+                        if (arrows.length === 1) {
+                            arrows[0].click();
                             return true;
                         }
                         return false;
@@ -841,77 +941,80 @@ class TikTokManifestUploader(BaseAgentUploader):
 
                 time.sleep(0.5)
 
-                # Click target day in calendar
-                day_ele = self.page.ele(f'xpath://div[contains(@class, "calendar-wrapper")]//*[contains(@class, "day") and contains(@class, "valid") and text()="{target_day}"]', timeout=2)
-                if day_ele:
-                    day_ele.click()
-                    time.sleep(0.5)
-                else:
-                    self.page.run_js(f"""
-                        const days = Array.from(document.querySelectorAll('.calendar-wrapper .day.valid'));
-                        const t = days.find(d => (d.innerText || '').trim() === '{target_day}');
-                        if (t) t.click();
-                    """)
-                    time.sleep(0.5)
+                # Click đúng ngày đích trong lịch
+                clicked_day = target.run_js("""
+                    const targetDay = String(arguments[0]);
+                    const cal = document.querySelector('.calendar-wrapper, [class*="calendar-wrapper"], [class*="Calendar"], [role="dialog"]');
+                    if (!cal) return false;
+                    const candidates = Array.from(cal.querySelectorAll(
+                        '.day.valid, [class*="day"]:not([class*="disabled"]):not([class*="invalid"]), [role="gridcell"]:not([aria-disabled="true"]), button:not([disabled])'
+                    ));
+                    const match = candidates.find(el => (el.innerText || el.textContent || '').trim() === targetDay);
+                    if (match) {
+                        match.click();
+                        return true;
+                    }
+                    return false;
+                """, target_day)
+                if not clicked_day:
+                    day_ele = target.ele(
+                        f'xpath://div[contains(@class, "calendar-wrapper")]//*[contains(@class, "day") and contains(@class, "valid") and text()="{target_day}"]',
+                        timeout=2,
+                    )
+                    if day_ele:
+                        day_ele.click()
+                time.sleep(0.5)
             except Exception as exc:
                 self.logger.warning("tiktok_uploader: error setting schedule date: %s", exc)
 
         # 4. Set Time
-        cur_time_val = self.page.run_js("""
-            return document.querySelector('.scheduled-picker input[value*=":"]')?.value || '';
-        """)
+        mid_state = self._read_schedule_fields(target)
+        cur_time_val = _normalize_time(mid_state.get("time", ""))
         if cur_time_val != str_time:
             try:
-                # Open time picker dropdown
-                self.page.run_js("""
-                    const timeInp = document.querySelector('.scheduled-picker input[value*=":"]');
-                    if (timeInp) {
-                        let p = timeInp.parentElement;
-                        while (p && !p.className.includes('jsx-') && p !== document.body) p = p.parentElement;
-                        if (p) p.click();
-                        timeInp.click();
-                    }
-                """)
+                self._open_schedule_field(target, "time")
                 time.sleep(1.0)
 
-                # Select Hour in column 1 and Minute in column 2 via DOM events with center scroll
-                self.page.run_js(f"""
-                    (() => {{
-                        const containers = document.querySelectorAll('.tiktok-timepicker-time-scroll-container');
-                        if (containers.length < 2) return;
+                # Chọn Giờ ở cột 1 và Phút ở cột 2 (hỗ trợ cả tiktok-timepicker cũ và listbox/scroll container mới)
+                target.run_js("""
+                    const strHour = arguments[0];
+                    const strMinute = arguments[1];
+                    let containers = Array.from(document.querySelectorAll('.tiktok-timepicker-time-scroll-container'));
+                    if (containers.length < 2) {
+                        containers = Array.from(document.querySelectorAll('[class*="timepicker"] [class*="scroll"], [class*="time-picker"] [class*="scroll"], [role="listbox"]'));
+                    }
+                    if (containers.length < 2) return;
 
-                        const hSpans = Array.from(containers[0].querySelectorAll('.tiktok-timepicker-option-text, span'));
-                        const hTarget = hSpans.find(s => (s.innerText || '').trim() === '{str_hour}');
-                        if (hTarget) {{
-                            hTarget.scrollIntoView({{block: 'center'}});
-                            hTarget.click();
-                            if (hTarget.parentElement) hTarget.parentElement.click();
-                        }}
-
-                        const mSpans = Array.from(containers[1].querySelectorAll('.tiktok-timepicker-option-text, span'));
-                        const mTarget = mSpans.find(s => (s.innerText || '').trim() === '{str_minute}');
-                        if (mTarget) {{
-                            mTarget.scrollIntoView({{block: 'center'}});
-                            mTarget.click();
-                            if (mTarget.parentElement) mTarget.parentElement.click();
-                        }}
-
-                        document.body.click();
-                    }})();
-                """)
+                    const pickIn = (container, val) => {
+                        const items = Array.from(container.querySelectorAll('.tiktok-timepicker-option-text, [role="option"], span, div'));
+                        const hit = items.find(s => (s.innerText || s.textContent || '').trim() === val);
+                        if (hit) {
+                            hit.scrollIntoView({ block: 'center' });
+                            hit.click();
+                            if (hit.parentElement && hit.parentElement !== container) hit.parentElement.click();
+                        }
+                    };
+                    pickIn(containers[0], strHour);
+                    pickIn(containers[1], strMinute);
+                    document.body.click();
+                """, str_hour, str_minute)
                 time.sleep(0.5)
             except Exception as exc:
                 self.logger.warning("tiktok_uploader: error setting schedule time: %s", exc)
 
         # Final verification
-        final_date = (self.page.run_js("""return document.querySelector('.scheduled-picker input[value*="-"]')?.value || '';""") or "").strip()
-        final_time = (self.page.run_js("""return document.querySelector('.scheduled-picker input[value*=":"]')?.value || '';""") or "").strip()
-        self.logger.info("tiktok_uploader: schedule configured: date=%s, time=%s (target: date=%s, time=%s)", final_date, final_time, str_date, str_time)
+        final_state = self._read_schedule_fields(target)
+        final_date = str(final_state.get("date") or "").strip()
+        final_time = str(final_state.get("time") or "").strip()
+        self.logger.info(
+            "tiktok_uploader: schedule configured: date=%s, time=%s (target: date=%s, time=%s)",
+            final_date, final_time, str_date, str_time,
+        )
 
         if not _schedule_values_match(final_date, final_time, str_date, str_time):
             self.logger.error(
-                "tiktok_uploader: schedule verification failed! Current='%s %s', Expected='%s %s'",
-                final_date, final_time, str_date, str_time,
+                "tiktok_uploader: schedule verification failed! Current='%s %s', Expected='%s %s' (picker_snapshot=%s)",
+                final_date, final_time, str_date, str_time, final_state.get("snapshot", ""),
             )
             return False
 
