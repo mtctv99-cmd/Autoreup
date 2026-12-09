@@ -17,6 +17,10 @@ def test_normalize_date_and_schedule_values_match() -> None:
     assert _normalize_date("2026/12/9") == "2026-12-09"
     assert _normalize_date("09/12/2026", "2026-12-09") == "2026-12-09"
     assert _normalize_date("12/09/2026", "2026-12-09") == "2026-12-09"
+    assert _normalize_date("Dec 9, 2026") == "2026-12-09"
+    assert _normalize_date("December 09, 2026") == "2026-12-09"
+    assert _normalize_date("9 Dec 2026") == "2026-12-09"
+    assert _schedule_values_match("Dec 9, 2026", "20:00", "2026-12-09", "20:00")
     assert _schedule_values_match("09/12/2026", "9:05", "2026-12-09", "09:05")
     assert _schedule_values_match("2026-12-09", "10:00", "2026-12-09", "10:00")
     assert not _schedule_values_match("", "", "2026-12-09", "10:00")

@@ -150,24 +150,27 @@ async def test_overlay_render_text_glyph_masking_leaves_clean_frames_untouched(t
     assert np.max(np.abs(roi_f1.astype(int) - non_roi_f1.astype(int))) <= 2
 
 
-def test_build_boxblur_filter_parts_static_timed_and_small_box() -> None:
+def test_build_boxblur_filter_parts_coalesces_many_sub_boxes_and_keeps_logo() -> None:
     from sever.services.overlay_render_service import OverlayRenderService
 
+    # Giả lập 145 hộp phụ đề theo từng câu thoại cùng nằm trên dải dưới + 1 logo góc trên + 1 hộp nhỏ 6x6
+    regions = [
+        {"x": 86 + (i % 5) * 40, "y": 894, "w": 900 + (i % 4) * 100, "h": 186, "sigma": 12, "start_s": i * 2.0, "end_s": i * 2.0 + 1.8}
+        for i in range(145)
+    ]
+    regions.append({"x": 20, "y": 20, "w": 180, "h": 60, "sigma": 10, "label": "logo"})
+    regions.append({"x": 1200, "y": 20, "w": 6, "h": 6, "sigma": 20})
+    regions.append({"x": 0, "y": 0, "w": 2, "h": 2})  # quá nhỏ -> bỏ qua
+
     parts, out_lbl = OverlayRenderService._build_boxblur_filter_parts(
-        "[0:v]",
-        [
-            {"x": 100, "y": 600, "w": 800, "h": 80, "sigma": 12},
-            {"x": 50, "y": 620, "w": 400, "h": 60, "sigma": 15, "start_s": 1.25, "end_s": 4.5},
-            {"x": 10, "y": 10, "w": 6, "h": 6, "sigma": 20},
-            {"x": 0, "y": 0, "w": 2, "h": 2},  # quá nhỏ -> bỏ qua
-        ],
-        src_w=1280,
-        src_h=720,
+        "[0:v]", regions, src_w=1440, src_h=1080
     )
+    # 145 hộp sub phải được gộp gọn thành đúng 1 hộp tĩnh + 1 logo + 1 hộp nhỏ = 3 hộp ([v_boxblur_2])
     assert out_lbl == "[v_boxblur_2]"
     joined = ";".join(parts)
-    assert "crop=800:80:100:600,boxblur=luma_radius=12:luma_power=2:chroma_radius=6:chroma_power=1" in joined
-    assert "overlay=50:620:enable='between(t,1.250,4.500)'" in joined
+    assert "enable=" not in joined
+    assert "crop=1354:186:86:894,boxblur=luma_radius=12:luma_power=2:chroma_radius=6:chroma_power=1" in joined
+    assert "crop=180:60:20:20,boxblur=luma_radius=10:luma_power=2:chroma_radius=5:chroma_power=1" in joined
     # Hộp nhỏ 6x6 phải giới hạn chroma_radius=0 để FFmpeg không báo lỗi
-    assert "crop=6:6:10:10,boxblur=luma_radius=2:luma_power=2:chroma_radius=0:chroma_power=0" in joined
+    assert "crop=6:6:1200:20,boxblur=luma_radius=2:luma_power=2:chroma_radius=0:chroma_power=0" in joined
 

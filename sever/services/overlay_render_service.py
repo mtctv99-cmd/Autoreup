@@ -1684,51 +1684,114 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             return False
 
     @staticmethod
+    def _coalesce_boxblur_regions(
+        regions: list[dict[str, Any]],
+        src_w: int,
+        src_h: int,
+        *,
+        max_boxes: int = 8,
+    ) -> list[dict[str, Any]]:
+        """Gộp các vùng sub/watermark chồng lấn hoặc cùng dải Y thành vài hộp tĩnh gọn nhẹ.
+
+        Tránh tạo hàng trăm nhánh FFmpeg split+boxblur+overlay theo từng câu thoại (gây timeout 1200s).
+        """
+        boxes: list[dict[str, Any]] = []
+        for reg in regions:
+            try:
+                x1 = max(0, int(reg.get("x", 0)))
+                y1 = max(0, int(reg.get("y", 0)))
+                w = int(reg.get("w", reg.get("width", 0)))
+                h = int(reg.get("h", reg.get("height", 0)))
+            except (TypeError, ValueError):
+                continue
+            x2 = min(src_w, x1 + w)
+            y2 = min(src_h, y1 + h)
+            if (x2 - x1) < 4 or (y2 - y1) < 4:
+                continue
+            try:
+                sigma = max(4, int(reg.get("sigma") or 12))
+            except (TypeError, ValueError):
+                sigma = 12
+            label = str(reg.get("label") or "").lower()
+            is_timed = reg.get("start_s") is not None and reg.get("end_s") is not None
+            boxes.append({
+                "x1": x1, "y1": y1, "x2": x2, "y2": y2,
+                "sigma": sigma,
+                "is_sub": label in ("subtitle", "sub") or is_timed,
+            })
+
+        if not boxes:
+            return []
+
+        # Gộp lặp cho đến khi hội tụ:
+        # - Hai hộp phụ đề/timed nằm cùng dải dọc (giao nhau hoặc cách nhau <= 40px theo trục Y) -> gộp 1 dải tĩnh.
+        # - Hai hộp bất kỳ giao nhau hoặc sát nhau (<= 16px cả X và Y) -> gộp thành 1 hộp.
+        merged = True
+        while merged:
+            merged = False
+            out: list[dict[str, Any]] = []
+            for b in boxes:
+                absorbed = False
+                for m in out:
+                    y_close = not (b["y2"] + 40 < m["y1"] or m["y2"] + 40 < b["y1"])
+                    xy_overlap = (
+                        not (b["x2"] + 16 < m["x1"] or m["x2"] + 16 < b["x1"])
+                        and not (b["y2"] + 16 < m["y1"] or m["y2"] + 16 < b["y1"])
+                    )
+                    if (b["is_sub"] and m["is_sub"] and y_close) or xy_overlap:
+                        m["x1"] = min(m["x1"], b["x1"])
+                        m["y1"] = min(m["y1"], b["y1"])
+                        m["x2"] = max(m["x2"], b["x2"])
+                        m["y2"] = max(m["y2"], b["y2"])
+                        m["sigma"] = max(m["sigma"], b["sigma"])
+                        m["is_sub"] = m["is_sub"] or b["is_sub"]
+                        absorbed = True
+                        merged = True
+                        break
+                if not absorbed:
+                    out.append(dict(b))
+            boxes = out
+
+        # Sắp xếp ưu tiên hộp lớn nhất, giới hạn tối đa max_boxes để FFmpeg filter graph luôn gọn nhẹ.
+        boxes.sort(key=lambda b: (b["x2"] - b["x1"]) * (b["y2"] - b["y1"]), reverse=True)
+        return [
+            {
+                "x": b["x1"],
+                "y": b["y1"],
+                "w": b["x2"] - b["x1"],
+                "h": b["y2"] - b["y1"],
+                "sigma": b["sigma"],
+            }
+            for b in boxes[:max_boxes]
+        ]
+
+    @staticmethod
     def _build_boxblur_filter_parts(
         video_label_in: str,
         regions: list[dict[str, Any]],
         src_w: int,
         src_h: int,
     ) -> tuple[list[str], str]:
-        """Tạo chuỗi filter FFmpeg crop + boxblur + overlay an toàn cho các vùng sub/watermark."""
+        """Tạo chuỗi filter FFmpeg crop + boxblur + overlay an toàn cho các vùng sub/watermark (đã gộp gọn)."""
+        coalesced = OverlayRenderService._coalesce_boxblur_regions(regions, src_w, src_h)
         parts: list[str] = []
         cur = video_label_in
         idx = 0
-        for reg in regions:
-            try:
-                dx = max(0, int(reg.get("x", 0)))
-                dy = max(0, int(reg.get("y", 0)))
-                dw = int(reg.get("w", reg.get("width", 0)))
-                dh = int(reg.get("h", reg.get("height", 0)))
-            except (TypeError, ValueError):
-                continue
-            dw = min(dw, src_w - dx)
-            dh = min(dh, src_h - dy)
+        for reg in coalesced:
+            dx = reg["x"]
+            dy = reg["y"]
+            dw = reg["w"]
+            dh = reg["h"]
             if dw < 4 or dh < 4:
                 continue
 
             # Giới hạn radius an toàn theo kích thước hộp (FFmpeg yêu cầu radius <= min(w,h)/2 cho luma và /4 cho chroma YUV420)
-            try:
-                raw_sigma = int(reg.get("sigma") or 12)
-            except (TypeError, ValueError):
-                raw_sigma = 12
+            raw_sigma = int(reg.get("sigma") or 12)
             min_dim = min(dw, dh)
             max_luma_r = max(1, (min_dim // 2) - 1)
             luma_r = max(1, min(raw_sigma, max_luma_r))
             max_chroma_r = max(0, (min_dim // 4) - 1)
             chroma_r = min(max(1, luma_r // 2), max_chroma_r) if max_chroma_r >= 1 else 0
-
-            enable_clause = ""
-            start_s = reg.get("start_s")
-            end_s = reg.get("end_s")
-            if start_s is not None and end_s is not None:
-                try:
-                    s_f = max(0.0, float(start_s))
-                    e_f = float(end_s)
-                    if e_f > s_f:
-                        enable_clause = f":enable='between(t,{s_f:.3f},{e_f:.3f})'"
-                except (TypeError, ValueError):
-                    enable_clause = ""
 
             base_lbl = f"[vb_base_{idx}]"
             src_lbl = f"[vb_src_{idx}]"
@@ -1741,7 +1804,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             )
             parts.append(f"{cur}split{base_lbl}{src_lbl}")
             parts.append(f"{src_lbl}crop={dw}:{dh}:{dx}:{dy},{blur_expr}{blur_lbl}")
-            parts.append(f"{base_lbl}{blur_lbl}overlay={dx}:{dy}{enable_clause}{out_lbl}")
+            parts.append(f"{base_lbl}{blur_lbl}overlay={dx}:{dy}{out_lbl}")
             cur = out_lbl
             idx += 1
         return parts, cur

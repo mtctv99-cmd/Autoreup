@@ -30,8 +30,24 @@ def _normalize_time(value: str) -> str:
     return f"{int(match.group(1)):02d}:{match.group(2)}"
 
 
+_EN_MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
 def _normalize_date(value: str, target_date: str = "") -> str:
-    """Chuẩn hóa chuỗi ngày (YYYY-MM-DD, YYYY/MM/DD, DD/MM/YYYY, MM/DD/YYYY) về YYYY-MM-DD."""
+    """Chuẩn hóa chuỗi ngày (YYYY-MM-DD, DD/MM/YYYY, 'Dec 9, 2026', '9 Dec 2026'...) về YYYY-MM-DD."""
     raw = str(value or "").strip()
     if not raw:
         return ""
@@ -46,6 +62,18 @@ def _normalize_date(value: str, target_date: str = "") -> str:
         if target_date and target_date in (cand_dmy, cand_mdy):
             return target_date
         return cand_dmy or cand_mdy
+    # Dạng chữ tiếng Anh: "Dec 9, 2026" hoặc "December 09, 2026"
+    m_en1 = re.search(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})\b", raw)
+    if m_en1:
+        mon = _EN_MONTH_MAP.get(m_en1.group(1).lower())
+        if mon:
+            return f"{int(m_en1.group(3)):04d}-{mon:02d}-{int(m_en1.group(2)):02d}"
+    # Dạng "9 Dec 2026"
+    m_en2 = re.search(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})\b", raw)
+    if m_en2:
+        mon = _EN_MONTH_MAP.get(m_en2.group(2).lower())
+        if mon:
+            return f"{int(m_en2.group(3)):04d}-{mon:02d}-{int(m_en2.group(1)):02d}"
     return raw
 
 
@@ -727,13 +755,13 @@ class TikTokManifestUploader(BaseAgentUploader):
         return False
 
     def _read_schedule_fields(self, target: Any) -> dict[str, Any]:
-        """Đọc giá trị ngày/giờ thực tế từ DOM property (.value / innerText) bên trong .scheduled-picker."""
+        """Đọc giá trị ngày/giờ thực tế từ DOM (.value / innerText) bên trong .scheduled-picker (hỗ trợ Picker__trigger & 'Dec 9, 2026')."""
         res = target.run_js("""
             const root = document.querySelector('.scheduled-picker, [class*="scheduled-picker"], [class*="schedule-picker"]');
             if (!root) return { found: false, date: '', time: '', snapshot: 'no-root' };
-            const dateRe = /(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4})/;
+            const dateRe = /(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?,?\\s+\\d{4})/i;
             const timeRe = /\\b(\\d{1,2}:\\d{2})\\b/;
-            const nodes = Array.from(root.querySelectorAll('input, [role="textbox"], [role="combobox"], button'));
+            const nodes = Array.from(root.querySelectorAll('[class*="Picker__trigger"], input, [role="textbox"], [role="combobox"], button'));
             let dateVal = '';
             let timeVal = '';
             const snap = [];
@@ -759,15 +787,15 @@ class TikTokManifestUploader(BaseAgentUploader):
         return {"found": False, "date": "", "time": "", "snapshot": "js-null"}
 
     def _open_schedule_field(self, target: Any, kind: str) -> bool:
-        """Click mở popover chọn ngày ('date') hoặc giờ ('time') dựa trên DOM .value / innerText thực tế."""
+        """Click mở popover chọn ngày ('date') hoặc giờ ('time') theo Picker__trigger / DOM .value thực tế."""
         return bool(target.run_js("""
             const kind = arguments[0];
             const root = document.querySelector('.scheduled-picker, [class*="scheduled-picker"], [class*="schedule-picker"]');
             if (!root) return false;
-            const dateRe = /(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4})/;
+            const dateRe = /(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\\.?,?\\s+\\d{4})/i;
             const timeRe = /\\b(\\d{1,2}:\\d{2})\\b/;
             const matcher = kind === 'date' ? dateRe : timeRe;
-            const nodes = Array.from(root.querySelectorAll('input, [role="textbox"], [role="combobox"], button'));
+            const nodes = Array.from(root.querySelectorAll('[class*="Picker__trigger"], input, [role="textbox"], [role="combobox"], button'));
             let targetEl = null;
             for (const el of nodes) {
                 const raw = (typeof el.value === 'string' && el.value.trim())
@@ -779,17 +807,22 @@ class TikTokManifestUploader(BaseAgentUploader):
                 }
             }
             if (!targetEl && nodes.length >= 2) {
-                targetEl = kind === 'date' ? nodes[1] : nodes[0];
+                targetEl = kind === 'date' ? nodes[0] : nodes[1];
             } else if (!targetEl && nodes.length === 1) {
                 targetEl = nodes[0];
             }
             if (!targetEl) return false;
             targetEl.scrollIntoView({ block: 'center' });
+            const tCls = typeof targetEl.className === 'string' ? targetEl.className : '';
+            if (tCls.includes('Picker__trigger')) {
+                targetEl.click();
+                return true;
+            }
             let wrapper = targetEl.parentElement;
             let depth = 0;
             while (wrapper && wrapper !== root && wrapper !== document.body && depth < 5) {
                 const cls = typeof wrapper.className === 'string' ? wrapper.className : '';
-                if (wrapper.getAttribute('role') === 'button' || wrapper.tabIndex >= 0 || cls.includes('TUX') || cls.includes('jsx-') || cls.includes('picker')) {
+                if (wrapper.getAttribute('role') === 'button' || wrapper.tabIndex >= 0 || cls.includes('Picker__trigger') || cls.includes('TUX') || cls.includes('jsx-') || cls.includes('picker')) {
                     wrapper.click();
                     break;
                 }
@@ -975,29 +1008,51 @@ class TikTokManifestUploader(BaseAgentUploader):
                 self._open_schedule_field(target, "time")
                 time.sleep(1.0)
 
-                # Chọn Giờ ở cột 1 và Phút ở cột 2 (hỗ trợ cả tiktok-timepicker cũ và listbox/scroll container mới)
-                target.run_js("""
+                # Chọn Giờ ở cột 1 và Phút ở cột 2 (hỗ trợ cả tiktok-timepicker cũ và TUX Picker popover mới)
+                time_pick_info = target.run_js("""
                     const strHour = arguments[0];
                     const strMinute = arguments[1];
                     let containers = Array.from(document.querySelectorAll('.tiktok-timepicker-time-scroll-container'));
                     if (containers.length < 2) {
-                        containers = Array.from(document.querySelectorAll('[class*="timepicker"] [class*="scroll"], [class*="time-picker"] [class*="scroll"], [role="listbox"]'));
+                        containers = Array.from(document.querySelectorAll('[class*="timepicker"] [class*="scroll"], [class*="time-picker"] [class*="scroll"], [class*="TimePicker"] [class*="scroll"], [class*="Picker__"] [class*="column"], [class*="Picker__"] [class*="list"], [role="listbox"]'));
                     }
-                    if (containers.length < 2) return;
+                    // Fallback cuối: tìm trong popover mở nổi 2 cột anh em chứa danh sách số 2 chữ số (00..23 và 00..55)
+                    if (containers.length < 2) {
+                        const popovers = Array.from(document.querySelectorAll('[role="dialog"], [class*="Popover"], [class*="Picker__content"], [class*="Picker__popup"], [data-floating-ui-portal]'));
+                        for (const pop of popovers) {
+                            const lists = Array.from(pop.querySelectorAll('ul, div')).filter(el => {
+                                const kids = Array.from(el.children);
+                                return kids.length >= 10 && kids.slice(0, 6).every(k => /^\\d{2}$/.test((k.innerText || '').trim()));
+                            });
+                            if (lists.length >= 2) {
+                                containers = lists.slice(0, 2);
+                                break;
+                            }
+                        }
+                    }
+                    if (containers.length < 2) {
+                        const pops = Array.from(document.querySelectorAll('[role="dialog"], [class*="Popover"], [class*="Picker__"]')).slice(-3);
+                        return 'no-containers:' + pops.map(p => (p.className || '').toString().slice(0, 35) + '=' + (p.innerText || '').replace(/\\s+/g, ' ').slice(0, 60)).join(' || ');
+                    }
 
                     const pickIn = (container, val) => {
-                        const items = Array.from(container.querySelectorAll('.tiktok-timepicker-option-text, [role="option"], span, div'));
+                        const items = Array.from(container.querySelectorAll('.tiktok-timepicker-option-text, [role="option"], li, button, span, div'));
                         const hit = items.find(s => (s.innerText || s.textContent || '').trim() === val);
                         if (hit) {
                             hit.scrollIntoView({ block: 'center' });
                             hit.click();
                             if (hit.parentElement && hit.parentElement !== container) hit.parentElement.click();
+                            return true;
                         }
+                        return false;
                     };
-                    pickIn(containers[0], strHour);
-                    pickIn(containers[1], strMinute);
+                    const hOk = pickIn(containers[0], strHour);
+                    const mOk = pickIn(containers[1], strMinute);
                     document.body.click();
+                    return `picked:h=${hOk},m=${mOk}`;
                 """, str_hour, str_minute)
+                if isinstance(time_pick_info, str) and not time_pick_info.startswith("picked:h=True,m=True"):
+                    self.logger.info("tiktok_uploader: time picker debug: %s", time_pick_info[:300])
                 time.sleep(0.5)
             except Exception as exc:
                 self.logger.warning("tiktok_uploader: error setting schedule time: %s", exc)
