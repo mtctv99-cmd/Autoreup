@@ -466,6 +466,12 @@ class OverlayChunkWorker(StageWorkerBase):
                 stage_input.job_id, stage_input.chunk_index,
             )
             return render_config
+        if render_config.get("_global_subtitle_box_ready"):
+            logger.info(
+                "overlay_chunk: skip per-chunk subtitle detection for job %s chunk %d (global longest-segment boxblur)",
+                stage_input.job_id, stage_input.chunk_index,
+            )
+            return render_config
         if not remove_sub or not (stage_input.detection_segments or stage_input.segments):
             return render_config
 
@@ -566,9 +572,20 @@ class OverlayChunkWorker(StageWorkerBase):
         if not isinstance(profile_regions, list):
             profile_regions = []
         detected_regions = self._parse_blur_regions(job_data.get("watermark_blur_regions") or "[]")
+        global_sub_box: dict[str, Any] | None = None
+        raw_global_sub = job_data.get("subtitle_global_blur_region")
+        if raw_global_sub:
+            try:
+                parsed_box = json.loads(raw_global_sub)
+                if isinstance(parsed_box, dict) and int(parsed_box.get("w", 0)) >= 4 and int(parsed_box.get("h", 0)) >= 4:
+                    global_sub_box = parsed_box
+            except (TypeError, ValueError, json.JSONDecodeError):
+                global_sub_box = None
+
         remove_sub = bool(config.get("remove_sub", True))
         remove_watermark = bool(config.get("remove_watermark", True))
         once_erase = bool(config.get("_once_subtitle_erase"))
+        use_global_sub = bool(global_sub_box and remove_sub and not once_erase)
         logo_labels = ("logo", "ad_text", "watermark_logo")
 
         if once_erase:
@@ -582,13 +599,17 @@ class OverlayChunkWorker(StageWorkerBase):
             label = str(r.get("label", "")).lower()
             is_logo = label in logo_labels
             is_sub = label == "subtitle" or not label
-            if once_erase and is_sub:
+            if (once_erase or use_global_sub) and is_sub:
                 continue
             if is_sub and not remove_sub:
                 continue
             if is_logo and not remove_watermark:
                 continue
             active_detected.append(r)
+
+        if use_global_sub and global_sub_box is not None:
+            active_detected.append(global_sub_box)
+            config["_global_subtitle_box_ready"] = True
 
         config["blur_regions"] = [*profile_regions, *active_detected]
         if once_erase:

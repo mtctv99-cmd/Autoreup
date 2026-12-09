@@ -292,3 +292,63 @@ async def test_segment_sample_budget_spreads_across_segments(tmp_path: Path) -> 
     # cover most of the budget so segment transitions are actually sampled.
     assert len(sampled_segments) >= 12
     assert len(res) == 40
+
+
+def test_select_longest_segment_midpoints_picks_top_longest() -> None:
+    segments = [
+        {"abs_start_ms": 1000, "abs_end_ms": 2000, "text": "Ngắn"},
+        {"abs_start_ms": 5000, "abs_end_ms": 9000, "text": "Câu thoại rất dài số một để kiểm tra chiều ngang phụ đề"},
+        {"abs_start_ms": 15000, "abs_end_ms": 19000, "text": "Câu thoại rất dài số hai dài hơn nữa để đo khung boxblur"},
+        {"abs_start_ms": 25000, "abs_end_ms": 26000, "text": "Ừ"},
+        {"abs_start_ms": 30000, "abs_end_ms": 34000, "text": "Câu thoại dài số ba cũng rất dài"},
+    ]
+    mids = WatermarkVisionService.select_longest_segment_midpoints(segments, sample_count=3)
+    assert mids == [7.0, 17.0, 32.0]
+
+
+@pytest.mark.asyncio
+async def test_detect_global_subtitle_box_from_segments_merges_and_filters_noise(tmp_path: Path) -> None:
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"mp4")
+    f0 = tmp_path / "f0.jpg"
+    f1 = tmp_path / "f1.jpg"
+    f2 = tmp_path / "f2.jpg"
+    for f in (f0, f1, f2):
+        f.write_bytes(b"jpg")
+
+    ff = _FFmpeg(duration=120.0, size=(1280, 720))
+
+    def fake_ocr(path: str):
+        p = Path(path).name
+        if p == "f0.jpg":
+            # 1 dòng sub + 1 chữ bảng hiệu lẻ ở giữa ảnh
+            return [_ocr_box(220, 610, 600, 44, "sub line 1", 0.98), _ocr_box(50, 390, 120, 30, "noise", 0.9)], None
+        if p == "f1.jpg":
+            # Câu sub dài nhất (rộng từ 140 đến 1140)
+            return [_ocr_box(140, 612, 1000, 46, "very long subtitle line", 0.99)], None
+        return [_ocr_box(260, 608, 700, 42, "sub line 3", 0.97)], None
+
+    service = WatermarkVisionService(ffmpeg=ff, ocr=fake_ocr)
+
+    async def fake_extract(video_path: str, timestamps: list[float]):
+        return [f0, f1, f2]
+
+    service._extract_frames = fake_extract  # type: ignore[method-assign]
+    segments = [
+        {"abs_start_ms": 10000, "abs_end_ms": 14000, "text": "Câu dài 1 " * 6},
+        {"abs_start_ms": 30000, "abs_end_ms": 34000, "text": "Câu dài 2 " * 8},
+        {"abs_start_ms": 60000, "abs_end_ms": 64000, "text": "Câu dài 3 " * 7},
+    ]
+
+    box = await service.detect_global_subtitle_box_from_segments(
+        video_path=str(video), segments=segments, sample_count=3
+    )
+    assert box is not None
+    assert box["label"] == "subtitle"
+    assert box["inpaint_type"] == "boxblur"
+    # Phải bao trọn câu dài nhất (x: 140..1140, y: 608..658) + padding, không dính noise ở y=390
+    assert box["x"] <= 140
+    assert box["x"] + box["w"] >= 1140
+    assert box["y"] >= 580
+    assert not f0.exists() and not f1.exists() and not f2.exists()
+

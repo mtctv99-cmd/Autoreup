@@ -159,6 +159,7 @@ class STTWorker(StageWorkerBase):
                 "language": "vi",
             }
             logger.info("stt_worker: all chunks STT done for job %s, emitting to translate", output.job_id)
+            await self._detect_global_subtitle_box_if_needed(output.job_id)
             await self._queue_consumer.enqueue("queue:translate", item)
             try:
                 redis_client = getattr(self._blackboard, "redis", None) or getattr(self._blackboard, "_redis", None)
@@ -172,3 +173,83 @@ class STTWorker(StageWorkerBase):
                 logger.warning("stt_worker: failed to enqueue thumbnail for %s: %s", output.job_id, exc)
         else:
             logger.info("stt_worker: waiting for other chunks STT for job %s (reason: %s)", output.job_id, readiness.reason)
+
+    async def _detect_global_subtitle_box_if_needed(self, job_id: str) -> None:
+        """Sau khi STT xong toàn bộ chunk, chụp frame ở giữa 8 segment dài nhất để lấy 1 hộp boxblur cố định toàn video."""
+        try:
+            job_data = await self._blackboard.get_job_fields(job_id)
+            if not job_data:
+                return
+            if job_data.get("subtitle_global_blur_region"):
+                return
+            if job_data.get("subtitle_erase_done") == "true":
+                return
+            if (
+                job_data.get("subtitle_erase_skipped") == "true"
+                and job_data.get("subtitle_erase_reason") == "remove_sub_disabled"
+            ):
+                return
+            video_path = str(job_data.get("video_path") or "").strip()
+            if not video_path or not Path(video_path).exists():
+                return
+
+            redis_client = getattr(self._blackboard, "redis", None) or getattr(self._blackboard, "_redis", None)
+            if redis_client is not None:
+                claimed = await redis_client.set(f"subbox:computed:{job_id}", "1", nx=True, ex=86400)
+                if not claimed:
+                    return
+
+            num_chunks = int(job_data.get("num_chunks") or 0)
+            all_segments: list[dict[str, Any]] = []
+            for idx in range(num_chunks):
+                chunk_fields = await self._blackboard.get_chunk_fields(job_id, idx)
+                if not chunk_fields:
+                    continue
+                raw_segs = chunk_fields.get("segments")
+                if not raw_segs:
+                    continue
+                try:
+                    segs = json.loads(raw_segs)
+                except Exception:
+                    continue
+                try:
+                    chunk_offset_ms = float(chunk_fields.get("start_ms") or 0.0)
+                except (TypeError, ValueError):
+                    chunk_offset_ms = 0.0
+                for seg in segs if isinstance(segs, list) else []:
+                    if not isinstance(seg, dict):
+                        continue
+                    item = dict(seg)
+                    if item.get("abs_start_ms") is None and item.get("start_ms") is not None:
+                        try:
+                            item["abs_start_ms"] = chunk_offset_ms + float(item["start_ms"])
+                        except (TypeError, ValueError):
+                            pass
+                    if item.get("abs_end_ms") is None and item.get("end_ms") is not None:
+                        try:
+                            item["abs_end_ms"] = chunk_offset_ms + float(item["end_ms"])
+                        except (TypeError, ValueError):
+                            pass
+                    all_segments.append(item)
+
+            if not all_segments:
+                return
+
+            from sever.services.watermark_vision_service import WatermarkVisionService
+
+            box = await WatermarkVisionService().detect_global_subtitle_box_from_segments(
+                video_path=video_path,
+                segments=all_segments,
+                sample_count=8,
+            )
+            if box:
+                await self._blackboard.set_job_fields(
+                    job_id,
+                    {"subtitle_global_blur_region": json.dumps(box, ensure_ascii=False)},
+                )
+                logger.info(
+                    "stt_worker: saved global longest-segment subtitle box for job %s: %s",
+                    job_id, box,
+                )
+        except Exception as exc:
+            logger.warning("stt_worker: global subtitle box detection skipped for %s: %s", job_id, exc)

@@ -682,6 +682,152 @@ class WatermarkVisionService:
             for path in frame_paths:
                 path.unlink(missing_ok=True)
 
+    @staticmethod
+    def select_longest_segment_midpoints(
+        segments: list[dict[str, Any]],
+        *,
+        sample_count: int = 8,
+        min_gap_s: float = 2.0,
+    ) -> list[float]:
+        """Chọn mốc giữa (giây) của 5-10 segment STT có text dài nhất để chụp frame quét dải sub."""
+        candidates: list[tuple[int, float, float]] = []
+        for seg in segments:
+            if not isinstance(seg, dict):
+                continue
+            text = str(seg.get("text") or "").strip()
+            if not text:
+                continue
+            raw_start = seg.get("abs_start_ms") if seg.get("abs_start_ms") is not None else seg.get("start_ms")
+            raw_end = seg.get("abs_end_ms") if seg.get("abs_end_ms") is not None else seg.get("end_ms")
+            try:
+                start_ms = float(raw_start)
+                end_ms = float(raw_end)
+            except (TypeError, ValueError):
+                continue
+            dur_ms = end_ms - start_ms
+            if dur_ms < 400:
+                continue
+            mid_s = round((start_ms + end_ms) / 2000.0, 2)
+            if mid_s <= 0:
+                continue
+            candidates.append((len(text), dur_ms, mid_s))
+
+        if not candidates:
+            return []
+
+        # Ưu tiên câu dài nhất, phá hòa bằng thời lượng dài hơn.
+        candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        chosen: list[float] = []
+        for _, _, mid_s in candidates:
+            if len(chosen) >= sample_count:
+                break
+            if all(abs(mid_s - existing) >= min_gap_s for existing in chosen):
+                chosen.append(mid_s)
+
+        if len(chosen) < sample_count:
+            for _, _, mid_s in candidates:
+                if len(chosen) >= sample_count:
+                    break
+                if mid_s not in chosen:
+                    chosen.append(mid_s)
+
+        return sorted(chosen)
+
+    async def detect_global_subtitle_box_from_segments(
+        self,
+        *,
+        video_path: str,
+        segments: list[dict[str, Any]],
+        sample_count: int = 8,
+    ) -> dict[str, Any] | None:
+        """Chụp frame ở giữa 5-10 segment dài nhất sau STT, quét OCR và gộp ra 1 hộp sub dài nhất toàn video."""
+        if not video_path or not Path(video_path).exists():
+            return None
+        timestamps = self.select_longest_segment_midpoints(segments, sample_count=sample_count)
+        if not timestamps:
+            return None
+
+        width, height = await self._ffmpeg.get_dimensions(video_path)
+        if width <= 0 or height <= 0:
+            return None
+
+        frames = await self._extract_frames(video_path, timestamps)
+        if not frames:
+            return None
+
+        try:
+            per_frame_boxes: list[tuple[int, dict[str, Any]]] = []
+            min_y_sub = int(height * 0.50)
+            max_h_sub = int(height * 0.35)
+            for f_idx, frame_path in enumerate(frames):
+                boxes = self._detect_text_boxes(str(frame_path), width=width, height=height)
+                for b in boxes:
+                    bx = int(b.get("x", 0))
+                    by = int(b.get("y", 0))
+                    bw = int(b.get("w", 0))
+                    bh = int(b.get("h", 0))
+                    cy = by + bh / 2.0
+                    if bw < 12 or bh < 8 or bh > max_h_sub or cy < min_y_sub:
+                        continue
+                    per_frame_boxes.append((f_idx, {"x1": bx, "y1": by, "x2": bx + bw, "y2": by + bh, "cy": cy}))
+        finally:
+            for fp in frames:
+                fp.unlink(missing_ok=True)
+
+        if not per_frame_boxes:
+            return None
+
+        # Gom cụm theo trục Y để chọn dải phụ đề xuất hiện ổn định nhất (loại chữ poster/bảng hiệu xuất hiện 1 frame).
+        y_tol = max(24, int(height * 0.08))
+        clusters: list[dict[str, Any]] = []
+        for f_idx, box in per_frame_boxes:
+            placed = False
+            for cl in clusters:
+                if abs(box["cy"] - cl["avg_cy"]) <= y_tol:
+                    cl["boxes"].append(box)
+                    cl["frames"].add(f_idx)
+                    cl["avg_cy"] = sum(item["cy"] for item in cl["boxes"]) / len(cl["boxes"])
+                    placed = True
+                    break
+            if not placed:
+                clusters.append({"boxes": [box], "frames": {f_idx}, "avg_cy": box["cy"]})
+
+        min_hits = 2 if len(frames) >= 2 else 1
+        valid_clusters = [c for c in clusters if len(c["frames"]) >= min_hits]
+        if not valid_clusters:
+            return None
+
+        # Chọn cụm có số frame xuất hiện cao nhất; phá hòa bằng chiều ngang bao lớn nhất.
+        best = max(
+            valid_clusters,
+            key=lambda c: (
+                len(c["frames"]),
+                max(b["x2"] for b in c["boxes"]) - min(b["x1"] for b in c["boxes"]),
+            ),
+        )
+        pad_x = max(12, int(width * 0.015))
+        pad_y = max(8, int(height * 0.012))
+        x0 = max(0, min(b["x1"] for b in best["boxes"]) - pad_x)
+        y0 = max(0, min(b["y1"] for b in best["boxes"]) - pad_y)
+        x1 = min(width, max(b["x2"] for b in best["boxes"]) + pad_x)
+        y1 = min(height, max(b["y2"] for b in best["boxes"]) + pad_y)
+        if (x1 - x0) < 16 or (y1 - y0) < 12:
+            return None
+
+        logger.info(
+            "watermark vision: global longest-segment subtitle box detected (%d/%d frames) -> x=%d y=%d w=%d h=%d",
+            len(best["frames"]), len(frames), x0, y0, x1 - x0, y1 - y0,
+        )
+        return {
+            "x": x0,
+            "y": y0,
+            "w": x1 - x0,
+            "h": y1 - y0,
+            "sigma": 12,
+            "label": "subtitle",
+            "inpaint_type": "boxblur",
+        }
+
     def _sample_timestamps(self, duration: float, count: int | None = None) -> list[float]:
         n = count or self._sample_count
         return [round(duration * (i + 1) / (n + 1), 2) for i in range(n)]
