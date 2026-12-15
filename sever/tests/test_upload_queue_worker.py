@@ -2166,6 +2166,29 @@ def test_job_upload_status_waits_until_every_channel_manifest_is_done(tmp_path: 
     assert job[b"upload_state"] == b"done"
 
 
+def test_set_job_upload_state_heals_missing_status_when_all_manifests_done(tmp_path: Path) -> None:
+    from sever.core.enums import JobStatus
+    from sever.upload_queue.worker import UploadQueueWorker
+
+    redis = _FakeRedis()
+    base = tmp_path / "uq"
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base)
+
+    entry = base / "fb" / "done" / "job-missing_final"
+    entry.mkdir(parents=True)
+    manifest = {"job_id": "job-missing", "channel_id": "fb", "platform": "facebook"}
+    (entry / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    asyncio.run(redis.hset("job:job-missing", mapping={"upload_state": "done"}))
+    asyncio.run(redis.sadd("jobs:active", "job-missing"))
+
+    asyncio.run(worker._set_job_upload_state(manifest, "done", {"ok": True, "platform": "facebook"}))
+
+    job = asyncio.run(redis.hgetall("job:job-missing"))
+    assert job[b"status"] == JobStatus.UPLOADED.value.encode()
+    assert job[b"upload_state"] == b"done"
+    assert asyncio.run(redis.sismember("jobs:active", "job-missing")) in (0, False)
+
+
 def test_set_job_upload_state_skips_terminal_status_transition(tmp_path: Path) -> None:
     """Worker must not crash when re-classifying an already-uploaded job.
 

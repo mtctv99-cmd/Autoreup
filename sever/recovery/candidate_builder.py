@@ -897,6 +897,15 @@ class CandidateBuilder:
         runtime_state_raw = fields.get(
             "runtime_state", inferred_runtime_state
         )
+        # A stage marked failed/retry_scheduled must stay visible to recovery
+        # even when the job hash still carries a stale runtime_state=idle left
+        # by the last completed worker item. Otherwise build_candidate drops it
+        # below and exhausted stages sit at status=running forever.
+        if (
+            runtime_state_raw == RuntimeState.IDLE.value
+            and inferred_runtime_state == RuntimeState.FAILED.value
+        ):
+            runtime_state_raw = inferred_runtime_state
         if runtime_state_raw == "running":
             runtime_state_raw = RuntimeState.PROCESSING.value
         try:

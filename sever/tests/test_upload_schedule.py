@@ -271,3 +271,40 @@ def test_compact_channel_pending_preserves_series_order_across_episodes(tmp_path
     assert res_ep2["scheduled_time"] == "2026-11-03T18:00:00+07:00"
 
 
+def test_compact_channel_pending_keeps_upcoming_slot_inside_lead_window(tmp_path: Path) -> None:
+    import json
+    from zoneinfo import ZoneInfo
+    from sever.services.upload_schedule import compact_channel_pending
+
+    base = tmp_path / "uq"
+    p_dir = base / "ch1" / "pending"
+    p_dir.mkdir(parents=True)
+    window = {
+        "mode": "weekly",
+        "times": ["10:00", "18:00"],
+        "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+        "max_per_day": 2,
+        "timezone": "Asia/Ho_Chi_Minh",
+    }
+    items = [
+        ("j1", "2026-11-10T10:00:00+07:00"),
+        ("j2", "2026-11-10T18:00:00+07:00"),
+    ]
+    for jid, sched in items:
+        d = p_dir / jid
+        d.mkdir()
+        (d / "manifest.json").write_text(json.dumps({
+            "job_id": jid, "title": jid, "scheduled_time": sched, "upload_window": window,
+        }), encoding="utf-8")
+
+    tz = ZoneInfo("Asia/Ho_Chi_Minh")
+    # 09:30 local is 30m before the first slot; both manifests must stay put.
+    now_dt = datetime(2026, 11, 10, 9, 30, tzinfo=tz).astimezone(timezone.utc)
+    shifted = compact_channel_pending(base, "ch1", now_utc=now_dt)
+
+    assert shifted == 0
+    assert json.loads((p_dir / "j1" / "manifest.json").read_text(encoding="utf-8"))["scheduled_time"] == "2026-11-10T10:00:00+07:00"
+    assert json.loads((p_dir / "j2" / "manifest.json").read_text(encoding="utf-8"))["scheduled_time"] == "2026-11-10T18:00:00+07:00"
+
+
+

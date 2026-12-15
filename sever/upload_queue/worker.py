@@ -22,7 +22,7 @@ import redis.asyncio as aioredis
 from sever.config.static import get_max_concurrent_uploads, get_max_concurrent_api_uploads, get_max_concurrent_browser_uploads, get_observer_cleanup_enabled
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
-from sever.core.keys import browser_controller_commands_key, browser_profile_key
+from sever.core.keys import active_jobs_key, browser_controller_commands_key, browser_profile_key, pipeline_active_jobs_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import SettingsDB
 from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
@@ -2803,7 +2803,22 @@ class UploadQueueWorker(WorkerRuntimeBase):
             )
             return
         # Proper state transition via BlackboardClient, not raw hset.
-        if target_status is not None and current_status is not None:
+        if target_status is not None and current_status is None:
+            # Legacy/corrupt job hashes can be missing `status` (e.g. a prior
+            # recovery/import lost it). The transition matrix has no state to
+            # move from, but leaving the job statusless makes it invisible to
+            # cleanup/terminal logic forever once all manifests finish.
+            logger.warning(
+                "upload_queue: job %s missing status — healing to %s from aggregate upload_state=%s",
+                job_id, target_status.value, mapping.get("upload_state"),
+            )
+            mapping["status"] = target_status.value
+            try:
+                await self._blackboard.redis_client.srem(active_jobs_key(), job_id)
+                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
+            except Exception as exc:
+                logger.debug("upload_queue: active-set cleanup failed for %s: %s", job_id, exc)
+        elif target_status is not None and current_status is not None:
             # Skip transitions that are no-ops (already at target) or that would
             # leave a terminal status (uploaded / upload_failed). Re-picking up
             # an already-uploaded job — for example after an operator unstucks

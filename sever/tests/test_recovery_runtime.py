@@ -1056,6 +1056,30 @@ async def test_scan_blackboard_recovers_running_job_stage_without_runtime_state(
 
 
 @pytest.mark.asyncio
+async def test_scan_blackboard_recovers_failed_stage_when_stale_runtime_state_is_idle() -> None:
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "runtime_state": RuntimeState.IDLE.value,
+            "queue_state": QueueState.NONE.value,
+            "download_state": StageState.FAILED.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.item_id == "job-1"
+    assert candidate.stage == "download"
+    assert candidate.runtime_state == RuntimeState.FAILED
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["ready_for_upload", "uploading", "uploaded", "upload_failed"])
 async def test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job(status: str) -> None:
     redis = _FakeRedis()
