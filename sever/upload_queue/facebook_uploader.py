@@ -1706,6 +1706,28 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
     def _row_matches_slot(text: str, date: str, slot: str, slot_no_pad: str) -> bool:
         return bool(date and date in text and (slot in text or slot_no_pad in text))
 
+    def _load_scheduled_rows(self, page, attempts: int = 8, delay: float = 1.0) -> list[dict[str, str]]:
+        """Read Business Suite rows after lazy table render/scroll settles."""
+        rows: list[dict[str, str]] = []
+        for _ in range(max(1, attempts)):
+            try:
+                page.evaluate("""() => {
+                    window.scrollTo(0, document.documentElement.scrollHeight);
+                    for (const el of document.querySelectorAll('*')) {
+                        const st = getComputedStyle(el);
+                        if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 20) {
+                            el.scrollTop = el.scrollHeight;
+                        }
+                    }
+                }""")
+            except Exception:
+                pass
+            time.sleep(delay)
+            current = self._scheduled_rows(page)
+            if isinstance(current, list) and len(current) >= len(rows):
+                rows = current
+        return rows
+
     def _capture_scheduled_ids(self, page_target: str) -> set[str] | None:
         probe = None
         try:
@@ -1718,7 +1740,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 self._dismiss_all_popups()
             except Exception:
                 pass
-            rows = self._scheduled_rows(probe)
+            rows = self._load_scheduled_rows(probe, attempts=6)
             ids = {self._scheduled_post_id(row.get("url", "")) for row in rows} - {""}
             self._scheduled_before_snapshot = {
                 "ids": ids,
@@ -1750,7 +1772,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self._page.goto(sched_url, timeout=20000, wait_until="domcontentloaded")
             time.sleep(3)
             self._dismiss_all_popups()
-            rows = self._scheduled_rows(self._page)
+            rows = self._load_scheduled_rows(self._page)
 
             # Nhánh 1: Bảng Business Suite có link post_id -> đối chiếu chính xác theo post_id mới.
             has_any_post_id = any(self._scheduled_post_id(row.get("url", "")) for row in rows)

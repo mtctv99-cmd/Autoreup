@@ -310,3 +310,26 @@ def test_video_already_uploaded_public_ignores_slot_rows_without_caption_match()
     uploader._active_privacy = "public"
     uploader._active_scheduled_time = None
     assert uploader._video_already_uploaded("123", "Video moi chua tung dang") is None
+
+def test_verify_scheduled_posts_polls_lazy_table_until_row_renders(monkeypatch) -> None:
+    uploader = FacebookManifestUploader("profile")
+    uploader._page = MagicMock()
+    uploader._scheduled_before_ids = set()
+    uploader._scheduled_before_snapshot = {"ids": set(), "rows": ["bài cũ 12 tháng 12 10:00"]}
+    uploader._active_scheduled_time = "2026-12-13T10:00:00+07:00"
+    calls = {"n": 0}
+    def rows(page):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return [{"text": "bài cũ 12 tháng 12 10:00", "url": ""}]
+        return [
+            {"text": "bài cũ 12 tháng 12 10:00", "url": ""},
+            {"text": "thước phim của bạn 13 tháng 12 10:00", "url": ""},
+        ]
+    uploader._scheduled_rows = rows
+    uploader._dismiss_all_popups = lambda: None
+    monkeypatch.setattr("sever.upload_queue.facebook_uploader.time.sleep", lambda _: None)
+    assert uploader._verify_scheduled_posts("61593672740040", "Caption moi") == (
+        "https://business.facebook.com/latest/posts/scheduled_posts?asset_id=61593672740040"
+    )
+    assert calls["n"] >= 3
