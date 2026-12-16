@@ -49,6 +49,36 @@ async def test_download_adapter_short_bbdown_falls_back_to_ytdlp(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_download_worker_unavailable_content_is_permanent(tmp_path):
+    adapter = DownloadAdapter()
+    adapter._clean_output_dir = MagicMock()
+
+    async def unavailable_ytdlp(**kwargs):
+        raise RuntimeError("category=unavailable evidence=ERROR: Content unavailable or restricted")
+
+    adapter._download_bbdown = AsyncMock(return_value=None)
+    adapter._download_ytdlp = AsyncMock(side_effect=unavailable_ytdlp)
+    adapter._download_browser = AsyncMock(return_value=None)
+
+    with patch("sever.data.db.BilibiliAccountDB.list", return_value=[]), \
+         patch("sever.data.db.BilibiliAccountDB.get", return_value=None):
+        try:
+            await adapter.download_and_validate(
+                job_id="test-job-gone",
+                video_url="https://www.bilibili.com/video/BV1gone",
+                output_dir=str(tmp_path),
+                download_type="video",
+                cookie_path=None,
+                profile_id=None,
+                estimated_duration=3600.0,
+            )
+            raise AssertionError("expected unavailable download to fail")
+        except RuntimeError as exc:
+            assert "Bilibili content unavailable" in str(exc)
+            assert "download_category=unavailable" in str(exc)
+
+
+@pytest.mark.asyncio
 async def test_download_worker_permanent_error_marks_failed():
     worker = DownloadWorker.__new__(DownloadWorker)
     worker.stage = "download"

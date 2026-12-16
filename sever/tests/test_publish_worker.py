@@ -10,6 +10,7 @@ import pytest
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.keys import job_key
+from sever.core.stage_readiness import StageNotReadyError
 from sever.tests.test_blackboard import _FakeRedis
 from sever.services.publish_service import PublishService
 from sever.workers.publish_worker import PublishOutput, PublishOrderBlocked, PublishWorker
@@ -102,12 +103,18 @@ async def test_publish_worker_requires_final_video_file(tmp_path: Path) -> None:
     redis = _FakeRedis()
     await redis.hset(
         job_key("job-1"),
-        mapping={"final_video_path": str(tmp_path / "missing.mp4"), "target_channels": json.dumps(["yt-main"])},
+        mapping={
+            "final_video_path": str(tmp_path / "missing.mp4"),
+            "final_concat_state": "done",
+            "target_channels": json.dumps(["yt-main"]),
+        },
     )
     worker = _worker(redis)
     stage_input = await worker.load_input({"job_id": "job-1", "item_id": "job-1"})
 
-    with pytest.raises(FileNotFoundError, match="Final video file not found"):
+    # DONE final with a missing artifact defers for recovery rollback instead
+    # of terminal-failing the job from publish.
+    with pytest.raises(StageNotReadyError, match="final video file not found"):
         await worker.validate_preconditions(stage_input)
 
 

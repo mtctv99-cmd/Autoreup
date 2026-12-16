@@ -906,6 +906,23 @@ class CandidateBuilder:
             and inferred_runtime_state == RuntimeState.FAILED.value
         ):
             runtime_state_raw = inferred_runtime_state
+        elif (
+            runtime_state_raw == RuntimeState.IDLE.value
+            and inferred_runtime_state == RuntimeState.PROCESSING.value
+            and stage_state == StageState.RUNNING.value
+        ):
+            # runtime_state=idle is the normal residue left by the enqueue Lua
+            # (it is never written by StageWorkerBase), so it proves nothing on
+            # its own. Only a missing inflight lease means the running item is
+            # actually abandoned; with a live lease the item is still owned by
+            # a worker and must not be requeued under it.
+            inflight_item_id = (
+                job_id
+                if chunk_index is None and segment_index is None
+                else key
+            )
+            if not await self._blackboard.is_inflight_valid(stage, inflight_item_id):
+                runtime_state_raw = RuntimeState.PROCESSING.value
         if runtime_state_raw == "running":
             runtime_state_raw = RuntimeState.PROCESSING.value
         try:

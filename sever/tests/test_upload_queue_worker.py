@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -1791,6 +1792,79 @@ def test_manual_retry_exhausted_flag_still_parks_entry(tmp_path: Path) -> None:
     asyncio.run(worker.process_once())
     assert (failed_dir / "manifest.json").exists()
     assert not (base / "channel-x" / "pending" / "job-1_final").exists()
+
+@pytest.mark.asyncio
+async def test_youtube_upload_limit_schedules_retry_instead_of_parking_ordinary_video(tmp_path: Path, monkeypatch) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base, job_id="job-quota", platform="youtube")
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("profile_path", None)
+    manifest["content_type"] = "video"
+    manifest["series_key"] = "standalone"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    async def fake_upload(m: dict[str, object]) -> dict[str, object]:
+        return {
+            "ok": False,
+            "platform": "youtube",
+            "error": "YouTube upload failed: uploadLimitExceeded",
+            "error_code": "YOUTUBE_QUOTA_HOLD",
+        }
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+    # Keep the quota path hermetic: token/quota gates run before uploading.
+    import sever.upload_queue.worker as worker_module
+    original_can = worker_module.quota_budget.can_upload
+    monkeypatch.setattr(worker_module, "_youtube_token_ready", lambda m: True)
+    worker_module.quota_budget.can_upload = AsyncMock(return_value=(True, ""))
+    try:
+        processed = await worker.process_once()
+    finally:
+        worker_module.quota_budget.can_upload = original_can
+
+    assert processed == 1
+    failed_manifest = base / "channel-1" / "failed" / "job-quota_final" / "manifest.json"
+    assert failed_manifest.exists()
+    stored = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert stored.get("no_auto_retry") != "true"
+    assert stored.get("quota_hold_code") == "YOUTUBE_QUOTA_HOLD"
+    assert stored.get("next_attempt_at")
+    # next_attempt_at must be in the future (quota reset), not immediate.
+    assert datetime.fromisoformat(stored["next_attempt_at"].replace("Z", "+00:00")) > datetime.now(tz=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_youtube_quota_exceeded_persists_next_attempt_at(tmp_path: Path, monkeypatch) -> None:
+    redis = _FakeRedis()
+    base = tmp_path / "upload_queue"
+    entry_dir = _write_manifest(base, job_id="job-quota2", platform="youtube")
+    manifest_path = entry_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("profile_path", None)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    async def fake_upload(m: dict[str, object]) -> dict[str, object]:
+        return {"ok": False, "platform": "youtube", "error": "quotaExceeded"}
+
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=base, uploader=fake_upload)
+    import sever.upload_queue.worker as worker_module
+    original_can = worker_module.quota_budget.can_upload
+    monkeypatch.setattr(worker_module, "_youtube_token_ready", lambda m: True)
+    worker_module.quota_budget.can_upload = AsyncMock(return_value=(True, ""))
+    try:
+        processed = await worker.process_once()
+    finally:
+        worker_module.quota_budget.can_upload = original_can
+
+    assert processed == 1
+    failed_manifest = base / "channel-1" / "failed" / "job-quota2_final" / "manifest.json"
+    assert failed_manifest.exists()
+    stored = json.loads(failed_manifest.read_text(encoding="utf-8"))
+    assert stored.get("next_attempt_at")
+    assert stored.get("quota_hold_code") == "YOUTUBE_QUOTA_HOLD"
+
 
 def test_unverified_facebook_schedule_is_not_retried(tmp_path: Path) -> None:
     base = tmp_path / "uq"

@@ -851,8 +851,17 @@ class FFmpegRunner:
         duration = await self.get_duration(input_path)
         calc_timeout = max(600, int(duration * 2.0)) if duration > 0 else 1800
         calc_timeout = min(calc_timeout, _APPLY_SPEED_MAX_TIMEOUT)
-        async with _APPLY_SPEED_SEMA:
-            await self._run_command(cmd, timeout=calc_timeout)
+        try:
+            async with _APPLY_SPEED_SEMA:
+                await self._run_command(cmd, timeout=calc_timeout)
+        except BaseException:
+            # A killed encode must not leave a moov-less side file behind for
+            # a later retry to mistake for a usable artifact.
+            try:
+                os.unlink(tmp_output)
+            except OSError:
+                pass
+            raise
         if os.path.exists(tmp_output):
             os.replace(tmp_output, output_path)
         return True

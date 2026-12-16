@@ -58,6 +58,10 @@ class DownloadOutput:
     duration: float
 
 
+class StaticSlideshowError(RuntimeError):
+    """Downloaded video is a static-image slideshow, not motion footage."""
+
+
 class DownloadWorker(StageWorkerBase):
     """Worker download video — stage thứ 3 trong pipeline."""
 
@@ -65,6 +69,11 @@ class DownloadWorker(StageWorkerBase):
         "Bilibili VIP required",
         "VIP required",
         "bilibili_vip_required",
+        "static_image_video",
+        # Content is gone/private/geo-restricted: retrying other accounts or
+        # tiers cannot recreate it.
+        "Bilibili content unavailable",
+        "download_category=unavailable",
     )
 
     def __init__(self, *args, downloader: DownloadAdapter | None = None, **kwargs) -> None:
@@ -186,6 +195,41 @@ class DownloadWorker(StageWorkerBase):
                 "video_identity": stage_input.video_identity,
             }.items() if value is not None},
         )
+        from sever.config.static import get_skip_static_slideshow, get_static_vision_enabled
+        if get_skip_static_slideshow():
+            import asyncio as _asyncio
+            from sever.services.static_video_detector import detect as detect_static_video
+
+            detection = await _asyncio.to_thread(
+                detect_static_video,
+                str(result.video_path),
+                use_vision=get_static_vision_enabled(),
+            )
+            if detection.get("static"):
+                await self._blackboard.set_job_fields(
+                    stage_input.job_id,
+                    {
+                        "content_static_slideshow": "true",
+                        "static_video_median_diff": str(detection.get("median_diff")),
+                        "static_video_low_diff_fraction": str(detection.get("low_diff_fraction")),
+                        "static_video_reason": str(detection.get("reason") or ""),
+                        "static_video_vision": str(detection.get("vision_static")),
+                        "static_video_vision_reason": str(detection.get("vision_reason") or ""),
+                    },
+                )
+                logger.warning(
+                    "download_worker: static slideshow detected for job %s "
+                    "(median_diff=%s, low_diff_fraction=%s) — skipping pipeline",
+                    stage_input.job_id,
+                    detection.get("median_diff"),
+                    detection.get("low_diff_fraction"),
+                )
+                raise StaticSlideshowError(
+                    "static_image_video: frames are still images "
+                    f"(median_diff={detection.get('median_diff')}, "
+                    f"low_diff_fraction={detection.get('low_diff_fraction')})"
+                )
+
         video_path, duration = await self._apply_default_speed(result.video_path, job_id=stage_input.job_id)
         return DownloadOutput(
             job_id=stage_input.job_id,

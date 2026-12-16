@@ -114,19 +114,58 @@ class FinalConcatWorker(StageWorkerBase):
         if not stage_input.chunk_paths:
             raise ValueError(f"No overlay chunks for job {stage_input.job_id}")
 
+    def _concat_checkpoint_field(self, language: str) -> str:
+        return lang_field("final_concat_checkpoint_path", language)
+
+    async def _read_concat_checkpoint(
+        self, job_id: str, language: str
+    ) -> str | None:
+        """Return a reusable pre-speed concat artifact path, if persisted."""
+        try:
+            fields = await self._blackboard.get_job_fields(job_id)
+        except Exception:
+            return None
+        path = (fields.get(self._concat_checkpoint_field(language)) or "").strip()
+        if path and Path(path).is_file() and Path(path).stat().st_size > 0:
+            return path
+        return None
+
+    async def _persist_concat_checkpoint(
+        self, job_id: str, language: str, path: str
+    ) -> None:
+        try:
+            await self._blackboard.set_job_fields(
+                job_id, {self._concat_checkpoint_field(language): path}
+            )
+        except Exception as exc:
+            logger.warning(
+                "final_concat: could not persist concat checkpoint for %s (%s)",
+                job_id, type(exc).__name__,
+            )
+
     async def execute_stage(self, stage_input: FinalConcatInput) -> FinalConcatOutput:
         Path(stage_input.output_path).parent.mkdir(parents=True, exist_ok=True)
         # FFmpeg -movflags +faststart re-opens the output file at the end to shift
         # the moov atom.  Paths containing non-ASCII characters (Vietnamese, CJK)
         # can trigger "Unable to re-open ... output file for shifting data" with
         # static FFmpeg builds.  Encode to a temp path, then rename.
-        tmp_concat: str | None = str(Path(get_scratch_dir()) / f"sever-concat-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
+        checkpoint = await self._read_concat_checkpoint(stage_input.job_id, stage_input.language)
+        tmp_concat: str | None = None
+        if checkpoint:
+            # A previous attempt already concatenated successfully and failed
+            # later (e.g. in apply_speed). Reuse that artifact instead of
+            # re-running the whole concat on every retry.
+            tmp_concat = checkpoint
+        else:
+            tmp_concat = str(Path(get_scratch_dir()) / f"sever-concat-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
         tmp_speed: str | None = None
         target_src: str | None = tmp_concat
         try:
-            success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_concat, reencode=False)
-            if not success:
-                raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
+            if not checkpoint:
+                success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_concat, reencode=False)
+                if not success:
+                    raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
+                await self._persist_concat_checkpoint(stage_input.job_id, stage_input.language, tmp_concat)
 
             # Ap dung final_speed cau hinh tren channel dich neu khac 1.0
             desired_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
@@ -280,18 +319,29 @@ class FinalConcatWorker(StageWorkerBase):
                     tmp_speed = None
                 if target_src == tmp_concat:
                     tmp_concat = None
+                # The checkpoint artifact was consumed/moved; clear the pointer
+                # so a later retry does not reuse a missing path.
+                try:
+                    await self._blackboard.clear_job_fields(
+                        stage_input.job_id, [self._concat_checkpoint_field(stage_input.language)]
+                    )
+                except Exception:
+                    pass
             else:
                 raise RuntimeError(
                     f"Final concat produced no output file for job {stage_input.job_id} "
                     f"lang={stage_input.language} (target={target_src})"
                 )
         finally:
-            for p in (tmp_concat, tmp_speed):
-                if p:
-                    try:
-                        Path(p).unlink(missing_ok=True)
-                    except OSError:
-                        pass
+            # The checkpoint just persisted after a successful concat must
+            # survive a later failure (e.g. apply_speed) so the retry can
+            # reuse it instead of re-concatenating. Only clean the speed temp;
+            # a consumed checkpoint is moved away with target_src on success.
+            if tmp_speed:
+                try:
+                    Path(tmp_speed).unlink(missing_ok=True)
+                except OSError:
+                    pass
 
         return FinalConcatOutput(
             job_id=stage_input.job_id,
@@ -346,8 +396,11 @@ class FinalConcatWorker(StageWorkerBase):
                             if target.get("final_speed") is not None:
                                 from sever.config.runtime_settings import normalize_speed_config
                                 return float(normalize_speed_config(target)["final_speed"])
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "final_concat: channel final_speed lookup failed for job %s (%s); using render profile",
+                        job_id, type(exc).__name__,
+                    )
 
             profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
             from sever.config.runtime_settings import get_render_config

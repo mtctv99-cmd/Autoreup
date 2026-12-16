@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock
 import pytest
 
 from sever.core.hwaccel import HWAccelConfig
-from sever.services.overlay_render_service import OverlayPlan, OverlayRenderService
+from sever.services.overlay_render_service import (
+    OverlayPlan,
+    OverlayRenderError,
+    OverlayRenderService,
+    _classify_overlay_error,
+)
 
 
 def _service(monkeypatch, candidates: list[int], run_command: AsyncMock):
@@ -49,6 +54,34 @@ async def test_render_single_pass_tries_alternate_gpu_after_failure(monkeypatch)
 
     commands = [call.args[0] for call in run_command.await_args_list]
     assert [command[command.index("-gpu") + 1] for command in commands] == ["0", "1"]
+
+
+@pytest.mark.parametrize(
+    ("message", "category"),
+    [
+        ("NVENC capacity limit reached (all eligible GPU slots busy)", "nvenc_capacity"),
+        ("OpenEncodeSessionEx failed: incompatible client key (21)", "nvenc_session"),
+        ("Hardware encoder failed (x). CPU fallback disabled", "nvenc_session"),
+        ("FFmpeg timed out after 1200s", "ffmpeg_timeout"),
+        ("segment 137 cannot fit at tempo <= 1.25; shortage_ms=371", "tempo_unfit"),
+        ("Missing original vocals stem", "missing_artifact"),
+        ("some unexpected filter graph problem", "render_failed"),
+    ],
+)
+def test_classify_overlay_error_categories(message, category):
+    assert _classify_overlay_error(RuntimeError(message)) == category
+
+
+@pytest.mark.asyncio
+async def test_render_single_pass_raises_typed_category_on_last_gpu_failure(monkeypatch) -> None:
+    run_command = AsyncMock(side_effect=RuntimeError("OpenEncodeSessionEx failed: incompatible client key (21)"))
+    service = _service(monkeypatch, [1], run_command)
+
+    with pytest.raises(OverlayRenderError) as raised:
+        await service._render_single_pass("source.mp4", [], "out.mp4", {"subtitle": {"enabled": False}}, 1000)
+
+    assert raised.value.category == "nvenc_session"
+    assert "category=nvenc_session" in str(raised.value)
 
 
 @pytest.mark.asyncio

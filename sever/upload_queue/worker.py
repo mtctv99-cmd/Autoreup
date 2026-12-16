@@ -161,11 +161,15 @@ def _is_short_film_or_playlist_manifest(manifest: dict[str, Any]) -> bool:
     ))
 
 
+def _manifest_flag_true(manifest: dict[str, Any], key: str) -> bool:
+    return str(manifest.get(key) or "").strip().lower() in {"1", "true", "yes"}
+
+
 def _manifest_upload_held(
     manifest: dict[str, Any], holds: tuple[set[str], set[str]] | None, channel_id: str = ""
 ) -> bool:
     """A hold prevents claims/recovery without rewriting the entry or backoff."""
-    if any(str(manifest.get(key) or "").lower() in {"1", "true", "yes"}
+    if any(_manifest_flag_true(manifest, key)
            for key in ("no_auto_retry", "retry_exhausted")):
         return True
     if holds is None:
@@ -1554,7 +1558,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if other_episode is None or other_episode >= episode_number:
                 continue
             if other_dir.parent.name != "done":
-                if other_dir.parent.name == "failed" and str(other.get("retry_exhausted") or "").lower() == "true":
+                if other_dir.parent.name == "failed" and _manifest_flag_true(other, "retry_exhausted"):
                     continue
                 return True
 
@@ -1995,15 +1999,38 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     logger.warning("upload_queue: failed to persist YouTube quarantine in Redis for %s", manifest.get("channel_id"), exc_info=True)
             logger.error("upload_queue: quarantined YouTube target %s after explicit hard block (%s)", manifest.get("channel_id"), error_code)
         elif platform == "youtube" and (error_code == "YOUTUBE_QUOTA_HOLD" or "quotaexceeded" in err_msg or "uploadlimitexceeded" in err_msg or "quota hold" in err_msg):
-            if any(m in err_msg for m in ("quotaexceeded", "quota exceeded", "resource_exhausted")):
+            # Structured code wins: quota holds are retryable after the quota
+            # window resets, for every content type. The old uploadLimitExceeded
+            # branch parked ordinary videos forever with no_auto_retry=true.
+            is_upload_limit = (
+                error_code == "YOUTUBE_QUOTA_HOLD"
+                or "uploadlimitexceeded" in err_msg
+                or "upload limit exceeded" in err_msg
+            )
+            is_quota_exceeded = any(
+                m in err_msg for m in ("quotaexceeded", "quota exceeded", "resource_exhausted")
+            )
+            if is_quota_exceeded and not is_upload_limit:
                 await quota_budget.mark_exhausted(self._redis)
-                delay = quota_budget.seconds_to_reset()
-            elif "uploadlimitexceeded" in err_msg:
                 retry_manifest = self._read_manifest(final_dir)
+                retry_manifest["next_attempt_at"] = (
+                    datetime.now(tz=timezone.utc)
+                    + timedelta(seconds=quota_budget.seconds_to_reset())
+                ).isoformat()
+                retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
+                (final_dir / "manifest.json").write_text(
+                    json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            elif is_upload_limit:
+                retry_manifest = self._read_manifest(final_dir)
+                retry_manifest.pop("no_auto_retry", None)
                 if _is_short_film_or_playlist_manifest(retry_manifest):
                     retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=24 * 60 * 60)).isoformat()
                 else:
-                    retry_manifest["no_auto_retry"] = "true"
+                    retry_manifest["next_attempt_at"] = (
+                        datetime.now(tz=timezone.utc)
+                        + timedelta(seconds=quota_budget.seconds_to_reset())
+                    ).isoformat()
                 retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
                 (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
             else:
@@ -2219,7 +2246,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             except (OSError, json.JSONDecodeError):
                 continue
             if str(manifest.get("job_id") or "") == job_id:
-                return str(manifest.get("retry_exhausted") or "").lower() == "true"
+                return _manifest_flag_true(manifest, "retry_exhausted")
         return False
 
     async def _cleanup_after_upload(

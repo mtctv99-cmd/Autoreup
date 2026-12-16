@@ -157,6 +157,60 @@ async def test_final_concat_skips_speed_when_one(tmp_path: Path, monkeypatch: py
     assert len(speed_calls) == 0
 
 
+@pytest.mark.asyncio
+async def test_final_concat_reuses_checkpoint_after_speed_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sever.workers.final_concat_worker import FinalConcatInput
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    chunk0 = tmp_path / "chunk0.mp4"
+    chunk0.write_bytes(b"video")
+    out_video = tmp_path / "output.mp4"
+
+    concat_calls: list[str] = []
+    speed_attempts: list[str] = []
+
+    async def fake_concat(paths, out, reencode=False):
+        concat_calls.append(out)
+        Path(out).write_bytes(b"concatenated")
+        return True
+
+    async def flaky_apply_speed(in_path, speed, out_path):
+        speed_attempts.append(in_path)
+        if len(speed_attempts) == 1:
+            raise RuntimeError("speed boom")
+        Path(out_path).write_bytes(b"speeded")
+        return True
+
+    worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.concat_videos = AsyncMock(side_effect=fake_concat)
+    worker._ffmpeg.apply_speed = AsyncMock(side_effect=flaky_apply_speed)
+
+    async def fake_get_upload_target(cid):
+        return {"final_speed": 1.15}
+
+    monkeypatch.setattr("sever.workers.publish_bridge.get_upload_target", fake_get_upload_target)
+    await redis.hset(job_key("job-1"), mapping={"target_channels": '["chan-1"]', "download_speed": "1.0"})
+
+    stage_input = FinalConcatInput(
+        job_id="job-1",
+        chunk_paths=[str(chunk0)],
+        output_path=str(out_video),
+        language="vi",
+    )
+
+    with pytest.raises(RuntimeError, match="speed boom"):
+        await worker.execute_stage(stage_input)
+    assert len(concat_calls) == 1
+
+    # Retry: checkpoint artifact is reused; concat must NOT run again.
+    output = await worker.execute_stage(stage_input)
+    assert output.final_video_path == str(out_video)
+    assert out_video.read_bytes() == b"speeded"
+    assert len(concat_calls) == 1
+    assert len(speed_attempts) == 2
+
+
 # ---------------------------------------------------------------------------
 # Pipeline slot release tests
 # ---------------------------------------------------------------------------

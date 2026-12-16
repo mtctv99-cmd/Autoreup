@@ -1080,6 +1080,54 @@ async def test_scan_blackboard_recovers_failed_stage_when_stale_runtime_state_is
 
 
 @pytest.mark.asyncio
+async def test_scan_blackboard_recovers_running_stage_when_stale_idle_without_inflight() -> None:
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "runtime_state": RuntimeState.IDLE.value,
+            "queue_state": QueueState.NONE.value,
+            "download_state": StageState.RUNNING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    # Abandoned item: no inflight lease anywhere.
+    worker._blackboard.is_inflight_valid = AsyncMock(return_value=False)
+
+    candidates = await worker.scan_blackboard()
+
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.item_id == "job-1"
+    assert candidate.stage == "download"
+    assert candidate.runtime_state == RuntimeState.PROCESSING
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_skips_running_stage_with_idle_when_inflight_valid() -> None:
+    redis = _FakeRedis()
+    await redis.hset(
+        job_key("job-1"),
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "runtime_state": RuntimeState.IDLE.value,
+            "queue_state": QueueState.NONE.value,
+            "download_state": StageState.RUNNING.value,
+        },
+    )
+    await _register_job(redis)
+    worker = _worker(redis)
+    # Live item: a worker still owns it; recovery must not requeue underneath.
+    worker._blackboard.is_inflight_valid = AsyncMock(return_value=True)
+
+    candidates = await worker.scan_blackboard()
+
+    assert candidates == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["ready_for_upload", "uploading", "uploaded", "upload_failed"])
 async def test_scan_blackboard_skips_child_failures_for_upload_lifecycle_job(status: str) -> None:
     redis = _FakeRedis()
