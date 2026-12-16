@@ -23,7 +23,17 @@ from pathlib import Path
 import redis
 
 ROOT = Path.cwd() if (Path.cwd() / "sever").is_dir() else Path(__file__).resolve().parents[1]
-DB_PATH = Path(os.environ.get("SEVER_DB_PATH", ROOT / "data" / "sever.db"))
+def _default_db_path() -> Path:
+    explicit = os.environ.get("SEVER_DB_PATH")
+    if explicit:
+        return Path(explicit)
+    for rel in ("sever/data/sever.db", "data/sever.db"):
+        candidate = ROOT / rel
+        if candidate.is_file() and candidate.stat().st_size > 0:
+            return candidate
+    return ROOT / "sever/data/sever.db"
+
+DB_PATH = _default_db_path()
 BACKUP_ROOT = Path(os.environ.get("SEVER_BACKUP_DIR", ROOT.parent / "backups" / "automated"))
 
 
