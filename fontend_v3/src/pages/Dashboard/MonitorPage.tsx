@@ -21,13 +21,14 @@ import {
 } from "../../lib/icons";
 import {
   getWorkers,
-  getJobs,
+  getJobCounts,
   getQueueStats,
   getUploadQueue,
   getUploadProfiles,
   getHardwareMetrics,
 } from "../../lib/api";
-import type { WorkerInfo, Job, QueueEntry, UploadProfile, HardwareMetrics } from "../../lib/types";
+import type { JobCounts } from "../../lib/api";
+import type { WorkerInfo, QueueEntry, UploadProfile, HardwareMetrics } from "../../lib/types";
 
 /* ── Types ── */
 interface QueueStats {
@@ -54,7 +55,7 @@ interface ChannelStatItem {
 function MonitorPage() {
   const navigate = useNavigate();
   const [workers, setWorkers] = useState<WorkerInfo[]>([]);
-  const [allJobs, setAllJobs] = useState<Job[]>([]);
+  const [jobCounts, setJobCounts] = useState<JobCounts | null>(null);
   const [queueStats, setQueueStats] = useState<QueueStats>({});
   const [queueEntries, setQueueEntries] = useState<QueueEntry[]>([]);
   const [uploadProfiles, setUploadProfiles] = useState<UploadProfile[]>([]);
@@ -67,14 +68,14 @@ function MonitorPage() {
       setError(null);
       const [w, j, qs, qEntries, uProfiles, hw] = await Promise.all([
         getWorkers(),
-        getJobs({ page_size: 100 }),
+        getJobCounts().catch(() => null),
         getQueueStats().catch(() => ({})),
         getUploadQueue().catch(() => []),
         getUploadProfiles().catch(() => []),
         getHardwareMetrics().catch(() => null),
       ]);
       setWorkers(w as WorkerInfo[]);
-      setAllJobs(j as Job[]);
+      if (j) setJobCounts(j as JobCounts);
       setQueueStats((qs as QueueStats) ?? {});
       setQueueEntries((qEntries as QueueEntry[]) ?? []);
       setUploadProfiles((uProfiles as UploadProfile[]) ?? []);
@@ -94,14 +95,14 @@ function MonitorPage() {
       try {
         const [w, j, qs, qEntries, hw] = await Promise.all([
           getWorkers().catch((e) => { console.warn("Worker poll failed:", e); return null; }),
-          getJobs({ page_size: 100 }).catch(() => null),
+          getJobCounts().catch(() => null),
           getQueueStats().catch(() => null),
           getUploadQueue().catch(() => null),
           getHardwareMetrics().catch(() => null),
         ]);
         if (!active) return;
         if (w) setWorkers(w as WorkerInfo[]);
-        if (j) setAllJobs(j as Job[]);
+        if (j) setJobCounts(j as JobCounts);
         if (qs) setQueueStats((qs as QueueStats) ?? {});
         if (qEntries) setQueueEntries((qEntries as QueueEntry[]) ?? []);
         if (hw) setHardware(hw as HardwareMetrics);
@@ -124,10 +125,15 @@ function MonitorPage() {
     };
   }, [fetchData]);
 
-  const totalJobsCount = allJobs.length;
-  const runningJobsCount = allJobs.filter((j) => ["running", "downloading", "processing"].includes(j.status || "")).length;
-  const completedJobsCount = allJobs.filter((j) => ["completed", "ready_for_upload"].includes(j.status || "")).length;
-  const failedJobsCount = allJobs.filter((j) => ["failed", "error", "upload_failed"].includes(j.status || "")).length;
+  const totalJobsCount = jobCounts?.total ?? 0;
+  const runningCount = jobCounts?.running ?? 0;
+  const uploadingCount = jobCounts?.uploading ?? 0;
+  const runningJobsCount = runningCount + uploadingCount;
+  const completedJobsCount = (jobCounts?.uploaded ?? 0) + (jobCounts?.completed ?? 0) + (jobCounts?.ready_for_upload ?? 0);
+  const failedBaseCount = jobCounts?.failed ?? 0;
+  const uploadFailedCount = jobCounts?.upload_failed ?? 0;
+  const failedJobsCount = failedBaseCount + uploadFailedCount + (jobCounts?.error ?? 0);
+  const cancelledJobsCount = jobCounts?.cancelled ?? 0;
 
   /* Queue summary calculation */
   const queueSummary = useMemo(() => {
@@ -220,7 +226,7 @@ function MonitorPage() {
                 <span className="text-[11px] font-bold uppercase tracking-wider text-content-muted">Hardware & Resources</span>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {/* CPU */}
               <Card className="p-3 flex flex-col justify-between border-border/80 bg-surface/90 shadow-xs relative overflow-hidden">
                 <div className="flex items-center justify-between">
@@ -374,7 +380,9 @@ function MonitorPage() {
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-xl font-bold tracking-tight text-sky-600 dark:text-sky-400">{totalJobsCount}</span>
-                <span className="text-[10px] text-content-muted font-medium">registered</span>
+                <span className="text-[10px] text-content-muted font-medium">
+                  {cancelledJobsCount > 0 ? `${cancelledJobsCount} cancelled` : "registered"}
+                </span>
               </div>
             </Card>
 
@@ -388,12 +396,14 @@ function MonitorPage() {
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">{runningJobsCount}</span>
-                <span className="text-[10px] text-content-muted font-medium">active</span>
+                <span className="text-[10px] text-content-muted font-medium">
+                  {uploadingCount > 0 ? `${runningCount} run · ${uploadingCount} up` : "active"}
+                </span>
               </div>
             </Card>
 
             {/* Completed */}
-            <Card onClick={() => navigate("/jobs?status=completed")} className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-emerald-500/50 transition-all">
+            <Card onClick={() => navigate("/jobs?status=uploaded")} className="p-3 flex flex-col justify-between border-emerald-500/20 bg-emerald-500/5 shadow-xs relative overflow-hidden cursor-pointer hover:border-emerald-500/50 transition-all">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Completed</span>
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
@@ -402,7 +412,7 @@ function MonitorPage() {
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">{completedJobsCount}</span>
-                <span className="text-[10px] text-content-muted font-medium">processed</span>
+                <span className="text-[10px] text-content-muted font-medium">uploaded</span>
               </div>
             </Card>
 
@@ -416,7 +426,9 @@ function MonitorPage() {
               </div>
               <div className="mt-2 flex items-baseline gap-2">
                 <span className="text-xl font-bold tracking-tight text-rose-600 dark:text-rose-400">{failedJobsCount}</span>
-                <span className="text-[10px] text-content-muted font-medium">attention</span>
+                <span className="text-[10px] text-content-muted font-medium">
+                  {uploadFailedCount > 0 ? `${failedBaseCount} fail · ${uploadFailedCount} up` : "attention"}
+                </span>
               </div>
             </Card>
           </div>
@@ -556,6 +568,14 @@ function MonitorPage() {
                       >
                         {ch.pending} <span className="text-[8px] font-sans opacity-70">wait</span>
                       </span>
+                      {ch.failed > 0 && (
+                        <span
+                          className="font-bold text-rose-600 dark:text-rose-400"
+                          title="Failed"
+                        >
+                          {ch.failed} <span className="text-[8px] font-sans opacity-70">err</span>
+                        </span>
+                      )}
                     </div>
 
                     {hasActivity && (

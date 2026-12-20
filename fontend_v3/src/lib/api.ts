@@ -139,6 +139,43 @@ function getJobs(params?: GetJobsParams): Promise<Job[]> {
   return apiRequest(`/api/v2/jobs${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'items') as Job[]);
 }
 
+export interface JobCounts {
+  total: number;
+  running: number;
+  uploading: number;
+  uploaded: number;
+  completed: number;
+  ready_for_upload: number;
+  failed: number;
+  error: number;
+  upload_failed: number;
+  cancelled: number;
+}
+
+async function getJobTotal(status?: string): Promise<number> {
+  const sp = new URLSearchParams({ limit: '1' });
+  if (status) sp.set('status', status);
+  const res = await v2Request<{ total?: number }>(`/api/v2/jobs?${sp.toString()}`);
+  return typeof res?.total === 'number' ? res.total : 0;
+}
+
+async function getJobCounts(): Promise<JobCounts> {
+  const [total, running, uploading, uploaded, completed, ready_for_upload, failed, error, upload_failed, cancelled] =
+    await Promise.all([
+      getJobTotal(),
+      getJobTotal('running'),
+      getJobTotal('uploading'),
+      getJobTotal('uploaded'),
+      getJobTotal('completed'),
+      getJobTotal('ready_for_upload'),
+      getJobTotal('failed'),
+      getJobTotal('error'),
+      getJobTotal('upload_failed'),
+      getJobTotal('cancelled'),
+    ]);
+  return { total, running, uploading, uploaded, completed, ready_for_upload, failed, error, upload_failed, cancelled };
+}
+
 function getWorkerDetail(name: string): Promise<unknown> {
   return v2Request(`/api/v2/workers/${name}`);
 }
@@ -638,6 +675,7 @@ export {
   getApiKey,
   setApiKey,
   getJobs,
+  getJobCounts,
   getJobDetail,
   getWorkers,
   normalizeWorkerInfo,

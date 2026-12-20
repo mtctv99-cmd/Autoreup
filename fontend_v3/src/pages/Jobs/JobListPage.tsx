@@ -83,7 +83,7 @@ function JobListPage() {
       // Always read current state inside callback to avoid stale closure.
       // reset=true → page=1; otherwise use the latest page.
       const currentPage = reset ? 1 : page;
-      const result = await getJobs({ page: currentPage, page_size: pageSize } as any);
+      const result = await getJobs({ page: currentPage, page_size: pageSize, status: statusFilter || undefined });
       const data = result as Job[];
       if (reset) { setJobs(data); } else { setJobs((prev) => [...prev, ...data]); }
       setHasMore(data.length >= pageSize);
@@ -92,7 +92,7 @@ function JobListPage() {
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, statusFilter]);
 
   useEffect(() => {
     setPage(1);
