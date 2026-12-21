@@ -55,10 +55,10 @@ async def test_persist_vocals_preserves_stt_source_bytes_and_timeline(tmp_path):
     clean.write_bytes(b"separated voice")
     board = SimpleNamespace(get_job_fields=AsyncMock(return_value={"target_languages": "[\"vi\",\"en\"]"}),
         get_chunk_fields=AsyncMock(return_value={}), set_job_fields=AsyncMock(),
-        set_chunk_fields=AsyncMock())
+        set_chunk_fields=AsyncMock(), commit_audio_chunks=AsyncMock())
     service = AudioChunkService(board)
     await service.persist_chunks("job", 1, [str(original)], [0.0, 300.0], ["background.mp4"], [str(clean)])
-    fields = board.set_chunk_fields.await_args.args[2]
+    fields = board.commit_audio_chunks.await_args.args[1][0]
     assert fields["audio_segment_path"] == str(original)
     assert fields["original_vocals_path"] == str(clean)
     assert fields["chunk_start_ms"] == "0.0"

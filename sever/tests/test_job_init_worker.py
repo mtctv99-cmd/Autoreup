@@ -2,13 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
 import pytest
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
-from sever.core.keys import active_jobs_key, job_key, pipeline_active_jobs_key
+from sever.core.keys import active_jobs_key, chunk_key, inflight_key, job_key, pipeline_active_jobs_key
+from sever.core.revisions import lease_context
 from sever.core.url_utils import SourceType
 from sever.tests.test_blackboard import _FakeRedis
 from sever.workers.job_init_worker import (
@@ -36,6 +38,17 @@ def _worker_without_init(redis: _FakeRedis) -> JobInitWorker:
     worker.stage = "job_init"
     worker.queue_name = "queue:job_init"
     return worker
+
+
+@asynccontextmanager
+async def owned_job_init(redis, job):
+    lease = inflight_key('job_init', job)
+    await redis.set(lease, json.dumps({'lease_token': 'fixture-owner'}), ex=60)
+    ctx = lease_context.set((lease, 'fixture-owner'))
+    try:
+        yield
+    finally:
+        lease_context.reset(ctx)
 
 
 def test_job_init_worker_supported_download_types_are_explicit() -> None:
@@ -93,16 +106,17 @@ async def test_job_init_worker_video_without_bilibili_account_does_not_write_non
 
     monkeypatch.setattr("sever.workers.job_init_worker.BilibiliService", _BilibiliService)
 
-    output = await worker.execute_stage(
-        JobInitInput(
-            job_id="job-1",
-            job_data={
-                "status": initial_status,
-                "source_url": "https://www.bilibili.com/video/BV1s1421o7a1/",
-                "download_type": "video",
-            },
+    async with owned_job_init(redis, 'job-1'):
+        output = await worker.execute_stage(
+            JobInitInput(
+                job_id="job-1",
+                job_data={
+                    "status": initial_status,
+                    "source_url": "https://www.bilibili.com/video/BV1s1421o7a1/",
+                    "download_type": "video",
+                },
+            )
         )
-    )
     persist_output = JobInitOutput(job_id="job-1", source_type=output.source_type)
     await worker.persist_done(persist_output)
     # Seed job_init_state to RUNNING so _mark_stage_done CAS succeeds
@@ -139,9 +153,10 @@ async def test_pipeline_slot_claimed_on_video_job(monkeypatch) -> None:
 
     monkeypatch.setattr("sever.workers.job_init_worker.BilibiliService", _Bili)
 
-    await worker.execute_stage(
-        JobInitInput(job_id="j1", job_data={"status": JobStatus.PENDING.value, "source_url": "https://yt.com/v1", "download_type": "video"})
-    )
+    async with owned_job_init(redis, 'j1'):
+        await worker.execute_stage(
+            JobInitInput(job_id="j1", job_data={"status": JobStatus.PENDING.value, "source_url": "https://yt.com/v1", "download_type": "video"})
+        )
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"j1" in members
 
@@ -183,9 +198,10 @@ async def test_pipeline_blocks_at_capacity(monkeypatch) -> None:
 
     monkeypatch.setattr("sever.workers.job_init_worker.asyncio.sleep", _fake_sleep)
 
-    output = await worker.execute_stage(
-        JobInitInput(job_id="j-wait", job_data={"status": JobStatus.PENDING.value, "source_url": "https://yt.com/v2", "download_type": "video"})
-    )
+    async with owned_job_init(redis, 'j-wait'):
+        output = await worker.execute_stage(
+            JobInitInput(job_id="j-wait", job_data={"status": JobStatus.PENDING.value, "source_url": "https://yt.com/v2", "download_type": "video"})
+        )
     assert output.job_id == "j-wait"
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"j-wait" in members
@@ -287,6 +303,43 @@ async def test_smart_routing_queues_missing_suffix_publish_without_completing_jo
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:publish", 0, -1)]
     assert any(item.get("language") == "th" for item in queued)
     assert b"multi-publish" in await redis.smembers(active_jobs_key())
+
+
+@pytest.mark.asyncio
+async def test_smart_routing_reuses_cached_audio_chunks_without_requeue(tmp_path) -> None:
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    video = tmp_path / "source.mp4"
+    video.write_bytes(b"video" * 1000)
+    await redis.hset(job_key("cached-job"), mapping={
+        "status": JobStatus.RUNNING.value,
+        "title": "cached chunks test",
+        "video_path": str(video),
+        "metadata_state": StageState.DONE.value,
+        "download_state": StageState.DONE.value,
+        "watermark_state": StageState.DONE.value,
+        "subtitle_erase_skipped": "true",
+        "subtitle_erase_reason": "remove_sub_disabled",
+        "audio_chunk_state": StageState.FAILED.value,
+        "translate_state": StageState.PENDING.value,
+        "num_chunks": "2",
+        "target_languages": '["vi"]',
+    })
+    for index in range(2):
+        audio = tmp_path / f"audio_chunk_{index}.wav"
+        audio.write_bytes(b"audio")
+        await redis.hset(chunk_key("cached-job", index), mapping={
+            "audio_segment_path": str(audio),
+            "stt_state": StageState.PENDING.value,
+        })
+
+    await worker._route_video_job("cached-job")
+
+    stored = await redis.hgetall(job_key("cached-job"))
+    assert stored[b"audio_chunk_state"] == StageState.DONE.value.encode()
+    assert await redis.lrange("queue:audio_chunk", 0, -1) == []
+    queued_stt = [json.loads(item.decode()) for item in await redis.lrange("queue:stt", 0, -1)]
+    assert sorted(item["chunk_index"] for item in queued_stt) == [0, 1]
 
 
 @pytest.mark.asyncio
@@ -409,7 +462,71 @@ async def test_job_init_backpressure_waits_when_overlay_queue_saturated(monkeypa
 
     monkeypatch.setattr(asyncio, "sleep", fake_sleep)
 
-    await worker._wait_and_claim_pipeline_slot("job-backpressure")
+    await redis.hset(job_key("job-backpressure"), mapping={"status": "pending"})
+    async with owned_job_init(redis, 'job-backpressure'):
+        assert await worker._wait_and_claim_pipeline_slot("job-backpressure")
     assert call_count >= 1
     members = await redis.smembers(pipeline_active_jobs_key())
     assert b"job-backpressure" in members
+
+
+@pytest.mark.asyncio
+async def test_concurrent_job_init_claims_respect_pipeline_limit(monkeypatch):
+    redis = _FakeRedis()
+    first = _worker_without_init(redis)
+    second = _worker_without_init(redis)
+    await redis.set("sv2:pipeline:max_active_jobs", "1")
+    for job in ("first", "second"):
+        await redis.hset(job_key(job), mapping={"status": "pending"})
+    counts = 0
+    both_counted = asyncio.Event()
+
+    async def count():
+        nonlocal counts
+        counts += 1
+        if counts == 2:
+            both_counted.set()
+        await both_counted.wait()
+        return 0
+
+    for worker in (first, second):
+        worker._count_active_pipeline_jobs = count
+
+    async def stop_waiting(_):
+        first._running = second._running = False
+
+    monkeypatch.setattr("sever.workers.job_init_worker.asyncio.sleep", stop_waiting)
+    async def claim(worker, job):
+        async with owned_job_init(redis, job):
+            return await worker._wait_and_claim_pipeline_slot(job)
+
+    assert sum(await asyncio.gather(claim(first, 'first'), claim(second, 'second'))) == 1
+    assert len(await redis.smembers(pipeline_active_jobs_key())) == 1
+
+
+@pytest.mark.asyncio
+async def test_redis_lease_lookup_failure_does_not_release_parked_slot():
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    await redis.sadd(pipeline_active_jobs_key(), "job")
+    await redis.hset(job_key("job"), mapping={"status": "running", "translate_state": "failed"})
+    redis.scan = AsyncMock(side_effect=ConnectionError("Redis unavailable"))
+    assert await worker._count_active_pipeline_jobs() == 1
+    assert await redis.smembers(pipeline_active_jobs_key()) == {b"job"}
+
+
+@pytest.mark.asyncio
+async def test_count_active_pipeline_jobs_releases_terminal_failed_and_cooldown_slots() -> None:
+    import time
+
+    redis = _FakeRedis()
+    worker = _worker_without_init(redis)
+    await redis.sadd(pipeline_active_jobs_key(), "j-term", "j-fail", "j-cool", "j-live")
+    await redis.hset(job_key("j-term"), mapping={"status": "running", "recovery_terminal": "true"})
+    await redis.hset(job_key("j-fail"), mapping={"status": "running", "translate_state": "failed"})
+    await redis.hset(job_key("j-cool"), mapping={"status": "running", "download_state": "retry_scheduled", "stage_retry_at": str(time.time() + 120)})
+    await redis.hset(job_key("j-live"), mapping={"status": "running", "download_state": "running"})
+
+    count = await worker._count_active_pipeline_jobs()
+    assert count == 1
+    assert await redis.smembers(pipeline_active_jobs_key()) == {b"j-live"}

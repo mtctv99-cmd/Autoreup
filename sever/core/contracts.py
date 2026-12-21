@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -105,19 +107,78 @@ def normalize_target_languages(job_fields: dict[str, Any]) -> list[str]:
     return languages or ["vi"]
 
 
+_TRANSLATE_LANGUAGE_RE = re.compile(r"[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8})*")
+_LEGACY_TRANSLATE_LANGUAGES = ("vi", "en", "km", "th")
+
+
+def _translate_item_parts(item_id: str) -> tuple[str, str] | None:
+    """Parse job-owned translate IDs without collapsing chunk/segment IDs."""
+    job_id, separator, suffix = item_id.removeprefix("job:").partition(":")
+    if not job_id:
+        return None
+    if not separator or suffix == "translate":
+        return job_id, ""
+    language = suffix.removeprefix("translate:")
+    if _TRANSLATE_LANGUAGE_RE.fullmatch(language) and language not in PIPELINE_STAGES:
+        return job_id, language
+    return None
+
+
+def recovery_item_identity(stage: str, item_id: str) -> str:
+    """Canonicalize job-owned translate accounting; preserve other retry IDs."""
+    if stage.partition(":")[0] == "translate":
+        parts = _translate_item_parts(item_id)
+        if parts is not None:
+            return f"{parts[0]}:translate"
+    return item_id
+
+
+def recovery_item_aliases(
+    stage: str,
+    item_id: str,
+    *,
+    languages: Iterable[str] = (),
+) -> tuple[str, ...]:
+    """Return canonical-first accounting IDs for reads or atomic migration.
+
+    Translate includes bare/prefixed job IDs and historical language suffixes.
+    Pass configured languages to include lanes beyond the legacy defaults.
+    Coexisting attempt counters represent overlapping histories: preserve their
+    maximum rather than summing aliases. Non-translate accounting stays exact.
+    """
+    base, _, stage_language = stage.partition(":")
+    parts = _translate_item_parts(item_id) if base == "translate" else None
+    if parts is None:
+        return (item_id,)
+    job_id, item_language = parts
+    aliases = [f"{job_id}:translate", f"job:{job_id}:translate", job_id, f"job:{job_id}"]
+    for language in (*_LEGACY_TRANSLATE_LANGUAGES, stage_language, item_language, *languages):
+        if not _TRANSLATE_LANGUAGE_RE.fullmatch(language) or language in PIPELINE_STAGES:
+            continue
+        for identity in (f"{job_id}:{language}", f"{job_id}:translate:{language}"):
+            aliases.extend((identity, f"job:{identity}"))
+    return tuple(dict.fromkeys(aliases))
+
+
 def queue_item_identity(stage: str, payload: dict[str, Any]) -> str:
-    """Recover language identity from legacy final payloads with a bare ID."""
+    """Recover translate ownership and legacy final payload language identity."""
     item_id = str(payload.get("item_id") or "")
-    if stage.partition(":")[0] in {"final_concat", "publish"} and item_id:
-        language = str(payload.get("language") or "vi")
-        if not item_id.endswith(f":{language}"):
-            item_id = f"{item_id}:{language}"
+    if stage.partition(":")[0] == "translate":
+        return recovery_item_identity(stage, item_id)
+    if stage.partition(":")[0] in {"final_concat", "publish"}:
+        item_id = item_id or str(payload.get("job_id") or "")
+        if item_id:
+            language = str(payload.get("language") or "vi")
+            if not item_id.endswith(f":{language}"):
+                item_id = f"{item_id}:{language}"
     return item_id
 
 
 def stage_item_aliases(stage: str, item_id: str) -> set[str]:
     """Queue/lease aliases, preserving the exact final language lane."""
     base, _, language = stage.partition(":")
+    if base == "translate" and _translate_item_parts(item_id) is not None:
+        return set(recovery_item_aliases(stage, item_id))
     if base in {"final_concat", "publish"}:
         # Runtime callers may provide a bare stage with an already suffixed
         # queue identity. Job IDs themselves contain no colon.
@@ -217,6 +278,16 @@ QUEUE_ITEM_SCHEMAS = {
 }
 
 
+def normalize_audio_job_item(item: dict) -> dict:
+    validate_queue_item("audio_chunk", item)
+    if not isinstance(item["job_id"], str) or not item["job_id"] or not isinstance(item["item_id"], str):
+        raise ValueError("audio_chunk needs string job and item identifiers")
+    return {**{k: v for k, v in item.items() if k not in {
+        "chunk_index", "segment_index", "gap_index", "no_transcript_index", "language",
+        "_audio_queue_row", "_source_queue", "retry_count",
+    }}, "item_id": item["job_id"]}
+
+
 def validate_queue_item(stage: str, item: dict) -> dict:
     base_stage = stage.split(":", 1)[0]
     schema = QUEUE_ITEM_SCHEMAS.get(base_stage) or QUEUE_ITEM_SCHEMAS[stage]
@@ -229,7 +300,7 @@ def validate_queue_item(stage: str, item: dict) -> dict:
         if int_field in item:
             try:
                 int(item[int_field])
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 raise ValueError(
                     f"Queue item for {stage}: {int_field}={item[int_field]!r} must be coercible to int"
                 )

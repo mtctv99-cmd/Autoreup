@@ -57,6 +57,7 @@ class RecoveryCandidate:
     error_code: Optional[str] = None
     error_message: Optional[str] = None
     language: str = "vi"
+    observed_revision: str | None = None
 
 
 @dataclass

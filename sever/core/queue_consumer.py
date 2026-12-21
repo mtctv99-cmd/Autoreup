@@ -67,6 +67,10 @@ def _canonical_queue_item(stage: str | None, item: dict) -> dict:
     # so retries return to the queue the item was actually consumed from;
     # it must never be serialised into the payload either.
     item = {k: v for k, v in item.items() if k not in ("retry_count", "_source_queue")}
+    if base_stage == "audio_chunk":
+        from sever.core.contracts import normalize_audio_job_item
+
+        return normalize_audio_job_item(item)
     if base_stage == "stt":
         return {
             **item,
@@ -219,10 +223,14 @@ class QueueConsumerBase:
         if stage is not None:
             validate_queue_item(stage, item)
         item = _canonical_queue_item(stage, item)
-        if stage == "final_concat":
+        from sever.core.revisions import revision_context
+
+        if stage == "final_concat" or (stage is not None and revision_context.get()):
             from sever.core.blackboard import BlackboardClient
 
-            await BlackboardClient(self._redis).enqueue_stage_item(stage, item)
+            await BlackboardClient(self._redis).enqueue_stage_item(
+                stage, item, destination=queue_name if stage != "final_concat" else None,
+            )
             return
         serialised = json.dumps(item, sort_keys=True)
         async with self._redis.pipeline(transaction=True) as pipe:

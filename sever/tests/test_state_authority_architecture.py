@@ -20,6 +20,15 @@ TTS_SERVICE_PATH = REPO_ROOT / "services" / "tts_service.py"
 TTS_WORKER_PATH = REPO_ROOT / "workers" / "tts_worker.py"
 
 _ALLOWED_DIRECT_REDIS_MUTATIONS = {
+    # Blackboard remains the workflow write authority: this helper uses guarded
+    # Lua during revision-bound work, and HSET for ordinary unbound writes.
+    (BLACKBOARD_PATH, "_revision_write", "BlackboardClient", "hset"),
+    # Watcher owns its per-video activation lease (SET NX + TTL), preventing
+    # simultaneous queue activation; pipeline mutations still use Blackboard.
+    (REPO_ROOT / "services" / "watcher.py", "create_reup_job", "WatcherService", "set"),
+    # Thumbnail owns the global AI request slot lease, separate from job state
+    # and its per-job generation lock; release checks the exact owner token.
+    (REPO_ROOT / "workers" / "thumbnail_worker.py", "_acquire_image_gen_slot", None, "set"),
     # Observer terminal cleanup only clears its own alert deferral counter.
     (OBSERVER_WORKER_PATH, "cleanup_failed_jobs", "PipelineObserverWorker", "delete"),
     # Thumbnail owns its renewable generation lock, claim lease and cover metadata.
@@ -69,6 +78,7 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (BLACKBOARD_PATH, "srem", "BlackboardClient", "srem"),
     (BLACKBOARD_PATH, "sismember", "BlackboardClient", "sismember"),
     (BLACKBOARD_PATH, "redis_type", "BlackboardClient", "type"),
+    (WATCHER_STATE_PATH, "update_scan_metadata", "WatcherStateClient", "hset"),
     (WATCHER_STATE_PATH, "update_source_scan_time", "WatcherStateClient", "hset"),
     (WATCHER_STATE_PATH, "update_source_metadata", "WatcherStateClient", "hset"),
     (WATCHER_STATE_PATH, "register_source", "WatcherStateClient", "hset"),
@@ -96,6 +106,12 @@ _ALLOWED_DIRECT_REDIS_MUTATIONS = {
     (OBSERVER_WORKER_PATH, "store_alert", "PipelineObserverWorker", "lpush"),
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "set"),
     (RECOVERY_WORKER_PATH, "execute_recovery", "RecoveryWorker", "delete"),
+    # RecoveryWorker owns its transient scan cursor and pending-slice checkpoint keys.
+    (RECOVERY_WORKER_PATH, "_execute_candidate_batch", "RecoveryWorker", "set"),
+    (RECOVERY_WORKER_PATH, "_execute_candidate_batch", "RecoveryWorker", "hdel"),
+    (RECOVERY_WORKER_PATH, "scan_blackboard", "RecoveryWorker", "set"),
+    (RECOVERY_WORKER_PATH, "scan_blackboard", "RecoveryWorker", "hset"),
+    (RECOVERY_WORKER_PATH, "scan_blackboard", "RecoveryWorker", "hdel"),
     (REPO_ROOT / "startup" / "sanitize.py", "_scan_and_delete", None, "delete"),
     (REPO_ROOT / "startup" / "resume.py", "startup_resume", None, "set"),
     (REPO_ROOT / "startup" / "resume.py", "startup_resume", None, "delete"),

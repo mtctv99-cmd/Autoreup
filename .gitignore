@@ -72,6 +72,8 @@ docs/worker_migration_risk_report.md
 scripts/*
 !scripts/cleanup.sh
 !scripts/prune_redis_jobs.py
+!scripts/stability_117_redis.py
+!scripts/verify_stability_117.py
 
 # AI agent metadata
 *.rvf

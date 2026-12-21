@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import pytest_asyncio
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus, StageState
@@ -64,6 +66,7 @@ def _worker(redis: _FakeRedis) -> RecoveryWorker:
     worker._blackboard.reset_stage_state_for_recovery = AsyncMock(side_effect=concrete_blackboard.reset_stage_state_for_recovery)
     worker._blackboard.set_job_stage_state_cas = AsyncMock(side_effect=concrete_blackboard.set_job_stage_state_cas)
     worker._blackboard.schedule_stage_recovery = AsyncMock(side_effect=concrete_blackboard.schedule_stage_recovery)
+    worker._blackboard.clear_missing_queue_state = AsyncMock(side_effect=concrete_blackboard.clear_missing_queue_state)
     worker._blackboard.increment_retry_count = AsyncMock(side_effect=concrete_blackboard.increment_retry_count)
     worker._event_emitter = None
     worker._scan_interval = 30
@@ -272,6 +275,34 @@ async def test_scan_blackboard_includes_segment_scope_candidate() -> None:
 
 
 @pytest.mark.asyncio
+async def test_slow_segment_does_not_discard_job_candidates_or_starve_next_segment(monkeypatch) -> None:
+    redis = _FakeRedis()
+    await _register_job(redis, "job-download")
+    await _register_job(redis, "job-tts")
+    await redis.hset(job_key("job-download"), mapping={"download_state": "running", "runtime_state": "idle"})
+    slow, fast = (segment_key("job-tts", 0, index) for index in range(2))
+    for key in (slow, fast):
+        await redis.hset(key, mapping={"tts_state": "failed", "runtime_state": "failed", "current_stage": "tts"})
+    worker = _worker(redis)
+    worker._segment_scan_timeout = 0.01
+    build_candidate = worker._builder.build_candidate
+
+    async def build(key, *, stages):
+        if key == slow:
+            await asyncio.sleep(10)
+        return await build_candidate(key, stages=stages)
+
+    monkeypatch.setattr(worker._builder, "build_candidate", build)
+    try:
+        first = await asyncio.wait_for(worker.scan_blackboard(), timeout=0.5)
+    except TimeoutError:
+        first = []
+    assert any(c.job_id == "job-download" and c.stage == "download" for c in first)
+    second = await asyncio.wait_for(worker.scan_blackboard(), timeout=0.5)
+    assert any(c.item_id == fast and c.stage == "tts" for c in second)
+
+
+@pytest.mark.asyncio
 async def test_scan_blackboard_redoes_done_tts_when_audio_file_missing(tmp_path) -> None:
     redis = _FakeRedis()
     key = segment_key("job-1", 0, 1)
@@ -326,6 +357,39 @@ async def test_scan_blackboard_suppresses_downstream_artifacts_when_download_mis
     assert candidates[0].item_id == "job-1"
     assert candidates[0].stage == "download"
     assert candidates[0].error_code == "ArtifactMissing"
+
+
+@pytest_asyncio.fixture
+async def redis_pipeline():
+    fakeredis = pytest.importorskip("fakeredis.aioredis")
+    async with fakeredis.FakeRedis() as redis:
+        yield redis
+
+
+@pytest.mark.asyncio
+async def test_scan_blackboard_finds_missing_english_overlay_with_valid_vi(tmp_path, redis_pipeline) -> None:
+    redis = redis_pipeline
+    await _register_job(redis)
+    vi = tmp_path / "vi.mp4"
+    vi.write_bytes(b"video")
+    await redis.hset(job_key("job-1"), mapping={"target_languages": '["vi", "en"]', "watermark_state": "done", "video_path": str(vi)})
+    key = chunk_key("job-1", 0)
+    await redis.hset(key, mapping={
+        "overlay_chunk_state": "done", "overlay_chunk_path": str(vi), "translate_state:en": "done",
+        "overlay_chunk_state:en": "done", "overlay_chunk_path:en": str(tmp_path / "missing.mp4"),
+    })
+    worker = _worker(redis)
+    worker._ffmpeg = _MediaProbe()
+    candidates = await worker.scan_blackboard()
+    assert [(candidate.stage, candidate.language, candidate.error_code) for candidate in candidates] == [
+        ("overlay_chunk:en", "en", "ArtifactMissing"),
+    ]
+    await recovery_executor._execute_recovery(redis, worker._blackboard, None, RecoveryAction(
+        candidates[0], "rollback", "overlay_chunk:en", "artifact missing",
+    ))
+    assert await redis.hget(key, "overlay_chunk_state") == b"done"
+    assert await redis.hget(key, "overlay_chunk_state:en") == b"retry_scheduled"
+    assert json.loads(await redis.lpop("queue:overlay_chunk"))["language"] == "en"
 
 
 @pytest.mark.asyncio
@@ -1306,7 +1370,8 @@ async def test_scan_blackboard_skips_live_language_lane_segment_running() -> Non
 
 
 @pytest.mark.asyncio
-async def test_scan_blackboard_recovers_language_lane_chunk_queue_gap(tmp_path) -> None:
+@pytest.mark.parametrize('vi_already_queued', [False, True])
+async def test_scan_blackboard_recovers_language_lane_chunk_queue_gap(tmp_path, vi_already_queued) -> None:
     """A chunk whose only pending stage is a language lane
     (``overlay_chunk_state:th``) with no queue item and no inflight claim is a
     queue gap for the ``overlay_chunk:th`` lane — readiness must be probed
@@ -1344,6 +1409,11 @@ async def test_scan_blackboard_recovers_language_lane_chunk_queue_gap(tmp_path) 
         },
     )
     await _register_job(redis)
+    if vi_already_queued:
+        await redis.hset(job_key('job-1'), 'target_languages', '["vi", "th"]')
+        await redis.hset(key, 'overlay_chunk_state', 'pending')
+        await redis.rpush('queue:overlay_chunk', json.dumps({'job_id': 'job-1', 'chunk_index': 0,
+                                                         'item_id': key + ':vi', 'language': 'vi'}))
     worker = _worker(redis)
 
     candidates = await worker.scan_blackboard()
@@ -1515,7 +1585,7 @@ async def test_execute_recovery_requeues_retry_scheduled_item_missing_from_queue
 
     queued = [item.decode() for item in await redis.lrange("queue:publish", 0, -1)]
     assert len(queued) == 1
-    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1", "language": "vi"}
+    assert json.loads(queued[0]) == {"job_id": "job-1", "item_id": "job-1:vi", "language": "vi"}
     assert (await redis.hget(key, "publish_state")).decode() == StageState.RETRY_SCHEDULED.value
     assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
 
@@ -2380,7 +2450,7 @@ async def test_execute_recovery_redoes_done_missing_tts_artifact(tmp_path) -> No
 
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:tts", 0, -1)]
     assert queued == [{"job_id": "job-1", "item_id": "job:job-1:chunk:0:segment:1:vi", "chunk_index": 0, "segment_index": 1, "language": "vi"}]
-    assert (await redis.hget(key, "tts_state")).decode() == StageState.PENDING.value
+    assert (await redis.hget(key, "tts_state")).decode() == StageState.RETRY_SCHEDULED.value
     assert await redis.hget(key, "audio_path") is None
 
 
@@ -2740,7 +2810,7 @@ async def test_promote_from_dependency_clears_waiting_and_requeues_publish() -> 
 
     stored = await redis.hgetall(job_key("episode-2"))
     queued = [json.loads(item.decode()) for item in await redis.lrange("queue:publish", 0, -1)]
-    assert queued == [{"job_id": "episode-2", "item_id": "episode-2", "language": "vi"}]
+    assert queued == [{"job_id": "episode-2", "item_id": "episode-2:vi", "language": "vi"}]
     assert b"waiting_for_dependency" not in stored
     assert b"waiting_for_reason" not in stored
     assert b"waiting_for_job_id" not in stored

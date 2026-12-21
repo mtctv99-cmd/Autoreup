@@ -25,19 +25,26 @@ from sever.core.blackboard import BlackboardClient
 from __future__ import annotations
 
 import asyncio
+from bisect import bisect_right
+from dataclasses import asdict
 import json
 import logging
 import time
+from pathlib import Path
 from typing import List, Optional
+from uuid import uuid4
 
 import redis.asyncio as aioredis
 
-from sever.core.contracts import queue_item_identity, stage_item_aliases
+from sever.core.contracts import (
+    normalize_target_languages,
+    recovery_item_aliases,
+)
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, QUEUE_ITEM_SCHEMAS, SEGMENT_STAGES
 from sever.core.event_emitter import EventEmitter
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import queue_key
+from sever.core.keys import job_key, lang_field, stage_queue_keys
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.recovery.candidate_builder import (
     CandidateBuilder,
@@ -53,9 +60,9 @@ from sever.recovery.classifier import (
     ClassifierInput,
     classify,
 )
-from sever.recovery.models import RecoveryAction, RecoveryCandidate
+from sever.recovery.models import QueueState, RecoveryAction, RecoveryCandidate, RuntimeState
 from sever.recovery import recovery_executor
-from sever.recovery.snapshot import RecoverySnapshotBuilder
+from sever.recovery.snapshot import QueueIndex, RecoverySnapshotBuilder, read_queue_index
 
 logger = logging.getLogger(__name__)
 
@@ -87,17 +94,14 @@ class RecoveryWorker(WorkerRuntimeBase):
         self._event_emitter = event_emitter
         self._scan_interval = scan_interval
         self._ffmpeg = FFmpegRunner()
-        # Cache of queue item_ids, refreshed once per scan cycle. Without it
-        # every candidate calls queue_contains_item → LRANGE of the full
-        # queue (31k+ tts items) → O(N×M) per cycle — the worker spins at
-        # ~100% CPU and never completes a scan.
-        self._queue_cache: dict[str, set[str]] = {}
+        self._queue_cache: QueueIndex = {}
         self._active_jobs: set[str] = set()
         self._all_jobs: set[str] = set()
         # Watchdogs: the heartbeat thread keeps reporting "alive" even when the
         # scan loop is wedged inside a probe, so bound both levels.
         self._scan_timeout = 180.0
         self._candidate_timeout = 60.0
+        self._segment_scan_timeout = 30.0
 
     def _cached_job_is_active(self, job_id: str) -> bool:
         return job_id in self._active_jobs
@@ -106,43 +110,26 @@ class RecoveryWorker(WorkerRuntimeBase):
         return job_id in self._all_jobs
 
     async def _cached_queue_contains(self, stage: str, item_id: str) -> bool:
-        """O(1) queue membership from the per-cycle snapshot."""
-        base_stage = stage.split(":", 1)[0] if ":" in stage else stage
-        ids = self._queue_cache.get(base_stage)
-        if ids is None:
-            return False
-        return bool(stage_item_aliases(stage, item_id) & ids)
+        """Queue membership at the observed job revision using the cycle index."""
+        base = stage.partition(":")[0]
+        job_id = item_id.removeprefix("job:").partition(":")[0]
+        revision = self._queue_revisions.get((job_id, base)) if hasattr(self, "_queue_revisions") else None
+        if revision is None:
+            bb = getattr(self, "_blackboard", None)
+            fields = await bb.get_job_fields(job_id) if bb is not None else {}
+            revision = fields.get("revision:" + base, "0")
+            if hasattr(self, "_queue_revisions"):
+                self._queue_revisions[job_id, base] = revision
+        return await RecoverySnapshotBuilder(self._redis, self._blackboard if hasattr(self, "_blackboard") else None,
+                                             queue_cache=self._queue_cache).queue_contains_item(stage, item_id, revision)
 
     async def _refresh_queue_cache(self) -> None:
-        """Snapshot every stage queue's item_ids into a set for this cycle.
-
-        item_ids are normalised by stripping the ``:lang`` suffix, so a check
-        for ``job:x:chunk:1:segment:2`` also matches ``...:segment:2:vi``.
-        """
-        self._queue_cache = {}
-        for base_stage in QUEUE_ITEM_SCHEMAS:
-            raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
-            ids: set[str] = set()
-            for raw_item in raw_items:
-                item = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                try:
-                    payload = json.loads(item)
-                except json.JSONDecodeError:
-                    continue
-                item_id = queue_item_identity(base_stage, payload)
-                if not item_id:
-                    continue
-                ids.add(item_id)
-                ids.add(item_id.split(":", 1)[1] if item_id.startswith("job:") else "job:" + item_id)
-                # Chunk- and segment-scope queue items carry the language
-                # lane as a trailing ":vi"/":th" segment; the candidate id
-                # omits it. Without stripping, a queued overlay chunk looks
-                # missing and every scan cycle rolls it back to translate.
-                head, _, tail = item_id.rpartition(":")
-                if base_stage not in {"final_concat", "publish"} and head and tail and not tail.isdigit():
-                    ids.add(head)
-                    ids.add(head.split(":", 1)[1] if head.startswith("job:") else "job:" + head)
-            self._queue_cache[base_stage] = ids
+        """One read per physical queue; publish only a complete cycle index."""
+        self._queue_cache = {
+            physical: await read_queue_index(self._redis, physical, base)
+            for base in QUEUE_ITEM_SCHEMAS for physical in stage_queue_keys(base)
+        }
+        self._queue_revisions: dict[tuple[str, str], str] = {}
 
     @property
     def _builder(self) -> CandidateBuilder:
@@ -157,6 +144,97 @@ class RecoveryWorker(WorkerRuntimeBase):
     @_builder.setter
     def _builder(self, val: CandidateBuilder) -> None:
         object.__setattr__(self, "_cached_builder", val)  # noqa: B010
+
+    async def _retry_hold_ttl(self, candidate: RecoveryCandidate) -> int:
+        """Read translate hold aliases; return -1 for an existing persistent hold."""
+        if candidate.stage.partition(":")[0] != "translate":
+            return max(0, await self._redis.ttl(f"retry:hold:{candidate.item_id}"))
+        fields = await self._blackboard.get_job_fields(candidate.job_id)
+        if fields.get("translation_retry_at"):
+            return 0  # Provider probes have their own schedule and circuit breaker.
+        languages = normalize_target_languages(fields)
+        remaining = 0
+        for alias in recovery_item_aliases(candidate.stage, candidate.item_id, languages=languages):
+            key = f"retry:hold:{alias}"
+            ttl = await self._redis.ttl(key)
+            if ttl in {-1, 0} and await self._redis.exists(key):
+                if ttl == -1:
+                    return -1
+                ttl = 1  # An existing hold with less than one second still protects admission.
+            remaining = max(remaining, ttl)
+        return remaining
+
+    async def _replay_missing_audio_cache(self, job_id: str, fields: dict[str, str]) -> None:
+        if (fields.get("recovery_terminal_reason") != "operator_cached_downstream_review:audio_chunk_replay"
+                or fields.get("recovery_terminal") != "true"
+                or fields.get("recovery_terminal_stage") != "audio_chunk"
+                or fields.get("status") != "running"
+                or fields.get("audio_chunk_state") != "failed"
+                or fields.get("download_state") != "done" or fields.get("watermark_state") != "done"
+                or fields.get("audio_replay_source_dir") or fields.get("queue_state") not in (None, "", "none")
+                or fields.get("runtime_state") not in (None, "", "idle", "failed")):
+            return
+        if any(value not in ("", "pending") for key, value in fields.items()
+               if key.partition(":")[0] in {"stt_state", "translate_state", "tts_state", "overlay_chunk_state",
+                                             "final_concat_state", "publish_state", "upload_state"}):
+            return
+        if any(value for key, value in fields.items()
+               if key.startswith(("final_video_path", "uploaded_at", "upload_status", "manifest_path", "edit_revision"))):
+            return
+        try:
+            if int(fields.get("num_chunks", "0")) <= 0:
+                return
+        except ValueError:
+            return
+        output = Path(fields.get("output_dir", ""))
+        source = Path(fields.get("video_path", ""))
+        if (not output.is_absolute() or not output.is_dir() or not source.is_file()
+                or not source.resolve().is_relative_to(output.resolve())):
+            return
+        if any(p.name == job_id or p.name.startswith(job_id + "_")
+               for p in Path("data/upload_queue").glob(f"*/*/{job_id}*")):
+            return
+
+        fresh_dir = output / "revisions" / f"audio-replay-{uuid4().hex}"
+        if await self._blackboard.schedule_missing_audio_replay(job_id, fields, str(fresh_dir)):
+            logger.info("RecoveryWorker: queued isolated audio replay for job %s; previous cache retained", job_id)
+
+    async def _recover_job_holds(self) -> None:
+        # ponytail: pipeline over active jobs only; add a due-time index if this stops fitting the scan budget.
+        job_ids = sorted(await self._blackboard.get_active_job_ids())
+        pipe = self._redis.pipeline(transaction=False)
+        for job_id in job_ids:
+            pipe.hgetall(job_key(job_id))
+        now = time.time()
+        for job_id, raw in zip(job_ids, await pipe.execute()):
+            fields = {k.decode() if isinstance(k, bytes) else k: v.decode() if isinstance(v, bytes) else v
+                      for k, v in raw.items()}
+            if fields.get("audio_replay_source_dir"):
+                parked = fields.get("pipeline_slot_released") == "true"
+                reconcile = fields.get("status") == "interrupted" or not fields.get("audio_replay_admission")
+                if (parked or reconcile) and await self._blackboard.schedule_missing_audio_replay(
+                    job_id, fields, resume=reconcile,
+                ):
+                    logger.info("RecoveryWorker: restored parked audio replay for job %s", job_id)
+            if fields.get("error_code") == "CachedAudioReviewRequired":
+                await self._replay_missing_audio_cache(job_id, fields)
+                continue
+            if fields.get("error_code") not in {"TranslationProviderWait", "TranslationProviderProbeQueued"}:
+                continue
+            try:
+                if not 0 < float(fields.get("translation_retry_at") or 0) <= now:
+                    continue
+            except ValueError:
+                continue
+            candidate = RecoveryCandidate(
+                job_id, f"{job_id}:translate", "translate", QueueState.NONE, RuntimeState.IDLE,
+                0, 0, None, None, None,
+            )
+            decision = classify(await self._build_classifier_input(candidate))
+            if decision.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE and decision.translation_revision is not None:
+                await recovery_executor.execute_decision(
+                    self._redis, self._blackboard, self._event_emitter, decision, candidate,
+                )
 
     # ------------------------------------------------------------------
     # Main loop
@@ -197,87 +275,23 @@ class RecoveryWorker(WorkerRuntimeBase):
                 continue
 
             try:
+                await asyncio.wait_for(self._recover_job_holds(), timeout=self._candidate_timeout)
+            except Exception:
+                logger.exception("RecoveryWorker: job hold recovery pass failed")
+
+            try:
                 # A single stuck probe (ffprobe on a huge file, a wedged
                 # subprocess) used to freeze the whole loop for hours while the
                 # heartbeat kept reporting the worker alive. Bound every cycle.
+                scan_started = time.monotonic()
                 candidates = await asyncio.wait_for(
                     self.scan_blackboard(), timeout=self._scan_timeout,
                 )
                 logger.debug("RecoveryWorker scan found %d candidates", len(candidates))
 
-                cycle_counts: dict[str, int] = {
-                    "scanned": len(candidates),
-                    "skipped": 0,
-                    "requeue_same_stage": 0,
-                    "rollback_to_stage": 0,
-                    "defer": 0,
-                    "terminal_failure": 0,
-                    "cleanup_stale_queue": 0,
-                    "errors": 0,
-                }
-
-                for candidate in candidates:
-                    try:
-                        # Retry storm: skip candidates whose hold key is active.
-                        hold_key = f"retry:hold:{candidate.item_id}"
-                        hold_ttl = await asyncio.wait_for(self._redis.ttl(hold_key), timeout=5.0)
-                        if hold_ttl > 0:
-                            cycle_counts["skipped"] += 1
-                            logger.debug(
-                                "skip %s, hold active (%ds remaining)",
-                                candidate.item_id, hold_ttl,
-                            )
-                            continue
-
-                        clf_input = await asyncio.wait_for(
-                            self._build_classifier_input(candidate),
-                            timeout=self._candidate_timeout,
-                        )
-                        decision = classify(clf_input)
-                        self._bump_decision_counter(decision.decision_type, cycle_counts)
-                        await asyncio.wait_for(
-                            recovery_executor.execute_decision(
-                                self._redis,
-                                self._blackboard,
-                                self._event_emitter,
-                                decision,
-                                candidate,
-                            ),
-                            timeout=self._candidate_timeout,
-                        )
-                    except asyncio.TimeoutError:
-                        cycle_counts["errors"] += 1
-                        logger.warning(
-                            "RecoveryWorker: candidate %s timed out after %.0fs — skipping this cycle",
-                            candidate.item_id, self._candidate_timeout,
-                        )
-                    except Exception as exc:  # noqa: BLE001
-                        cycle_counts["errors"] += 1
-                        logger.error(
-                            "RecoveryWorker: error processing candidate item_id=%s: %s",
-                            candidate.item_id,
-                            exc,
-                            exc_info=True,
-                        )
-
-                cycle_has_activity = (
-                    cycle_counts["scanned"] > 0
-                    or cycle_counts["errors"] > 0
-                )
-                log_cycle = logger.info if cycle_has_activity else logger.debug
-                log_cycle(
-                    "RecoveryWorker cycle: scanned=%d skipped=%d requeue=%d rollback=%d "
-                    "defer=%d terminal=%d cleanup=%d errors=%d",
-                    cycle_counts["scanned"],
-                    cycle_counts["skipped"],
-                    cycle_counts["requeue_same_stage"],
-                    cycle_counts["rollback_to_stage"],
-                    cycle_counts["defer"],
-                    cycle_counts["terminal_failure"],
-                    cycle_counts["cleanup_stale_queue"],
-                    cycle_counts["errors"],
-                )
-
+                scan_seconds = time.monotonic() - scan_started
+                cycle_counts, phases = await self._execute_candidate_batch(candidates)
+                series_started = time.monotonic()
                 try:
                     await asyncio.wait_for(
                         self._reconcile_series_stalls(),
@@ -287,6 +301,10 @@ class RecoveryWorker(WorkerRuntimeBase):
                     logger.warning("RecoveryWorker: series reconcile timed out after %.0fs", self._candidate_timeout)
                 except Exception as exc:
                     logger.warning("RecoveryWorker: reconcile series stalls failed: %s", exc)
+
+                logger.info("RecoveryWorker cycle scan=%.3fs snapshot=%.3fs classify=%.3fs execute=%.3fs series=%.3fs progress=%s",
+                            scan_seconds, phases["snapshot"], phases["classify"], phases["execute"],
+                            time.monotonic() - series_started, cycle_counts)
 
                 try:
                     await asyncio.wait_for(
@@ -317,6 +335,58 @@ class RecoveryWorker(WorkerRuntimeBase):
             await asyncio.sleep(self._scan_interval)
 
         logger.info("RecoveryWorker stopped")
+
+    async def _execute_candidate_batch(self, candidates):
+        key = "sv2:recovery:execution_cursor"
+        ordered = sorted(candidates, key=lambda c: (c.stage, c.item_id))
+        ids = [(c.stage, c.item_id) for c in ordered]
+        raw = await asyncio.wait_for(self._redis.get(key), 5)
+        offset = bisect_right(ids, tuple(json.loads(raw))) if raw else 0
+        counts = dict.fromkeys(("scanned", "visited", "skipped", "requeue_same_stage", "rollback_to_stage",
+                                "defer", "terminal_failure", "cleanup_stale_queue", "errors"), 0)
+        counts["scanned"] = len(ordered)
+        phases = dict.fromkeys(("snapshot", "classify", "execute"), 0.0)
+        deadline = time.monotonic() + self._candidate_timeout
+        rotated = ordered[offset:] + ordered[:offset]
+        limit = getattr(self, "_candidate_batch", 64)
+        segments = [candidate for candidate in rotated if candidate.segment_index is not None]
+        others = [candidate for candidate in rotated if candidate.segment_index is None]
+        batch = (segments[:max(1, limit // 2)] + others + segments[max(1, limit // 2):])[:limit]
+        for candidate in batch:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            # Advance before probing so one repeatedly wedged item cannot starve the tail after restart.
+            await asyncio.wait_for(self._redis.set(key, json.dumps([candidate.stage, candidate.item_id])),
+                                   min(5, remaining))
+            counts["visited"] += 1
+            phase = "snapshot"
+            started = time.monotonic()
+            try:
+                async with asyncio.timeout(max(0, deadline - started)):
+                    hold_ttl = await self._retry_hold_ttl(candidate)
+                    if hold_ttl > 0 or hold_ttl == -1:
+                        counts["skipped"] += 1
+                        if candidate.segment_index is not None:
+                            await self._redis.hdel("sv2:recovery:segment_pending", candidate.item_id)
+                        continue
+                    clf_input = await self._build_classifier_input(candidate)
+                    phases[phase] += time.monotonic() - started
+                    phase, started = "classify", time.monotonic()
+                    decision = classify(clf_input)
+                    self._bump_decision_counter(decision.decision_type, counts)
+                    phases[phase] += time.monotonic() - started
+                    phase, started = "execute", time.monotonic()
+                    await recovery_executor.execute_decision(self._redis, self._blackboard, self._event_emitter,
+                                                             decision, candidate)
+            except Exception:
+                counts["errors"] += 1
+                logger.warning("RecoveryWorker: %s failed for %s", phase, candidate.item_id, exc_info=True)
+            finally:
+                phases[phase] += time.monotonic() - started
+            if candidate.segment_index is not None:
+                await asyncio.wait_for(self._redis.hdel("sv2:recovery:segment_pending", candidate.item_id), 5)
+        return counts, phases
 
     @staticmethod
     def _bump_decision_counter(decision_type: ClassifierDecisionType, counters: dict[str, int]) -> None:
@@ -479,13 +549,10 @@ class RecoveryWorker(WorkerRuntimeBase):
             except Exception as exc:  # noqa: BLE001
                 logger.warning("scan_blackboard: error reading job key %s -- %s", key, exc)
 
-        # Pre-filter chunks: only process chunks that have a non-done, non-pending stage
+        # DONE overlays still need reconciliation when their file disappears.
         chunk_candidates_keys: list[str] = []
-        _CHUNK_FILTER_FIELDS = [
-            "stt_state", "translate_state", "overlay_chunk_state",
-            "overlay_chunk_state:km", "overlay_chunk_state:th",
-            "queue_state", "runtime_state",
-        ]
+        lanes_by_job: dict[str, list[str]] = {}
+        chunk_filter_fields = ["queue_state", "runtime_state", "stt_state", "translate_state"]
         for ci in range(0, len(chunk_keys), 500):
             batch = chunk_keys[ci : ci + 500]
             active_batch = [k for k in batch if (not active_jobs or k.split(":")[1] in active_jobs)]
@@ -493,34 +560,39 @@ class RecoveryWorker(WorkerRuntimeBase):
                 continue
             pipe = self._redis.pipeline()
             if hasattr(pipe, "hmget"):
+                for jid in {key.split(":", 2)[1] for key in active_batch} - lanes_by_job.keys():
+                    lanes_by_job[jid] = normalize_target_languages(await self._blackboard.get_job_fields(jid))
                 for ck in active_batch:
-                    pipe.hmget(ck, _CHUNK_FILTER_FIELDS)
+                    lanes = lanes_by_job[ck.split(":", 2)[1]]
+                    pipe.hmget(ck, chunk_filter_fields + [
+                        lang_field(field, lang) for lang in lanes for field in ("overlay_chunk_state", "overlay_chunk_path")
+                    ])
                 results = await pipe.execute()
                 for ck, d in zip(active_batch, results):
-                    vals = [v.decode() if v else "" for v in d]
+                    vals = [v.decode() if isinstance(v, bytes) else (v or "") for v in d]
+                    queue_state, runtime_state, stt_state, translate_state, *overlays = vals
+                    overlay_pairs = list(zip(overlays[::2], overlays[1::2]))
+                    if any(state == "done" and (not path or not Path(path).is_file()) for state, path in overlay_pairs):
+                        chunk_candidates_keys.append(ck)
+                        continue
+                    stage_states = [stt_state, translate_state, *overlays[::2]]
                     # Include if any state is failed, retry_scheduled, running,
                     # or queue_state is queued.
                     dominated = {"done", "pending", "none", ""}
-                    if any(v not in dominated for v in vals):
+                    if any(v not in dominated for v in [queue_state, runtime_state, *stage_states]):
                         chunk_candidates_keys.append(ck)
                         continue
-                    # A stage sitting at "pending" with no queue item is exactly
-                    # the queue-gap case. The old filter dropped it, so a chunk
-                    # whose only unfinished stage was pending could never be
-                    # rescued and the job sat until the stuck monitor fired.
-                    queue_state = vals[_CHUNK_FILTER_FIELDS.index("queue_state")]
-                    stage_states = [
-                        vals[i] for i, name in enumerate(_CHUNK_FILTER_FIELDS)
-                        if name not in {"queue_state", "runtime_state"}
-                    ]
+                    # Pending without a queue item is a recoverable queue gap.
                     if queue_state != "queued" and "pending" in stage_states:
-                        is_in_queue = False
-                        for st in ("overlay_chunk", "translate", "stt"):
-                            if await self._cached_queue_contains(st, ck):
-                                is_in_queue = True
+                        pending = [stage for stage, state in zip(("stt", "translate"), (stt_state, translate_state))
+                                   if state == "pending"]
+                        pending.extend("overlay_chunk" if lane == "vi" else f"overlay_chunk:{lane}"
+                                       for lane, (state, _) in zip(lanes_by_job[ck.split(":", 2)[1]], overlay_pairs)
+                                       if state == "pending")
+                        for stage in pending:
+                            if not await self._cached_queue_contains(stage, ck):
+                                chunk_candidates_keys.append(ck)
                                 break
-                        if not is_in_queue:
-                            chunk_candidates_keys.append(ck)
             else:
                 chunk_candidates_keys.extend(active_batch)
 
@@ -542,52 +614,69 @@ class RecoveryWorker(WorkerRuntimeBase):
                 continue
             pipe = self._redis.pipeline()
             if hasattr(pipe, "hmget"):
+                for jid in {key.split(":", 2)[1] for key in active_batch} - lanes_by_job.keys():
+                    lanes_by_job[jid] = normalize_target_languages(await self._blackboard.get_job_fields(jid))
+                lane_fields = []
                 for sk in active_batch:
-                    pipe.hmget(
-                        sk,
-                        [
-                            "runtime_state",
-                            "tts_state",
-                            "audio_path",
-                            "audio_path:km",
-                            "audio_path:th",
-                        ],
-                    )
+                    lanes = lanes_by_job[sk.split(":", 2)[1]]
+                    fields = [(lang_field("tts_state", lang), lang_field("audio_path", lang)) for lang in lanes]
+                    lane_fields.append(fields)
+                    pipe.hmget(sk, [field for pair in fields for field in pair])
                 results = await pipe.execute()
-                for sk, d in zip(active_batch, results):
-                    rt, tts_st, a_vi, a_km, a_th = d
-                    rt_s = rt.decode() if rt else ""
-                    tts_s = tts_st.decode() if tts_st else ""
-                    # If audio exists or tts_state == done, skip immediately!
-                    if a_vi or a_km or a_th or tts_s == "done":
-                        continue
-                    # If already queued in tts, skip!
-                    if await self._cached_queue_contains("tts", sk):
+                for sk, fields, values in zip(active_batch, lane_fields, results):
+                    # A sibling's audio never proves all target lanes finished.
+                    if all(values[j] in {b"done", "done"} and values[j + 1] for j in range(0, len(fields) * 2, 2)):
                         continue
                     seg_candidates_keys.append(sk)
             else:
                 seg_candidates_keys.extend(active_batch)
 
-        for key in seg_candidates_keys:
-            try:
-                candidate = await self._builder.build_candidate(key, stages=SEGMENT_STAGES)
+        pending_key = "sv2:recovery:segment_pending"
+        pending = await self._redis.hgetall(pending_key)
+        if pending:
+            for raw in pending.values():
+                row = json.loads(raw)
+                row["queue_state"], row["runtime_state"] = QueueState(row["queue_state"]), RuntimeState(row["runtime_state"])
+                candidates.append(RecoveryCandidate(**row))
+        else:
+            segment_keys = sorted(seg_candidates_keys + gap_keys)
+            cursor_key = "sv2:recovery:segment_cursor"
+            last = await self._redis.get(cursor_key) or ""
+            offset = bisect_right(segment_keys, last.decode() if isinstance(last, bytes) else last)
+            collected = 0
+            deadline = time.monotonic() + getattr(self, "_segment_scan_timeout", 30.0)
+            for key in segment_keys[offset:] + segment_keys[:offset]:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                candidate = None
+                try:
+                    async with asyncio.timeout(remaining):
+                        candidate = await self._builder.build_candidate(key, stages=SEGMENT_STAGES)
+                except TimeoutError:
+                    await self._redis.set(cursor_key, key)
+                    break  # skip the wedged key for this rotation; retry on the next rotation
+                except Exception as exc:
+                    logger.warning("scan_blackboard: error reading segment key %s -- %s", key, exc)
                 if candidate is not None:
+                    # Write candidate before moving the cursor. Death between the two may repeat
+                    # discovery, but cannot drop work. Drain this slice before scanning the next.
+                    await self._redis.hset(pending_key, candidate.item_id, json.dumps(asdict(candidate)))
                     candidates.append(candidate)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("scan_blackboard: error reading seg key %s -- %s", key, exc)
-
-        for key in gap_keys:
-            try:
-                candidate = await self._builder.build_candidate(key, stages=SEGMENT_STAGES)
-                if candidate is not None:
-                    candidates.append(candidate)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("scan_blackboard: error reading gap key %s -- %s", key, exc)
+                    collected += 1
+                await self._redis.set(cursor_key, key)
+                if collected >= max(1, getattr(self, "_candidate_batch", 64) // 2):
+                    break
 
         deduped: dict[tuple[str, str], RecoveryCandidate] = {}
         for candidate in candidates:
             deduped[(candidate.stage, candidate.item_id)] = candidate
-        return self._filter_shadowed_candidates(list(deduped.values()))
+        filtered = self._filter_shadowed_candidates(list(deduped.values()))
+        kept = {(candidate.stage, candidate.item_id) for candidate in filtered}
+        for identity, candidate in deduped.items():
+            if candidate.segment_index is not None and identity not in kept:
+                await self._redis.hdel(pending_key, candidate.item_id)
+        return filtered
 
     def _filter_shadowed_candidates(
         self,
@@ -665,7 +754,9 @@ class RecoveryWorker(WorkerRuntimeBase):
 
         Enriches the candidate through a unified read-only recovery snapshot.
         """
-        snapshot = await RecoverySnapshotBuilder(self._redis, self._blackboard).build_for_candidate(candidate)
+        snapshot = await RecoverySnapshotBuilder(
+            self._redis, self._blackboard, queue_cache=getattr(self, "_queue_cache", None),
+        ).build_for_candidate(candidate)
 
         logger.debug(
             "classifier snapshot: item=%s stage=%s scope=%s status=%s active=%s state=%s "
@@ -685,6 +776,7 @@ class RecoveryWorker(WorkerRuntimeBase):
             snapshot.warnings,
         )
 
+        candidate.observed_revision = snapshot.job_fields.get(f"revision:{snapshot.stage.partition(':')[0]}", "0")
         return snapshot.to_classifier_input()
 
     # ------------------------------------------------------------------
@@ -727,9 +819,9 @@ class RecoveryWorker(WorkerRuntimeBase):
         self,
         candidate: RecoveryCandidate,
         reason: str,
-    ) -> None:
-        """Delegate to ``recovery_executor._mark_candidate_terminal_failure``."""
-        await recovery_executor._mark_candidate_terminal_failure(
+    ) -> bool:
+        """Return the executor's terminal-failure admission result."""
+        return await recovery_executor._mark_candidate_terminal_failure(
             self._redis, self._blackboard, candidate, reason
         )
 

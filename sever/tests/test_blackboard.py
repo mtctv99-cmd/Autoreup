@@ -87,10 +87,15 @@ class _FakeRedis:
         return removed
 
     async def scan_iter(self, match: str = "*", count: int = 100):
-        import fnmatch
-        for key in list(self._hashes.keys()):
-            if fnmatch.fnmatch(key, match):
-                yield key.encode() if isinstance(key, str) else key
+        cursor = 0
+        while True:
+            cursor, keys = await self.scan(cursor=cursor, match=match, count=count)
+            for key in keys:
+                self._purge_if_expired(key.decode())
+                if await self.exists(key.decode()):
+                    yield key
+            if cursor == 0:
+                break
 
     async def ltrim(self, key: str, start: int, stop: int) -> bool:
         lst = self._lists.get(key, [])
@@ -312,7 +317,228 @@ class _FakeRedis:
         return result
 
     async def eval(self, script: str, numkeys: int, *args):
+        if 'AUDIO_CHUNKS_COMMIT_V1' in script:
+            keys = args[:numkeys]
+            rest = args[numkeys:]
+            revision, token, payload, now, languages = rest[:5]
+            stt_payload = rest[5] if len(rest) > 5 else ''
+            has_stt = bool(token and stt_payload)
+            parent = self._hashes.get(keys[0], {})
+            if (parent.get('audio_chunk_state') != 'running' or parent.get('revision:audio_chunk', '0') != revision
+                    or parent.get('target_languages', '') != languages or parent.get('num_chunks', '0') != '0'
+                    or parent.get('recovery_terminal') == 'true'):
+                return 0
+            lease_key = keys[-2] if has_stt else keys[-1]
+            if token:
+                owner = await self.get(lease_key)
+                if not owner or json.loads(owner).get('lease_token') != token:
+                    return 0
+            rows = json.loads(payload)
+            chunk_keys = keys[1:-(2 if has_stt else 1)] if token else keys[1:]
+            if len(rows) != len(chunk_keys) or any([await self.exists(key) for key in chunk_keys]):
+                return 0
+            for key, row in zip(chunk_keys, rows):
+                await self.hset(key, mapping=row)
+            await self.hset(keys[0], mapping={'num_chunks': str(len(rows)), 'updated_at': now})
+            if token:
+                await self.hset(keys[0], 'audio_chunk_state', 'done')
+            if has_stt:
+                stt_rows = json.loads(stt_payload)
+                stt_rev = parent.get('revision:stt')
+                for key, item in zip(chunk_keys, stt_rows):
+                    if stt_rev is not None:
+                        item['revision'] = stt_rev
+                    await self.rpush(keys[-1], json.dumps(item, sort_keys=True))
+                    await self.hset(key, 'queue_state', 'queued')
+            return 1
+        if "CLAIM_UNPARKED_INFLIGHT_V1" in script:
+            key, parent, slots, data, ttl, guard, stage, revision, job, admission = args
+            fields = self._hashes.get(parent, {})
+            if guard == "1" and fields.get("pipeline_slot_released") == "true":
+                return 0
+            if stage == "audio_chunk" and fields.get("audio_replay_source_dir"):
+                if (fields.get("revision:audio_chunk", "0") != revision
+                        or fields.get("audio_replay_admission", "") != admission or not await self.sismember(slots, job)
+                        or fields.get("status") != "running"
+                        or fields.get("audio_chunk_state") not in {"pending", "retry_scheduled"}):
+                    return 0
+            result = await self.set(key, data, nx=True, ex=ttl)
+            if result and parent in self._hashes:
+                await self.hincrby(parent, "pipeline_lease_seq")
+            return result
+        if "PARK_PIPELINE_SLOT_V1" in script:
+            parent, slot, job, expected, generation, finished, parked_at = args
+            fields = self._hashes.get(parent)
+            if fields is None and finished != "1":
+                return 0
+            if any((fields or {}).get(k, "") != v for k, v in json.loads(expected).items()):
+                return 0
+            if (fields or {}).get("pipeline_lease_seq", "") != generation:
+                return 0
+            if fields is not None and finished != "1":
+                fields["pipeline_slot_released"] = "true"
+                if fields.get("audio_replay_source_dir"):
+                    fields["audio_replay_parked_at"] = parked_at
+            return await self.srem(slot, job)
+        if "CLAIM_PIPELINE_SLOT_V2" in script:
+            key, parent, primary, legacy, lease, job, limit, status, revision, token = args
+            owner = await self.get(lease)
+            if not owner or json.loads(owner).get("lease_token") != token:
+                return -1
+            fields = self._hashes.get(parent, {})
+            if (fields.get("status") != status or status not in {"pending", "running", "waiting_retry", "interrupted"}
+                    or fields.get("revision:job_init", "0") != revision):
+                return -1
+            for limit_key in (primary, legacy):
+                try:
+                    limit = max(1, int(await self.get(limit_key)))
+                    break
+                except (ValueError, TypeError):
+                    pass
+            if not await self.sismember(key, job):
+                if len(await self.smembers(key)) >= limit:
+                    return 0
+                await self.sadd(key, job)
+            await self.hdel(parent, "pipeline_slot_released")
+            return 1
+        if "WORKER_FAIL_JOB_V1" in script:
+            if numkeys != 4:
+                return 0
+            parent, active, slots, lease, revision_field, revision, job_id, payload, token = args
+            claim = await self.get(lease)
+            fields = self._hashes.get(parent, {})
+            if not claim or json.loads(claim).get("lease_token") != token:
+                return 0
+            if fields.get(revision_field, "0") != revision or fields.get("status") not in {"running", "waiting_retry", "pending"}:
+                return 0
+            await self.hset(parent, mapping={**json.loads(payload), "status": "failed"})
+            await self.srem(active, job_id)
+            await self.srem(slots, job_id)
+            return 1
+        if "FINAL_COMPLETE_V1" in script:
+            job, slots, lease, token, revision, field, languages, final_fields, job_id = args
+            raw = await self.get(lease)
+            fields = self._hashes.get(job, {})
+            if not raw or json.loads(raw).get("lease_token") != token:
+                return 0
+            if fields.get("revision:final_concat", "0") != revision or fields.get(field) != "running":
+                return 0
+            await self.hset(job, field, "done")
+            if fields.get("target_languages", "") == languages and all(fields.get(key) == "done" for key in json.loads(final_fields)):
+                await self.srem(slots, job_id)
+            return 1
+        if "STAGE_LEASE_UPDATE_V1" in script:
+            key, token, ttl = args
+            raw = await self.get(key)
+            if not raw or json.loads(raw).get("lease_token") != token:
+                return 0
+            return await (self.expire(key, int(ttl)) if ttl else self.delete(key))
+        if numkeys == 3 and any(mark in script for mark in (
+            "QUALITY_REVISION_ENQUEUE_V1", "QUALITY_REVISION_WRITE_V1", "QUALITY_REVISION_CAS_V1",
+        )):
+            raw = await self.get(args[2])
+            token_index = 9 if "QUALITY_REVISION_ENQUEUE_V1" in script else 6 if "QUALITY_REVISION_WRITE_V1" in script else 8
+            if not raw or json.loads(raw).get("lease_token") != args[token_index]:
+                return -2 if "QUALITY_REVISION_ENQUEUE_V1" in script else 0
+            args = args[:2] + args[3:token_index] + args[token_index + 1:]
+        if "QUALITY_REVISION_ENQUEUE_V1" in script:
+            queue, job, payload, owner_field, owner_revision, target_field, stage, push = args
+            fields = self._hashes.get(job, {})
+            if owner_revision and fields.get(owner_field, "0") != owner_revision:
+                return -2
+            data = json.loads(payload)
+            if "revision" in data and str(data["revision"]) != fields.get(target_field, "0"):
+                return -2
+            if stage == "final_concat" and fields.get("recovery_terminal") == "true":
+                return -1
+            data["revision"] = fields.get(target_field, "0")
+            encoded = json.dumps(data, sort_keys=True)
+            await self.lrem(queue, 0, encoded)
+            return await (self.lpush(queue, encoded) if push == "LPUSH" else self.rpush(queue, encoded))
+        if "QUALITY_REVISION_WRITE_V1" in script:
+            job, target, field, revision, payload = args
+            if self._hashes.get(job, {}).get(field, "0") != str(revision):
+                return 0
+            await self.hset(target, mapping=json.loads(payload))
+            return 1
+        if "QUALITY_REVISION_CAS_V1" in script:
+            job, target, revision_field, revision, field, expected, value, *optional = args
+            if self._hashes.get(job, {}).get(revision_field, "0") != str(revision):
+                return 0
+            if (field == "final_concat_state" or field.startswith("final_concat_state:")) and value == "running" and self._hashes.get(job, {}).get("recovery_terminal") == "true":
+                return 0
+            if self._hashes.get(target, {}).get(field, "") != expected:
+                return 0
+            await self.hset(target, mapping={field: value, **({"updated_at": optional[-1]} if optional else {})})
+            return 1
+        if "QUALITY_EDIT_SEGMENT_V1" in script:
+            keys, values = args[:numkeys], args[numkeys:]
+            job, target, history = keys[:3]
+            current = int(self._hashes.get(job, {}).get("edit_revision", "0"))
+            if current != int(values[0]):
+                return -1
+            for stage in json.loads(values[2]):
+                await self.hincrby(job, "revision:" + stage)
+            await self.hset(job, mapping={"edit_revision": str(current + 1)})
+            await self.rpush(history, values[3])
+            await self.hset(target, mapping=json.loads(values[1]))
+            for key, payload in zip(keys[3:], values[4:]):
+                await self.hset(key, mapping=json.loads(payload))
+            return current + 1
         # Support basic lock evaluation and thumbnail processing list recovery
+        if "WATCHER_POLICY_LANE_RESERVATION_V1" in script:
+            lane_count = numkeys // 3
+            lane_keys = list(args[:lane_count])
+            target_keys = list(args[lane_count:lane_count * 2])
+            alias_keys = list(args[lane_count * 2:numkeys])
+            candidates = list(args[numkeys:numkeys + lane_count])
+            requested_targets = list(args[numkeys + lane_count:numkeys + lane_count * 2])
+            ttl = int(args[numkeys + lane_count * 2])
+            reservation_ttl = int(args[numkeys + lane_count * 2 + 1]) if len(args) > numkeys + lane_count * 2 + 1 else 0
+            for key, target_key, alias_key, requested in zip(lane_keys, target_keys, alias_keys, requested_targets):
+                self._purge_if_expired(key)
+                self._purge_if_expired(target_key)
+                self._purge_if_expired(alias_key)
+                current = self._strings.get(key)
+                current_targets = self._strings.get(target_key)
+                if current_targets is not None and current_targets != str(requested):
+                    return [b"conflict", b"destination set differs"]
+                if current is not None and self._strings.get(alias_key) not in (None, current):
+                    return [b"conflict", b"active alias differs"]
+            reserved = []
+            for key, target_key, alias_key, candidate, requested in zip(lane_keys, target_keys, alias_keys, candidates, requested_targets):
+                self._purge_if_expired(key)
+                self._purge_if_expired(target_key)
+                self._purge_if_expired(alias_key)
+                current = self._strings.get(key)
+                if current is None:
+                    current = self._strings.get(alias_key, str(candidate))
+                    self._strings[key] = current
+                    if reservation_ttl > 0:
+                        self._expires_at[key] = time.monotonic() + reservation_ttl
+                if target_key not in self._strings:
+                    self._strings[target_key] = str(requested)
+                if reservation_ttl > 0:
+                    self._expires_at[key] = time.monotonic() + reservation_ttl
+                    self._expires_at[target_key] = time.monotonic() + reservation_ttl
+                self._strings[alias_key] = current
+                self._expires_at[alias_key] = time.monotonic() + ttl
+                reserved.append(str(current).encode())
+            return [b"ok", *reserved]
+        if "WATCHER_JOB_INIT_ENQUEUE_ONCE_V1" in script:
+            job_hash, queue_name, payload = args
+            if job_hash not in self._hashes:
+                raise RuntimeError("watcher job hash must exist before enqueue")
+            job = self._hashes[job_hash]
+            if job.get("watcher_job_init_enqueued") == "true":
+                return 0
+            job["watcher_job_init_enqueued"] = "true"
+            if queue_name in self._strings or queue_name in self._sets or queue_name in self._hashes:
+                job.pop("watcher_job_init_enqueued", None)
+                raise TypeError("WRONGTYPE Operation against a key holding the wrong kind of value")
+            queue = self._lists.setdefault(queue_name, [])
+            queue.append(str(payload))
+            return len(queue)
         if "redis.call('EXISTS', KEYS[2]) == 1" in script:
             proc_key, lease_key, queue_key = args[0], args[1], args[2]
             if await self.exists(lease_key):
@@ -382,6 +608,25 @@ class _FakePipeline:
     def __init__(self, redis: _FakeRedis) -> None:
         self._redis = redis
         self._commands: list[tuple[str, tuple[str, ...]]] = []
+        self._watching = False
+
+    async def watch(self, *keys):
+        self._watching = True  # race semantics tested separately with fakeredis/Lua
+
+    def multi(self):
+        self._watching = False
+
+    async def exists(self, *keys):
+        return sum([await self._redis.exists(key) for key in keys])
+
+    async def hget(self, *args):
+        return await self._redis.hget(*args)
+
+    async def lrange(self, *args):
+        return await self._redis.lrange(*args)
+
+    async def llen(self, *args):
+        return await self._redis.llen(*args)
 
     async def __aenter__(self):
         return self
@@ -401,8 +646,8 @@ class _FakePipeline:
         self._commands.append(("rpush", (key, *values)))
         return self
 
-    def hset(self, key: str, mapping: dict | None = None, **kwargs):
-        self._commands.append(("hset", (key, mapping or kwargs)))
+    def hset(self, key: str, field: str | None = None, value: str | None = None, mapping: dict | None = None, **kwargs):
+        self._commands.append(("hset", (key, {field: value} if field is not None else (mapping or kwargs))))
         return self
 
     def sadd(self, key: str, *values: str):
@@ -418,6 +663,8 @@ class _FakePipeline:
         return self
 
     def hgetall(self, key: str):
+        if self._watching:
+            return self._redis.hgetall(key)
         self._commands.append(("hgetall", (key,)))
         return self
 
@@ -476,43 +723,217 @@ class _FakeScript:
         from sever.core.lua_scripts import LUA_CAS_HASH_FIELD, LUA_CREATE_JOB, LUA_ENQUEUE_DEDUP, LUA_RECOVERY_SCHEDULE
 
         if self._script == LUA_RECOVERY_SCHEDULE:
-            for key in keys[2:]:
-                self._redis._purge_if_expired(key)
-                if key in self._redis._strings:
+            import re
+
+            options = json.loads(args[8])
+            updates = json.loads(args[4])
+            expected_fields = json.loads(args[5])
+            aliases = set(json.loads(args[6]))
+            clear_fields = json.loads(args[7])
+            script_now = time.monotonic()
+            stores = (("hash", self._redis._hashes), ("string", self._redis._strings),
+                      ("list", self._redis._lists), ("set", self._redis._sets),
+                      ("zset", self._redis._zsets))
+
+            def key_type(key):
+                deadline = self._redis._expires_at.get(key)
+                if deadline is not None and deadline <= script_now:
+                    self._redis._expires_at.pop(key, None)
+                    for _, store in stores:
+                        store.pop(key, None)
+                return next((kind for kind, store in stores if key in store), "none")
+
+            for key in (keys[0], keys[2]):
+                if key_type(key) not in {"none", "hash"}:
+                    raise TypeError("Recovery target/parent is not a hash")
+            parent = self._redis._hashes.get(keys[2], {})
+            owner_field = options.get("owner_revision_field")
+            if owner_field and parent.get(owner_field, "0") != options["owner_revision"]:
+                return -2
+            val = args[3]
+            if val:
+                payload = json.loads(val)
+                if not isinstance(payload, dict):
+                    raise TypeError("Invalid recovery payload")
+                target_revision = parent.get("revision:" + options["stage"])
+                current_revision = target_revision if target_revision is not None else "0"
+                has_revision = payload.get("revision") is not None
+                supplied_revision = payload.get("revision")
+                if isinstance(supplied_revision, bool):
+                    supplied_revision = str(supplied_revision).lower()
+                elif isinstance(supplied_revision, (int, float)):
+                    supplied_revision = format(supplied_revision, ".14g")
+                if has_revision and str(supplied_revision) != current_revision:
+                    return -2
+                admission = parent.get("audio_replay_admission") if options["stage"] == "audio_chunk" else None
+                if admission is not None:
+                    if payload.get("audio_replay_admission", admission) != admission:
+                        return -2
+                    payload["audio_replay_admission"] = admission
+                if target_revision is not None or owner_field or has_revision or admission is not None:
+                    payload["revision"] = current_revision
+                    val = json.dumps(payload, sort_keys=True)
+            if options["automatic_parent"]:
+                status = parent.get("status", "")
+                if key_type(keys[2]) == "none" or parent.get("recovery_terminal") == "true":
                     return 0
-            fields = self._redis._hashes.setdefault(keys[0], {})
-            if fields.get(args[0], "") != args[1]:
+                if status in {"failed", "cancelled", "completed", "uploaded", "upload_failed"}:
+                    return 0
+                if status in {"ready_for_upload", "uploading"} and options["stage"] not in {"final_concat", "publish"}:
+                    return 0
+            for key in keys[3:3 + options["lease_count"]]:
+                if key_type(key) != "none":
+                    return 0
+            fields = self._redis._hashes.get(keys[0], {})
+            if any(fields.get(field, "") != value for field, value in expected_fields.items()):
                 return 0
-            if any(fields.get(field, "") != value for field, value in json.loads(args[5]).items()):
+            observed_state = fields.get(args[0], "")
+            if options.get("allow_done_state") and observed_state == "done" and args[1] == "pending":
+                observed_state = "pending"
+            if observed_state != args[1]:
                 return 0
+            if any(not isinstance(field, str) for field in clear_fields):
+                raise TypeError("Invalid recovery clear field")
             if (
                 (args[0] == "final_concat_state" or args[0].startswith("final_concat_state:"))
                 and fields.get("recovery_terminal") == "true"
-                and "recovery_terminal" not in json.loads(args[7])
-                and (args[3] or args[2] in {"pending", "retry_scheduled"})
+                and "recovery_terminal" not in clear_fields
+                and (val or args[2] in {"pending", "retry_scheduled"})
             ):
                 return 0
+            if any(not isinstance(field, str) or isinstance(value, bool)
+                   or not isinstance(value, (str, int, float)) for field, value in updates.items()):
+                raise TypeError("Invalid recovery update")
+            terminal = (updates.get("status") == "failed" or updates.get("recovery_terminal") == "true"
+                        or options["fail_parent"])
+            terminal_parent = terminal and (keys[0] == keys[2] or options["fail_parent"])
+            if terminal and "status" in updates and updates["status"] != "failed":
+                return 0
+            if terminal_parent:
+                if parent.get("status", "") not in {"pending", "running", "waiting_retry", "interrupted"}:
+                    return 0
+                for index in (options["active_key_index"], options["pipeline_active_key_index"]):
+                    if key_type(keys[index - 1]) not in {"none", "set"}:
+                        raise TypeError("Recovery active jobs key is not a set")
+            if (val or aliases) and key_type(keys[1]) not in {"none", "list"}:
+                raise TypeError("Recovery queue is not a list")
+
+            def should_remove(raw):
+                identity = raw.decode(errors="surrogateescape") if isinstance(raw, bytes) else raw
+                try:
+                    item = json.loads(raw)
+                except (ValueError, TypeError):
+                    item = None
+                if isinstance(item, (dict, list)):
+                    identity = item.get("item_id", "") if isinstance(item, dict) else ""
+                    if not isinstance(identity, str):
+                        return False
+                    if options["stage"] in {"final_concat", "publish", "tts", "overlay_chunk"}:
+                        language = item.get("language") if isinstance(item, dict) else None
+                        language = language if isinstance(language, str) and language else "vi"
+                        if not identity.endswith(f":{language}"):
+                            identity += f":{language}"
+                return identity in aliases
+
+            remove_rows = []
+            if aliases:
+                remove_rows = [raw for raw in self._redis._lists.get(keys[1], []) if should_remove(raw)]
+                if options.get("require_missing_delivery") and remove_rows:
+                    return 0
+            queued_rows = None
+            if val or remove_rows:
+                removed_bytes = {raw.encode() if isinstance(raw, str) else raw for raw in remove_rows}
+                if val:
+                    removed_bytes.add(val.encode())
+                queued_rows = [raw for raw in self._redis._lists.get(keys[1], [])
+                               if (raw.encode() if isinstance(raw, str) else raw) not in removed_bytes]
+                if val and val not in remove_rows:
+                    queued_rows.append(val)
+            new_count = None
+            persistent_hold = False
+            hold_deadline = None
+            attempt_indices = options.get("retry_attempt_indices", [])
+            hold_indices = options.get("retry_hold_indices", [])
+            if attempt_indices:
+                maximum = 0
+                for index in attempt_indices:
+                    key = keys[index - 1]
+                    if key_type(key) not in {"none", "string"}:
+                        raise TypeError("Recovery retry counter is not a string")
+                    raw = self._redis._strings.get(key, "")
+                    raw = raw.decode("latin1") if isinstance(raw, bytes) else str(raw)
+                    digits = re.fullmatch(r"\s*([+-]?[0-9]+)\s*", raw, flags=re.ASCII)
+                    count = float(digits.group(1)) if digits else 0
+                    maximum = max(maximum, count)
+                if maximum >= options["retry_limit"]:
+                    return 0
+                new_count = maximum + 1
+                ttl = options["retry_ttl"]
+                if (new_count >= 9007199254740992 or ttl <= 0
+                        or ttl >= 9007199254740992 or ttl != int(ttl)):
+                    raise ValueError("Invalid recovery retry count/expiry")
+                new_count = int(new_count)
+                hold_deadline = script_now + min(10 * new_count ** 2, 3600)
+                for index in hold_indices:
+                    key = keys[index - 1]
+                    kind = key_type(key)
+                    if kind not in {"none", "string"}:
+                        raise TypeError("Recovery retry hold is not a string")
+                    if kind != "none":
+                        deadline = self._redis._expires_at.get(key)
+                        if deadline is None:
+                            persistent_hold = True
+                        else:
+                            hold_deadline = max(hold_deadline, deadline)
+            if (options.get("pipeline_slot_limit") and val and not terminal_parent
+                    and parent.get("pipeline_slot_released") == "true"):
+                slot_key = keys[options["pipeline_active_key_index"] - 1]
+                if key_type(slot_key) not in {"none", "set"}:
+                    raise TypeError("Recovery pipeline slot key is not a set")
+                slots = self._redis._sets.setdefault(slot_key, set())
+                if options["job_id"] not in slots and len(slots) >= options["pipeline_slot_limit"]:
+                    return 0
+                slots.add(options["job_id"])
+                parent.pop("pipeline_slot_released", None)
+            owns_runtime = fields.get("runtime_state") != "processing"
+            # No await or potentially failing validation follows the first write.
+            fields = self._redis._hashes.setdefault(keys[0], fields)
             fields[args[0]] = args[2]
-            if args[3]:
-                if fields.get("runtime_state") != "processing":
+            if val:
+                if owns_runtime:
                     fields.update(queue_state="queued", runtime_state="idle")
                     for field in ("error_code", "error_message", "recovery_deferred", "recovery_deferred_stage", "recovery_deferred_reason"):
                         fields.pop(field, None)
-                self._redis._lrem_sync(keys[1], 0, args[3])
-                self._redis._lists.setdefault(keys[1], []).append(args[3])
-            fields.update(json.loads(args[4]))
-            for field in json.loads(args[7]):
-                fields.pop(field, None)
-            aliases = set(json.loads(args[6]))
-            if aliases:
-                from sever.core.contracts import queue_item_identity
-                for raw in list(self._redis._lists.get(keys[1], [])):
-                    try:
-                        identity = queue_item_identity("final_concat", json.loads(raw))
-                    except (ValueError, TypeError):
-                        identity = raw
-                    if identity in aliases:
-                        self._redis._lrem_sync(keys[1], 0, raw)
+
+            def apply_updates(target):
+                target.update({field: str(value) for field, value in updates.items()})
+                for field in clear_fields:
+                    target.pop(field, None)
+                if terminal:
+                    target.update(status="failed", recovery_terminal="true",
+                                  recovery_terminal_stage=updates.get("recovery_terminal_stage", options["terminal_stage"]))
+
+            apply_updates(fields)
+            if terminal_parent:
+                if keys[0] != keys[2]:
+                    apply_updates(self._redis._hashes.setdefault(keys[2], parent))
+                for index in (options["active_key_index"], options["pipeline_active_key_index"]):
+                    self._redis._sets.get(keys[index - 1], set()).discard(options["job_id"])
+            if queued_rows is not None:
+                self._redis._lists[keys[1]] = queued_rows
+            if new_count is not None:
+                counter = keys[attempt_indices[0] - 1]
+                hold = keys[hold_indices[0] - 1]
+                self._redis._strings[counter] = str(new_count)
+                self._redis._expires_at[counter] = script_now + options["retry_ttl"]
+                self._redis._strings[hold] = "1"
+                if persistent_hold:
+                    self._redis._expires_at.pop(hold, None)
+                else:
+                    self._redis._expires_at[hold] = hold_deadline
+                for index in (*attempt_indices[1:], *hold_indices[1:]):
+                    self._redis._strings.pop(keys[index - 1], None)
+                    self._redis._expires_at.pop(keys[index - 1], None)
             return 1
         if self._script == LUA_CAS_HASH_FIELD:
             return await self._cas_hash_field(keys, args)
@@ -602,6 +1023,8 @@ class _FakeScript:
         job_id = args[1]
         ep = int(args[2]) if len(args) > 2 else 0
         fields = json.loads(fields_json)
+        if len(args) > 3 and args[3] == "true" and job_key_name in self._redis._hashes:
+            return 0
         target = self._redis._hashes.setdefault(job_key_name, {})
         target.update(fields)
         self._redis._sets.setdefault(all_key, set()).add(job_id)
@@ -647,6 +1070,23 @@ class TestJobStatusOperations:
         """get_job_status should return None for nonexistent job."""
         status = await blackboard.get_job_status("nonexistent-job")
         assert status is None
+
+    @pytest.mark.asyncio
+    async def test_create_job_record_if_absent_preserves_concurrent_winner(
+        self, blackboard: BlackboardClient
+    ) -> None:
+        import asyncio
+
+        results = await asyncio.gather(
+            blackboard.create_job_record("watcher-race", {"job_id": "watcher-race", "status": "pending"}, if_absent=True),
+            blackboard.create_job_record("watcher-race", {"job_id": "watcher-race", "status": "running"}, if_absent=True),
+        )
+        assert sorted(results) == [False, True]
+        winning_status = (await blackboard.get_job_fields("watcher-race"))["status"]
+        assert await blackboard.create_job_record(
+            "watcher-race", {"job_id": "watcher-race", "status": "pending"}, if_absent=True,
+        ) is False
+        assert (await blackboard.get_job_fields("watcher-race"))["status"] == winning_status
 
     @pytest.mark.asyncio
     async def test_set_and_get_job_status(

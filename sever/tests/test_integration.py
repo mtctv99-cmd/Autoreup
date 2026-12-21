@@ -237,13 +237,22 @@ async def test_job_init_worker_preserves_legacy_blocked_status_behavior() -> Non
 
 @pytest.mark.asyncio
 async def test_job_init_worker_execute_stage_uses_declared_job_status_transition() -> None:
+    import json
+    from sever.core.keys import inflight_key
+    from sever.core.revisions import lease_context
+
     redis = _FakeRedis()
     worker = _worker_without_init(JobInitWorker, redis)
     await redis.hset(job_key("job-1"), mapping={"status": JobStatus.INTERRUPTED.value, "download_type": "video"})
-
-    output = await worker.execute_stage(
-        JobInitInput(job_id="job-1", job_data={"status": JobStatus.INTERRUPTED.value, "download_type": "video"})
-    )
+    lease = inflight_key("job_init", "job-1")
+    await redis.set(lease, json.dumps({"lease_token": "tok-1"}), ex=60)
+    token = lease_context.set((lease, "tok-1"))
+    try:
+        output = await worker.execute_stage(
+            JobInitInput(job_id="job-1", job_data={"status": JobStatus.INTERRUPTED.value, "download_type": "video"})
+        )
+    finally:
+        lease_context.reset(token)
 
     assert output.job_id == "job-1"
     stored = await redis.hgetall(job_key("job-1"))
@@ -475,7 +484,12 @@ def test_download_worker_execute_stage_delegates_to_adapter(monkeypatch) -> None
         "estimated_duration": 125.8,
     }
     expected_speed_path = str(Path("/tmp/video.speed0.9.mp4"))
-    assert output == DownloadOutput(job_id="job-1", video_path=expected_speed_path, duration=139.8)
+    assert output == DownloadOutput(
+        job_id="job-1",
+        video_path=expected_speed_path,
+        duration=139.8,
+        source_duration=125.8,
+    )
     assert worker._ffmpeg.speed_calls == [(str(Path("/tmp/video.mp4")), 0.9, expected_speed_path)]
 
 
@@ -600,6 +614,9 @@ class _RecordingTTSAdapter:
             "output_path": output_path,
             "language": language,
         })
+        target = Path(output_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"offline-provider-audio")
         return True
 
 
@@ -637,7 +654,9 @@ def test_tts_worker_load_input_uses_segment_and_job_readers() -> None:
     )
 
 
-def test_tts_worker_execute_stage_delegates_to_adapter() -> None:
+def test_tts_worker_execute_stage_delegates_to_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTOREUP_RAW_AUDIO_DIR", str(tmp_path / "raw"))
+    output_path = str(tmp_path / "tts" / "chunk_2" / "seg_4.mp3")
     redis = _FakeRedis()
     adapter = _RecordingTTSAdapter()
     worker = _worker_without_init(TTSWorker, redis)
@@ -651,7 +670,7 @@ def test_tts_worker_execute_stage_delegates_to_adapter() -> None:
         text="hello",
         voice_id="female_soft",
         engine="edge",
-        output_path="/tmp/out/tts/chunk_2/seg_4.mp3",
+        output_path=output_path,
     )
 
     import asyncio
@@ -661,15 +680,16 @@ def test_tts_worker_execute_stage_delegates_to_adapter() -> None:
         "text": "hello",
         "voice_id": "female_soft",
         "engine": "edge",
-        "output_path": "/tmp/out/tts/chunk_2/seg_4.mp3",
+        "output_path": output_path,
         "language": "vi",
     }]
     assert output == TTSOutput(
         job_id="job-1",
         chunk_index=2,
         segment_index=4,
-        audio_path="/tmp/out/tts/chunk_2/seg_4.mp3",
+        audio_path=output_path,
         tts_duration_ms=1234.0,
+        fingerprint=worker.content_fingerprint(stage_input),
     )
 
 

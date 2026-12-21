@@ -130,8 +130,9 @@ async def test_unheld_classifier_cleanup_still_runs():
     candidate = _candidate()
     await executor.execute_decision(redis, bb, None, ClassifierDecision(
         ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE, "tts", "stale queue"), candidate)
+    # Missing-at-snapshot cleanup never deletes a live queue row; it leaves queue_state intact when present.
     assert (await bb.get_segment_fields("legacy", 0, 0))["queue_state"] == "none"
-    assert redis._lists["queue:tts"] == []
+    assert len(redis._lists["queue:tts"]) == 1
     assert (await bb.get_chunk_fields("legacy", 0))["retry_count"] == "43"
 
 

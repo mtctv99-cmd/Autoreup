@@ -8,6 +8,7 @@ import pytest
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
+from sever.core.inflight import InflightService
 from sever.core.keys import chunk_key, job_key
 from sever.services.audio_chunk_service import AudioChunkService
 from sever.tests.test_blackboard import _FakeRedis
@@ -32,7 +33,7 @@ def _worker(redis: _FakeRedis) -> AudioChunkWorker:
     worker = AudioChunkWorker.__new__(AudioChunkWorker)
     worker._blackboard = BlackboardClient(redis)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
-    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock(), "renew": AsyncMock(return_value=True)})()
+    worker._inflight = AsyncMock(wraps=InflightService(worker._blackboard))
     worker._heartbeat = AsyncMock()
     worker.queue_name = "queue:stt"
     worker._metrics = type(
@@ -193,8 +194,9 @@ async def test_audio_chunk_process_item_marks_stage_done_after_persisting_chunks
     chunk = await redis.hgetall(chunk_key("job-1", 0))
     assert job[b"audio_chunk_state"] == StageState.DONE.value.encode()
     assert job[b"num_chunks"] == b"1"
+    import json
     assert chunk[b"audio_segment_path"] == b"/tmp/chunk0.wav"
-    worker._queue_consumer.enqueue.assert_awaited_once_with(
-        "queue:stt",
-        {"job_id": "job-1", "chunk_index": 0, "item_id": "job-1:chunk:0"},
-    )
+    assert chunk[b"queue_state"] == b"queued"
+    queued = [json.loads(item) for item in await redis.lrange("queue:stt", 0, -1)]
+    assert queued == [{"job_id": "job-1", "chunk_index": 0, "item_id": "job-1:chunk:0"}]
+    worker._queue_consumer.enqueue.assert_not_awaited()

@@ -10,19 +10,58 @@ from __future__ import annotations
 
 import json
 import re
+import time
+
+from sever.core.keys import read_stage_retry_at
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 import redis.asyncio as aioredis
 
-from sever.core.contracts import queue_item_identity, stage_item_aliases
+from sever.core.contracts import (
+    normalize_target_languages,
+    queue_item_identity,
+    recovery_item_aliases,
+    recovery_item_identity,
+    stage_item_aliases,
+)
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import TERMINAL_JOB_STATUSES
-from sever.core.keys import queue_key
+from sever.core.keys import stage_queue_keys
 from sever.core.stage_readiness import StageReadiness, check_stage_readiness
 from sever.recovery.classifier import ClassifierInput
 from sever.recovery.models import RecoveryCandidate
+
+
+QueueIndex = dict[str, set[tuple[str, str]]]
+
+
+def _queue_identity(stage: str, item_id: str, language: str = "") -> str:
+    identity = item_id.removeprefix("job:")
+    if stage == "translate":
+        return recovery_item_identity(stage, identity)
+    if stage in {"tts", "overlay_chunk", "final_concat", "publish"}:
+        root, _, suffix = identity.rpartition(":")
+        if root and not suffix.isdecimal():
+            identity = root
+            language = language or suffix
+        return f"{identity}:{language or 'vi'}"
+    return identity
+
+
+async def read_queue_index(redis, physical: str, stage: str) -> set[tuple[str, str]]:
+    entries = set()
+    for raw in await redis.lrange(physical, 0, -1):
+        try:
+            payload = json.loads(raw)
+        except (ValueError, UnicodeDecodeError):
+            # Legacy bare IDs were accepted by the snapshot reader.
+            payload = {"item_id": raw.decode(errors="replace") if isinstance(raw, bytes) else raw}
+        if isinstance(payload, dict) and (identity := queue_item_identity(stage, payload)):
+            entries.add((_queue_identity(stage, identity, str(payload.get("language") or "")),
+                         str(payload.get("revision", "0"))))
+    return entries
 
 
 RecoveryScope = Literal["job", "chunk", "segment"]
@@ -79,6 +118,8 @@ class RecoverySnapshot:
     dependency_target_status: str | None = None
     artifacts: tuple[ArtifactSignal, ...] = ()
     warnings: tuple[str, ...] = field(default_factory=tuple)
+    translation_retry_waiting: bool = False
+    stage_retry_waiting: bool = False
 
     @property
     def is_terminal_job(self) -> bool:
@@ -93,7 +134,7 @@ class RecoverySnapshot:
             scope=self.scope,
             job_status=self.job_status,
             stage_state=self.stage_state,
-            queue_state=self.queue_state,
+            queue_state='none' if self.error_code == 'QueueGap' and not self.queue_contains_item else self.queue_state,
             queue_contains_item=self.queue_contains_item,
             inflight_valid=self.inflight_valid,
             readiness_ready=self.readiness.ready,
@@ -107,6 +148,9 @@ class RecoverySnapshot:
             segment_index=self.segment_index,
             error_code=self.error_code,
             error_message=self.error_message,
+            translation_retry_waiting=self.translation_retry_waiting,
+            translation_revision=self.job_fields.get("revision:translate", "") if self.stage == "translate" else None,
+            stage_retry_waiting=self.stage_retry_waiting,
             has_translated_text=self.has_translated_text,
             job_escalation_count=self.job_escalation_count,
             attempt=self.attempt,
@@ -126,7 +170,7 @@ class RecoverySnapshotBuilder:
         self,
         redis: aioredis.Redis,
         blackboard: BlackboardClient,
-        queue_cache: dict[str, set[str]] | None = None,
+        queue_cache: QueueIndex | dict[str, set[str]] | None = None,
     ) -> None:
         self._redis = redis
         self._blackboard = blackboard
@@ -135,7 +179,7 @@ class RecoverySnapshotBuilder:
     async def build_for_candidate(self, candidate: RecoveryCandidate) -> RecoverySnapshot:
         """Build a normalized snapshot for a recovery candidate."""
         stage = candidate.stage
-        if stage in {"final_concat", "publish"} and candidate.language != "vi":
+        if stage in {"tts", "overlay_chunk", "final_concat", "publish"} and candidate.language != "vi":
             stage = f"{stage}:{candidate.language}"
         scope = _scope_for_candidate(candidate)
         job_fields = await self._blackboard.get_job_fields(candidate.job_id)
@@ -160,8 +204,14 @@ class RecoverySnapshotBuilder:
         )
         stage_state = stage_state_raw.value if stage_state_raw else None
 
-        queue_contains = await self.queue_contains_item(stage, candidate.item_id)
+        revision = job_fields.get("revision:" + stage.partition(":")[0], "0")
+        queue_contains = await self.queue_contains_item(stage, candidate.item_id, revision)
         inflight_valid = await self._blackboard.is_inflight_valid(stage, candidate.item_id)
+        if stage.partition(":")[0] == "translate" and not inflight_valid:
+            for language in normalize_target_languages(job_fields):
+                if await self._blackboard.is_inflight_valid(f"translate:{language}", candidate.item_id):
+                    inflight_valid = True
+                    break
         readiness = await check_stage_readiness(
             self._blackboard,
             candidate.job_id,
@@ -176,9 +226,16 @@ class RecoverySnapshotBuilder:
             or str(candidate.retry_count)
         )
         recovery_deferred = scope_fields.get("recovery_deferred") == "true"
-        escalation_attempt = await self._redis.get(f"retry:attempt:{candidate.item_id}")
-        if isinstance(escalation_attempt, bytes):
-            escalation_attempt = escalation_attempt.decode(errors="replace")
+        attempt_aliases = recovery_item_aliases(
+            stage, candidate.item_id, languages=normalize_target_languages(job_fields)
+        )
+        # Canonical and legacy counters can overlap during migration. Preserve
+        # the largest observed count without charging duplicate alias histories.
+        attempts = [
+            _parse_int(await self._redis.get(f"retry:attempt:{alias}"))
+            for alias in attempt_aliases
+        ]
+        escalation_attempt = max(attempts, default=0)
         job_is_active = await self._blackboard.job_is_active(candidate.job_id)
         job_is_authoritative = await self._blackboard.job_is_authoritative(candidate.job_id)
         terminal_dependency = await self._terminal_dependency(candidate.job_id, stage, readiness)
@@ -220,10 +277,15 @@ class RecoverySnapshotBuilder:
             segment_index=candidate.segment_index,
             error_code=candidate.error_code or scope_fields.get("error_code"),
             error_message=candidate.error_message or scope_fields.get("error_message"),
+            translation_retry_waiting=(
+                scope == "job" and stage.partition(":")[0] == "translate"
+                and float(job_fields.get("translation_retry_at") or 0) > time.time()
+            ),
+            stage_retry_waiting=read_stage_retry_at(scope_fields, stage, candidate.language) > time.time(),
             has_translated_text=_segment_has_translated_text(
                 stage, segment_fields
             ),
-            attempt=_parse_int(escalation_attempt),
+            attempt=escalation_attempt,
             job_escalation_count=_parse_int(job_fields.get("recovery_escalation_count")),
             blocked_by_terminal_dependency=terminal_dependency is not None,
             terminal_dependency=terminal_dependency,
@@ -241,30 +303,23 @@ class RecoverySnapshotBuilder:
             ),
         )
 
-    async def queue_contains_item(self, stage: str, item_id: str) -> bool:
-        """Return whether ``queue:<stage>`` contains the exact queue item."""
-        base_stage = stage.split(":", 1)[0] if ":" in stage else stage
-        item_ids = stage_item_aliases(stage, item_id)
-        if self._queue_cache is not None and base_stage in self._queue_cache:
-            return bool(item_ids & self._queue_cache[base_stage])
-
-        def matches(queued_id: str) -> bool:
-            if base_stage in {"final_concat", "publish"}:
-                return queued_id in item_ids
-            head, _, tail = queued_id.rpartition(":")
-            normalized = head if head and tail and not tail.isdigit() else queued_id
-            return queued_id in item_ids or normalized in item_ids
-
-        raw_items = await self._redis.lrange(queue_key(base_stage), 0, -1)
-        for raw_item in raw_items:
-            item = raw_item.decode() if isinstance(raw_item, bytes) else str(raw_item)
-            try:
-                payload = json.loads(item)
-            except json.JSONDecodeError:
-                if matches(item):
-                    return True
-                continue
-            if matches(queue_item_identity(base_stage, payload)):
+    async def queue_contains_item(self, stage: str, item_id: str, revision: str = "0") -> bool:
+        """Match one logical language lane and revision in its physical queues."""
+        base, _, language = stage.partition(":")
+        cache = self._queue_cache if self._queue_cache is not None else {}
+        if base in cache:  # Startup resume's legacy cache; not used by periodic recovery.
+            return bool(stage_item_aliases(stage, item_id) & cache[base])
+        if base in {"final_concat", "publish"}:
+            if not language:
+                language = item_id.removeprefix("job:").partition(":")[2] or "vi"
+            item_id = f"{item_id.removesuffix(':' + language)}:{language}"
+        identity = _queue_identity(base, item_id, language)
+        for physical in stage_queue_keys(base):
+            entries = cache.get(physical)
+            if entries is None:
+                entries = await read_queue_index(self._redis, physical, base)
+                cache[physical] = entries
+            if (identity, revision) in entries:
                 return True
         return False
 
