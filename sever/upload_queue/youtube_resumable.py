@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import socket
 import sqlite3
 import stat
 import time
@@ -19,6 +20,22 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+# Prefer IPv4; an unroutable IPv6 address can throttle upload chunks for minutes.
+_ORIG_GETADDRINFO = socket.getaddrinfo
+
+
+def _ipv4_getaddrinfo(host, port, family=0, type=0, proto=0, flags=0):
+    if family in (0, socket.AF_UNSPEC, socket.AF_INET6):
+        try:
+            return _ORIG_GETADDRINFO(host, port, socket.AF_INET, type, proto, flags)
+        except socket.gaierror:
+            if family == socket.AF_INET:
+                raise
+    return _ORIG_GETADDRINFO(host, port, family, type, proto, flags)
+
+
+socket.getaddrinfo = _ipv4_getaddrinfo
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/youtube/v3/"

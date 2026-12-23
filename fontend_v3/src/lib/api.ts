@@ -7,9 +7,9 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
-async function apiRequest<T = unknown>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequest<T = unknown>(path: string, init?: RequestInit, timeoutMs = 30_000): Promise<T> {
   const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), 30_000);
+  const id = setTimeout(() => controller.abort(), timeoutMs);
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -78,8 +78,8 @@ function sanitizeForLog(obj: unknown): unknown {
  * v2 endpoint wrapper: unwrap ApiResponse envelope {data: T, meta, error} → T.
  * v1 (legacy) and array endpoints use regular apiRequest + unwrapArray.
  */
-async function v2Request<T = unknown>(path: string, init?: RequestInit): Promise<T> {
-  const res = await apiRequest(path, init) as any;
+async function v2Request<T = unknown>(path: string, init?: RequestInit, timeoutMs = 30_000): Promise<T> {
+  const res = await apiRequest(path, init, timeoutMs) as any;
   return (res?.data ?? res) as T;
 }
 
@@ -137,6 +137,15 @@ function getJobs(params?: GetJobsParams): Promise<Job[]> {
   }
   const qs = sp.toString();
   return apiRequest(`/api/v2/jobs${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'items') as Job[]);
+}
+
+export interface JobCounts {
+  total: number;
+  by_status: Partial<Record<string, number>>;
+}
+
+function getJobCounts(): Promise<JobCounts> {
+  return v2Request<JobCounts>('/api/v2/jobs/counts');
 }
 
 function getWorkerDetail(name: string): Promise<unknown> {
@@ -632,12 +641,116 @@ function unwrapSettingsResponse(raw: any): any {
   return raw;
 }
 
+/* ---- Hunter ---- */
+
+export interface HunterChannel {
+  id: string;
+  name: string;
+  platform: string;
+}
+
+export interface HunterFilterReport {
+  total_episodes?: number;
+  accepted_episodes?: number[];
+  excluded_episodes?: number[];
+  review_episodes?: number[];
+  updated_at?: string;
+}
+
+export interface HunterItem {
+  bvid: string;
+  title: string;
+  title_vi: string;
+  duration: number;
+  category: string;
+  video_type: string;
+  era: string;
+  status: string;
+  selected_mode: string;
+  viral_score: number;
+  created_at: string;
+  reviewed_at: string;
+  desc_sample: string;
+  target_channels: string[];
+  channels: HunterChannel[];
+  filter_report: HunterFilterReport | null;
+  contact_sheet_url: string | null;
+}
+
+export interface HunterItemsResponse {
+  items: HunterItem[];
+  total: number;
+  counts: Record<string, number>;
+  status: string;
+  limit: number;
+  offset: number;
+}
+
+export interface HunterFilterResult {
+  ok: boolean;
+  bvid: string;
+  source_kind?: string;
+  total_episodes?: number;
+  accepted_episodes?: number[];
+  excluded_episodes?: number[];
+  review_episodes?: number[];
+  report_path?: string;
+}
+
+function getHunterItems(params?: { status?: string; q?: string; limit?: number; offset?: number }): Promise<HunterItemsResponse> {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set('status', params.status);
+  if (params?.q) sp.set('q', params.q);
+  if (params?.limit != null) sp.set('limit', String(params.limit));
+  if (params?.offset != null) sp.set('offset', String(params.offset));
+  const qs = sp.toString();
+  return v2Request(`/api/v2/hunter/items${qs ? '?' + qs : ''}`);
+}
+
+function approveHunterVideo(bvid: string, mode: 'vd' | 'sf' | 'pl'): Promise<{ ok: boolean; bvid: string; mode: string; status: string; error?: string }> {
+  return v2Request('/api/v2/hunter/approve', {
+    method: 'POST',
+    body: JSON.stringify({ bvid, mode }),
+  }, 600_000);
+}
+
+function rejectHunterVideo(bvid: string): Promise<{ ok: boolean; bvid: string; status: string; error?: string }> {
+  return v2Request('/api/v2/hunter/reject', {
+    method: 'POST',
+    body: JSON.stringify({ bvid }),
+  }, 70_000);
+}
+
+function filterHunterVideo(bvid: string): Promise<HunterFilterResult> {
+  return v2Request('/api/v2/hunter/filter', {
+    method: 'POST',
+    body: JSON.stringify({ bvid }),
+  }, 600_000);
+}
+
+function getHunterCovers(bvids: string[]): Promise<{ covers: Record<string, string | null> }> {
+  return v2Request('/api/v2/hunter/covers', {
+    method: 'POST',
+    body: JSON.stringify({ bvids }),
+  }, 30_000);
+}
+
+async function fetchHunterSheetBlobUrl(sheetPath: string): Promise<string> {
+  const headers: Record<string, string> = {};
+  const apiKey = getApiKey();
+  if (apiKey) headers['X-API-Key'] = apiKey;
+  const res = await fetch(`${API_BASE_URL}${sheetPath}`, { headers });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return URL.createObjectURL(await res.blob());
+}
+
 export {
   API_BASE_URL,
   apiRequest,
   getApiKey,
   setApiKey,
   getJobs,
+  getJobCounts,
   getJobDetail,
   getWorkers,
   normalizeWorkerInfo,
@@ -698,4 +811,10 @@ export {
   requeueUpload,
   openUploadVideo,
   unwrapSettingsResponse,
+  getHunterItems,
+  approveHunterVideo,
+  rejectHunterVideo,
+  filterHunterVideo,
+  getHunterCovers,
+  fetchHunterSheetBlobUrl,
 };

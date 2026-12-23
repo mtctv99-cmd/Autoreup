@@ -301,7 +301,7 @@ def compact_channel_pending(
     latest_locked_ep: dict[str, dict[int, datetime]] = {}
     day_counts: dict[Any, int] = {}
 
-    def _lock_slot(m: dict[str, Any]) -> None:
+    def _lock_slot(m: dict[str, Any], *, min_time: datetime | None = None) -> None:
         sched = m.get("scheduled_time")
         if not sched:
             return
@@ -309,7 +309,7 @@ def compact_channel_pending(
         if instant is None:
             return
         slot_dt = instant.astimezone(tz)
-        if slot_dt < min_slot_time:
+        if slot_dt < (min_time or min_slot_time):
             return
         locked_slots.add(slot_dt)
         d = slot_dt.date()
@@ -340,8 +340,15 @@ def compact_channel_pending(
     kept_pending: list[tuple[Path, dict[str, Any]]] = []
     for p, m in pending_items:
         next_attempt = _to_utc_instant(m.get("next_attempt_at"))
+        sched_dt = _to_utc_instant(m.get("scheduled_time"))
         if next_attempt and next_attempt > now:
             _lock_slot(m)
+        elif sched_dt is not None and now <= sched_dt <= min_slot_time:
+            # Still-upcoming slot inside the lead window: keep it as-is instead
+            # of pushing the whole channel forward every time the clock reaches
+            # T-30m before the next slot. Expired slots (sched_dt < now) still
+            # fall through and get compacted forward.
+            _lock_slot(m, min_time=now)
         else:
             kept_pending.append((p, m))
     pending_items = kept_pending

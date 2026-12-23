@@ -9,16 +9,19 @@ Sạch, Chuẩn, Không Legacy.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import redis.asyncio as aioredis
 
 from sever.core.blackboard import BlackboardClient
+from sever.core.enums import JobStatus
 from sever.core.watcher_state import WatcherStateClient
 from sever.services.bilibili_scraper_service import ScraperUnavailableError
 from sever.core.worker_runtime import WorkerRuntimeBase
@@ -35,13 +38,14 @@ from sever.core.contracts import build_job_creation_fields, seed_language_stage_
 from sever.services.bilibili_source_service import BilibiliSourceService
 from sever.services.iqiyi_source_service import IqiyiSourceService, detect_source_provider
 from sever.data.db import get_db
+from sever.services.watcher_job_queue import enqueue_job_init_once, reserve_policy_lane_ids
 from sever.workers.watcher_command_handler import WatcherCommandHandler
 
 logger = logging.getLogger(__name__)
 
 # Cấu hình mặc định
 DEFAULT_SCAN_INTERVAL = 1800  # 30 phút quét nguồn 1 lần
-DEFAULT_DRIP_INTERVAL = 28800 # 8 tiếng nhả 1 video (nhỏ giọt)
+DEFAULT_DRIP_INTERVAL = 86400 # 24 tiếng nhả 1 video (nhỏ giọt)
 STALE_RUNNING_MAX_AGE_SECONDS = 24 * 3600  # job hash biến mất quá 1 ngày -> reset item
 RECONCILE_INTERVAL_SECONDS = 600  # tự reconcile mỗi 10 phút
 
@@ -72,6 +76,16 @@ def watcher_video_item_ids(item: dict[str, Any]) -> set[str]:
         )
         if value
     }
+
+
+def watcher_video_item_job_ids(item: dict[str, Any]) -> list[str]:
+    values = item.get("job_ids") or [item.get("job_id")]
+    if isinstance(values, str):
+        try:
+            values = json.loads(values)
+        except ValueError:
+            values = [values]
+    return list(dict.fromkeys(str(v) for v in values if v))
 
 
 def watcher_video_item_job_id(item: dict[str, Any]) -> str | None:
@@ -109,6 +123,129 @@ class WatcherWorker(WorkerRuntimeBase):
     @staticmethod
     def json_command_handlers() -> dict[str, str]:
         return WatcherCommandHandler.json_command_handlers()
+
+    async def _create_policy_jobs(self, fields: dict[str, Any], preferred_job_id: str | None = None) -> list[str]:
+        """Create homogeneous destinations once, preserving watcher metadata."""
+        from sever.services.subtitle_policy import resolve_subtitle_policy_groups, policy_series_key
+        channels = self._parse_target_channels(fields.get("target_channels"))
+        groups = sorted(
+            await resolve_subtitle_policy_groups(self._redis, channels),
+            key=lambda group: (0 if group[0] == "boxblur" else 1, group[0]),
+        )
+        url = str(fields.get("source_url") or fields.get("video_url") or "").strip()
+        source_id = str(fields.get("source_id") or fields.get("series_key") or "")
+        identity = url or str(
+            preferred_job_id or fields.get("video_identity") or fields.get("identity")
+            or fields.get("bvid") or ""
+        ).strip()
+        if not identity:
+            raise ValueError("Watcher policy jobs require a stable source URL or video identity")
+        digest = hashlib.sha256(identity.encode()).hexdigest()[:16]
+        base_key = f"job:active_source:{digest}"
+        legacy = await self._redis.get(base_key) if url else None
+        if legacy:
+            legacy = legacy.decode() if isinstance(legacy, bytes) else str(legacy)
+            old = await self._blackboard.get_job_fields(legacy)
+            if old and await self._blackboard.job_is_active(legacy):
+                old_channels = self._parse_target_channels(old.get("target_channels"))
+                if not old_channels or set(old_channels).intersection(channels):
+                    raise ValueError("Active legacy source job conflicts with subtitle policy; finish it before resubmitting")
+        # Validate existing destinations before reserving or enqueueing any lane.
+        for policy, targets in groups:
+            existing = await self._redis.get(f"{base_key}:{policy}") if url else None
+            if existing:
+                existing = existing.decode() if isinstance(existing, bytes) else str(existing)
+                old = await self._blackboard.get_job_fields(existing)
+                if old and set(self._parse_target_channels(old.get("target_channels"))) != set(targets):
+                    raise ValueError("Existing policy job has different destinations")
+        reservation_keys = [f"job:watcher_policy_group:{digest}:{policy}" for policy, _ in groups]
+        active_alias_keys = [f"{base_key}:{policy}" for policy, _ in groups]
+        persisted_ids: list[str] = []
+        if preferred_job_id:
+            primary = await self._blackboard.get_job_fields(preferred_job_id)
+            if primary.get("watcher_policy_group_reserved") == "true":
+                try:
+                    persisted_ids = [str(jid) for jid in json.loads(primary.get("policy_job_ids") or "[]")]
+                except (TypeError, ValueError):
+                    persisted_ids = []
+                if persisted_ids and (len(persisted_ids) != len(groups) or persisted_ids[0] != preferred_job_id):
+                    raise ValueError("Existing watcher policy group has an incomplete lane-ID reservation")
+                prior_targets = self._parse_target_channels(primary.get("policy_target_channels"))
+                if prior_targets and set(prior_targets) != set(channels):
+                    raise ValueError("Existing watcher policy group has different destinations")
+        candidates = persisted_ids or [
+            str(preferred_job_id) if index == 0 and preferred_job_id else str(uuid.uuid4())
+            for index in range(len(groups))
+        ]
+        # Reserve every lane ID atomically before creating hashes or pushing any
+        # queue item. A concurrent delivery therefore observes the same group.
+        canonical_targets = [json.dumps(sorted(set(map(str, targets))), separators=(",", ":")) for _, targets in groups]
+        job_ids = await reserve_policy_lane_ids(
+            self._redis, reservation_keys, active_alias_keys, candidates, canonical_targets,
+        )
+        if persisted_ids and job_ids != persisted_ids:
+            raise ValueError("Watcher lane reservation conflicts with the persisted policy job IDs")
+        result: list[str] = []
+        enqueue_ids: list[str] = []
+        for index, (policy, targets) in enumerate(groups):
+            jid = job_ids[index]
+            old = await self._blackboard.get_job_fields(jid)
+            if old and set(self._parse_target_channels(old.get("target_channels"))) != set(targets):
+                raise ValueError("Existing policy job has different destinations")
+            lane = dict(fields)
+            lane.update(job_id=jid, subtitle_policy=policy, target_channels=json.dumps(targets))
+            lane["policy_target_channels"] = json.dumps(channels)
+            lane["watcher_policy_group_reserved"] = "true"
+            languages = await self._resolve_target_languages(targets)
+            lane["target_languages"] = json.dumps(languages)
+            seed_language_stage_states(lane, languages)
+            if targets and lane.get("series_key"):
+                lane["series_key"] = policy_series_key(lane["series_key"], policy)
+            if old:
+                if old.get("watcher_policy_group_reserved") == "true":
+                    # Preserve live workflow status if the previous queue push
+                    # succeeded but its response was lost.
+                    await self._blackboard.set_job_fields(jid, {
+                        "policy_job_ids": json.dumps(job_ids),
+                        "policy_target_channels": json.dumps(channels),
+                    })
+                    enqueue_ids.append(jid)
+            else:
+                await self._blackboard.create_job_record(jid, lane, if_absent=True)
+                enqueue_ids.append(jid)
+            result.append(jid)
+        for jid in result:
+            await self._blackboard.set_job_fields(jid, {"policy_job_ids": json.dumps(result)})
+            if source_id:
+                await self._redis.sadd(watcher_source_jobs_key(source_id), jid)
+        # All hashes and the full ID list are durable before the first push.
+        for jid in enqueue_ids:
+            await enqueue_job_init_once(self._redis, jid)
+        return result
+
+    async def _refresh_policy_item(self, video: dict[str, Any]) -> bool:
+        """Tracked sibling failures never recreate already uploaded destinations."""
+        if not video.get("job_ids"):
+            return False
+        jobs = [await self._blackboard.get_job_fields(jid) for jid in watcher_video_item_job_ids(video)]
+        if any(not job for job in jobs):
+            video.update(watcher_status="blocked", block_reason="missing subtitle-policy sibling; reconcile manually")
+        elif all(str(job.get("status")) in {"uploaded", "completed"} for job in jobs):
+            video.update(watcher_status="completed", status="completed")
+            video.pop("block_reason", None)
+        elif any(
+            job.get("recovery_terminal") == "true"
+            or str(job.get("status")) in {
+                "failed",
+                "cancelled",
+                JobStatus.UPLOAD_FAILED.value,
+            }
+            for job in jobs
+        ):
+            video.update(watcher_status="blocked", block_reason="subtitle-policy sibling failed; retry that job explicitly")
+        else:
+            video.update(watcher_status="running", status="running")
+        return True
 
     async def _create_job_from_command(self, payload: dict[str, Any]) -> None:
         """Create a pipeline job from a command payload — delegates to handler."""
@@ -194,6 +331,10 @@ class WatcherWorker(WorkerRuntimeBase):
                 original = raw.decode() if isinstance(raw, bytes) else str(raw)
                 item = decode_watcher_video_item(raw)
                 status = str(item.get("watcher_status") or item.get("status") or "queued").strip().lower()
+                if await self._refresh_policy_item(item):
+                    rewritten.append(encode_watcher_video_item(item))
+                    reset += 1
+                    continue
                 jid = str(item.get("job_id") or "").strip()
                 if status != "running" or not jid:
                     rewritten.append(original)
@@ -249,30 +390,89 @@ class WatcherWorker(WorkerRuntimeBase):
 
             source = {k.decode(): v.decode() for k, v in data.items()}
 
-            # Skip short film sources — they are handled by _scan_short_films_all
+            # Skip disabled/paused/archived sources and short film sources.
+            if source.get("status", "").strip().lower() in {"disabled", "paused", "archived"}:
+                continue
             if self._is_short_film_source(source):
                 continue
 
-            last_scan = source.get("last_scan", "")
-            interval = int(source.get("scan_interval", DEFAULT_SCAN_INTERVAL))
-
-            should_scan = False
-            if not last_scan:
-                should_scan = True
-            else:
-                elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(last_scan)).total_seconds()
-                if elapsed >= interval:
-                    should_scan = True
-
-            if should_scan:
+            if self._source_scan_due(source):
                 await self._scan_source(sid)
+
+    @staticmethod
+    def _source_scan_interval(source: dict) -> int:
+        try:
+            return max(60, int(source.get("scan_interval") or DEFAULT_SCAN_INTERVAL))
+        except (TypeError, ValueError):
+            return DEFAULT_SCAN_INTERVAL
+
+    def _source_scan_due(self, source: dict) -> bool:
+        raw = source.get("next_scan_at") or source.get("last_scan")
+        if not raw:
+            return True
+        try:
+            due = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if not due.tzinfo:
+                due = due.replace(tzinfo=timezone.utc)
+            if not source.get("next_scan_at"):
+                due += timedelta(seconds=self._source_scan_interval(source))
+            return datetime.now(timezone.utc) >= due
+        except (AttributeError, ValueError):
+            return True
+
+    @asynccontextmanager
+    async def _scan_with_status(self, key: str, source: dict, url: str, force: bool):
+        if not force and not self._source_scan_due(source):
+            yield None
+            return
+        token = uuid.uuid4().hex
+        lock = f"{key}:scan_lock"
+        if not await self._blackboard.acquire_lock("watcher_scan", lock, token, 150):
+            yield None
+            return
+        try:
+            latest = await self._redis.hgetall(key)
+            metadata = {
+                k.decode() if isinstance(k, bytes) else k: v.decode() if isinstance(v, bytes) else v
+                for k, v in latest.items()
+            }
+            metadata = {**source, **metadata}
+            if not force and not self._source_scan_due(metadata):
+                yield None
+                return
+            try:
+                videos = await asyncio.wait_for(self._source_service_for(url).discover_videos(url), timeout=90)
+            except Exception as exc:
+                try:
+                    failures = max(0, int(metadata.get("scan_failures") or 0)) + 1
+                except (ValueError, TypeError):
+                    failures = 1
+                delay = min(300 * (2 ** min(failures - 1, 4)), 3600)
+                now = datetime.now(timezone.utc)
+                reason = str(exc)[:160] if isinstance(exc, ScraperUnavailableError) else type(exc).__name__
+                logger.warning("Watcher: source %s unavailable (%s); retry in %ds", key, reason, delay)
+                await self._watcher_state.update_scan_metadata(key, {
+                    "health": "error", "last_error": reason, "last_error_at": now.isoformat(),
+                    "scan_failures": str(failures), "next_scan_at": (now + timedelta(seconds=delay)).isoformat(),
+                })
+                yield None
+                return
+            yield videos
+            now = datetime.now(timezone.utc)
+            await self._watcher_state.update_scan_metadata(key, {
+                "health": "ok" if videos else "empty", "last_error": "", "scan_failures": "0",
+                "last_scan": now.isoformat(),
+                "next_scan_at": (now + timedelta(seconds=self._source_scan_interval(metadata))).isoformat(),
+            })
+        finally:
+            await self._blackboard.release_lock("watcher_scan", lock, token)
 
     async def _scan_all_sources(self) -> None:
         """Quét tất cả các nguồn lập tức."""
         source_ids = await self._redis.smembers(playlist_sources_all())
         for sid_raw in source_ids:
             sid = sid_raw.decode() if isinstance(sid_raw, bytes) else str(sid_raw)
-            await self._scan_source(sid)
+            await self._scan_source(sid, force=True)
 
     async def _scan_source(self, source_id: str, *, force: bool = False) -> None:
         """Quét một nguồn cụ thể, tìm video mới và đẩy vào queue nội bộ."""
@@ -288,65 +488,47 @@ class WatcherWorker(WorkerRuntimeBase):
 
         logger.info("Watcher: 🔍 Scanning source %s (%s)", source_id, url)
 
-        # 1. Khám phá video qua provider được chọn theo link
-        try:
-            videos = await self._source_service_for(url).discover_videos(url)
-        except ScraperUnavailableError as exc:
-            # The page is broken, not empty. Do not update last_scan: the next
-            # cycle must retry, and operators need a visible source error.
-            logger.error(
-                "Watcher: source %s unavailable (%s) — keeping last_scan for retry",
-                source_id, exc,
-            )
+        async with self._scan_with_status(key, source, url, force) as videos:
+            if not videos:
+                return
+
+            # 2. Sắp xếp theo episode (Tập 1 lên đầu)
+            videos_sorted = sorted(videos, key=lambda v: v.get("episode", 999999))
+
+            # 3. Lọc qua bộ lọc 'seen' (Redis SET)
+            seen_key = playlist_source_seen_key(source_id)
+            queue_key = playlist_source_queue_key(source_id)
+            tracked_identities = await self._tracked_source_identities(source_id, queue_key)
+            new_count = 0
+
+            for order_index, video in enumerate(videos_sorted):
+                v = dict(video)
+                v.setdefault("order_index", order_index)
+                v.setdefault("watcher_status", "queued")
+                # Identity giúp phân biệt các tập trong cùng 1 BVID
+                identity = v.get("identity") or v.get("bvid")
+                if not identity: continue
+                identity = str(identity)
+
+                is_new = await self._watcher_state.mark_as_seen(source_id, identity)
+                if is_new or identity not in tracked_identities:
+                    await self._watcher_state.push_to_source_queue(source_id, [encode_watcher_video_item(v)])
+                    tracked_identities.add(identity)
+                    new_count += 1
+
+            # 4. Cập nhật trạng thái scan
+            queue_len = await self._watcher_state.get_source_queue_length(source_id)
+            seen_count = await self._watcher_state.get_seen_count(source_id)
             await self._watcher_state.update_source_metadata(source_id, {
-                "last_error": str(exc)[:500],
-                "last_error_at": datetime.now(timezone.utc).isoformat(),
-                "health": "error",
+                "last_scan": datetime.now(timezone.utc).isoformat(),
+                "video_count": str(queue_len + seen_count),
+                "pending_count": str(queue_len),
+                "health": "ok",
+                "last_error": "",
             })
-            return
-        if not videos:
-            logger.info("Watcher: No videos found for source %s", source_id)
-            # Cập nhật last_scan để tránh loop liên tục
-            await self._watcher_state.update_source_scan_time(source_id, datetime.now(timezone.utc).isoformat())
-            return
 
-        # 2. Sắp xếp theo episode (Tập 1 lên đầu)
-        videos_sorted = sorted(videos, key=lambda v: v.get("episode", 999999))
-
-        # 3. Lọc qua bộ lọc 'seen' (Redis SET)
-        seen_key = playlist_source_seen_key(source_id)
-        queue_key = playlist_source_queue_key(source_id)
-        tracked_identities = await self._tracked_source_identities(source_id, queue_key)
-        new_count = 0
-
-        for order_index, video in enumerate(videos_sorted):
-            v = dict(video)
-            v.setdefault("order_index", order_index)
-            v.setdefault("watcher_status", "queued")
-            # Identity giúp phân biệt các tập trong cùng 1 BVID
-            identity = v.get("identity") or v.get("bvid")
-            if not identity: continue
-            identity = str(identity)
-
-            is_new = await self._watcher_state.mark_as_seen(source_id, identity)
-            if is_new or identity not in tracked_identities:
-                await self._watcher_state.push_to_source_queue(source_id, [encode_watcher_video_item(v)])
-                tracked_identities.add(identity)
-                new_count += 1
-
-        # 4. Cập nhật trạng thái scan
-        queue_len = await self._watcher_state.get_source_queue_length(source_id)
-        seen_count = await self._watcher_state.get_seen_count(source_id)
-        await self._watcher_state.update_source_metadata(source_id, {
-            "last_scan": datetime.now(timezone.utc).isoformat(),
-            "video_count": str(queue_len + seen_count),
-            "pending_count": str(queue_len),
-            "health": "ok",
-            "last_error": "",
-        })
-
-        logger.info("Watcher: Source %s found %d new videos (Total pending: %d)",
-                    source_id, new_count, queue_len)
+            logger.info("Watcher: Source %s found %d new videos (Total pending: %d)",
+                        source_id, new_count, queue_len)
 
     async def _tracked_source_identities(self, source_id: str, queue_key: str) -> set[str]:
         identities: set[str] = set()
@@ -597,6 +779,9 @@ class WatcherWorker(WorkerRuntimeBase):
 
         for raw_item in queued_items:
             video = decode_watcher_video_item(raw_item)
+            if await self._refresh_policy_item(video):
+                rewritten_items.append(encode_watcher_video_item(video))
+                continue
             watcher_status = str(video.get("watcher_status") or video.get("status") or "queued").strip().lower()
             if watcher_status not in {"queued", "blocked"}:
                 rewritten_items.append(encode_watcher_video_item(video))
@@ -702,11 +887,9 @@ class WatcherWorker(WorkerRuntimeBase):
             snapshot_workflow_mode(job_fields, await get_render_config(
                 str(job_fields.get("render_profile_id") or job_fields.get("profile_id") or "0")
             ))
-            await self._blackboard.create_job_record(job_id, job_fields)
-            await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
-            src_id = str(job_fields.get("source_id") or job_fields.get("series_key") or "")
-            if src_id:
-                await self._redis.sadd(watcher_source_jobs_key(src_id), job_id)
+            job_ids = await self._create_policy_jobs(job_fields, job_id)
+            job_id = job_ids[0]
+            video["job_ids"] = job_ids
             video["job_id"] = job_id
             video["id"] = job_id
             video["watcher_status"] = "running"
@@ -802,46 +985,48 @@ class WatcherWorker(WorkerRuntimeBase):
         if not url:
             return
         logger.info("Watcher: 🎬 Scanning short film %s (%s)", source_id, url)
-        videos = await self._source_service_for(url).discover_videos(url)
-        if not videos:
-            await self._update_short_film_status(source_id, "empty")
-            return
-        queue_key = self._short_film_queue_key(source_id)
-        seen_key = self._short_film_seen_key(source_id)
-        queued_raw = await self._redis.lrange(queue_key, 0, -1)
-        tracked = set()
-        for raw in queued_raw:
-            item = decode_watcher_video_item(raw)
-            tracked.update(watcher_video_item_ids(item))
-        # Filter quảng cáo / tập lẻ không phải series theo excluded_episodes
-        # (cùng parser với FinalConcatWorker._excluded_episodes)
-        excluded_set = parse_excluded_episodes(source.get("excluded_episodes"))
-        # Also auto-skip quảng cáo title chứa "评论区置顶" / "免费看全集" nếu không có config rõ
-        new_count = 0
-        for order_index, video in enumerate(sorted(videos, key=lambda v: v.get("episode", 999999))):
-            ep_num = int(video.get("episode") or 0)
-            if ep_num in excluded_set:
-                logger.info("Watcher: Short film %s skip excluded episode %s (%s)", source_id, ep_num, video.get("title","")[:40])
-                continue
-            # Auto-filter quảng cáo nếu title chứa marker quảng cáo
-            title = str(video.get("title") or "")
-            if "评论区置顶" in title or "免费看全集" in title:
-                if ep_num not in excluded_set:
-                    # Log nhưng vẫn cho phép nếu user không exclude — để user tự quyết
-                    logger.debug("Watcher: Short film %s episode %s looks like ad: %s", source_id, ep_num, title[:30])
-            item = dict(video)
-            item.setdefault("order_index", order_index)
-            item.setdefault("watcher_status", "queued")
-            identity = str(item.get("identity") or item.get("bvid") or "")
-            if not identity:
-                continue
-            is_new = await self._watcher_state.add_to_seen_set(seen_key, identity)
-            if is_new or identity not in tracked:
-                await self._watcher_state.push_queue_items(queue_key, [encode_watcher_video_item(item)])
-                tracked.add(identity)
-                new_count += 1
-        await self._update_short_film_status(source_id, "queued")
-        logger.info("Watcher: Short film %s found %d new videos (excluded %s)", source_id, new_count, sorted(excluded_set) if excluded_set else "none")
+        async with self._scan_with_status(f"watcher:short_film:{source_id}:scan", source, url, force) as videos:
+            if videos is None:
+                return
+            if not videos:
+                await self._update_short_film_status(source_id, "empty")
+                return
+            queue_key = self._short_film_queue_key(source_id)
+            seen_key = self._short_film_seen_key(source_id)
+            queued_raw = await self._redis.lrange(queue_key, 0, -1)
+            tracked = set()
+            for raw in queued_raw:
+                item = decode_watcher_video_item(raw)
+                tracked.update(watcher_video_item_ids(item))
+            # Filter quảng cáo / tập lẻ không phải series theo excluded_episodes
+            # (cùng parser với FinalConcatWorker._excluded_episodes)
+            excluded_set = parse_excluded_episodes(source.get("excluded_episodes"))
+            # Also auto-skip quảng cáo title chứa "评论区置顶" / "免费看全集" nếu không có config rõ
+            new_count = 0
+            for order_index, video in enumerate(sorted(videos, key=lambda v: v.get("episode", 999999))):
+                ep_num = int(video.get("episode") or 0)
+                if ep_num in excluded_set:
+                    logger.info("Watcher: Short film %s skip excluded episode %s (%s)", source_id, ep_num, video.get("title","")[:40])
+                    continue
+                # Auto-filter quảng cáo nếu title chứa marker quảng cáo
+                title = str(video.get("title") or "")
+                if "评论区置顶" in title or "免费看全集" in title:
+                    if ep_num not in excluded_set:
+                        # Log nhưng vẫn cho phép nếu user không exclude — để user tự quyết
+                        logger.debug("Watcher: Short film %s episode %s looks like ad: %s", source_id, ep_num, title[:30])
+                item = dict(video)
+                item.setdefault("order_index", order_index)
+                item.setdefault("watcher_status", "queued")
+                identity = str(item.get("identity") or item.get("bvid") or "")
+                if not identity:
+                    continue
+                is_new = await self._watcher_state.add_to_seen_set(seen_key, identity)
+                if is_new or identity not in tracked:
+                    await self._watcher_state.push_queue_items(queue_key, [encode_watcher_video_item(item)])
+                    tracked.add(identity)
+                    new_count += 1
+            await self._update_short_film_status(source_id, "queued")
+            logger.info("Watcher: Short film %s found %d new videos (excluded %s)", source_id, new_count, sorted(excluded_set) if excluded_set else "none")
 
     async def _drip_short_films_all(self) -> None:
         for source in await self._short_film_sources():
@@ -874,6 +1059,9 @@ class WatcherWorker(WorkerRuntimeBase):
             profile_config = await get_default_render_config()
         for raw_item in queued_items:
             video = decode_watcher_video_item(raw_item)
+            if await self._refresh_policy_item(video):
+                rewritten.append(encode_watcher_video_item(video))
+                continue
             status = str(video.get("watcher_status") or video.get("status") or "queued").lower()
             if status not in {"queued", "blocked"}:
                 rewritten.append(encode_watcher_video_item(video))
@@ -926,9 +1114,9 @@ class WatcherWorker(WorkerRuntimeBase):
             seed_language_stage_states(fields, target_langs)
             from sever.config.runtime_settings import snapshot_workflow_mode
             snapshot_workflow_mode(fields, profile_config or {})
-            await self._blackboard.create_job_record(job_id, fields)
-            await self._blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
-            await self._watcher_state.mark_watcher_job(source_id, job_id)
+            job_ids = await self._create_policy_jobs(fields, job_id)
+            job_id = job_ids[0]
+            video["job_ids"] = job_ids
             video["job_id"] = job_id
             video["id"] = job_id
             video["watcher_status"] = "running"

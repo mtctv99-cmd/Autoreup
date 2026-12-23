@@ -20,6 +20,7 @@ from sever.api.services.actions import (
     enqueue_manual_retry,
 )
 from sever.api.services.jobs import (
+    build_job_counts_payload,
     build_job_list_payload,
     cancel_job_or_error,
     create_job_payload,
@@ -116,6 +117,7 @@ class CreateJobRequest(BaseModel):
     upload_immediately: Optional[bool] = None
     series_title_reuse: Optional[bool] = None
     intro_trim_seconds: Optional[float] = None
+    excluded_episodes: Optional[List[int]] = None
 
 
 class SourcePreviewRequest(BaseModel):
@@ -123,6 +125,7 @@ class SourcePreviewRequest(BaseModel):
 
 
 class JobSummary(BaseModel):
+    job_ids: list[str] = []
     job_id: str
     status: str
     created_at: str
@@ -141,6 +144,11 @@ class JobDetail(BaseModel):
     segment_stage_scopes: List[str]
     pipeline_meta: dict[str, Any]
     capabilities: dict[str, bool]
+
+
+class JobCounts(BaseModel):
+    total: int
+    by_status: dict[str, int]
 
 
 class JobList(BaseModel):
@@ -401,6 +409,8 @@ async def create_job(
             playlist_options["upload_immediately"] = body.upload_immediately
         if body.series_title_reuse is not None:
             playlist_options["series_title_reuse"] = body.series_title_reuse
+        if body.excluded_episodes is not None:
+            playlist_options["excluded_episodes"] = [int(ep) for ep in body.excluded_episodes]
 
         service = WatcherService(redis)
         result = await service.add_playlist(PlaylistCreateRequest(
@@ -420,19 +430,22 @@ async def create_job(
         }
         return ok(job_summary_response_from_payload(payload, JobSummary))
 
-    payload = await create_job_payload(
-        redis,
-        source_url=body.source_url,
-        title=body.title,
-        download_type="video" if iqiyi_merge else body.download_type,
-        series_mode=series_mode,
-        render_profile_id=body.render_profile_id,
-        voice_id=body.voice_id,
-        target_channels=body.target_channels,
-        upload_immediately=body.upload_immediately,
-        series_title_reuse=body.series_title_reuse,
-        intro_trim_seconds=body.intro_trim_seconds,
-    )
+    try:
+        payload = await create_job_payload(
+            redis,
+            source_url=body.source_url,
+            title=body.title,
+            download_type="video" if iqiyi_merge else body.download_type,
+            series_mode=series_mode,
+            render_profile_id=body.render_profile_id,
+            voice_id=body.voice_id,
+            target_channels=body.target_channels,
+            upload_immediately=body.upload_immediately,
+            series_title_reuse=body.series_title_reuse,
+            intro_trim_seconds=body.intro_trim_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return ok(job_summary_response_from_payload(payload, JobSummary))
 
 
@@ -450,6 +463,11 @@ async def list_jobs(
         offset=normalize_pagination_offset(offset),
     )
     return ok(job_list_response_from_payload(payload, JobList))
+
+
+@router.get("/jobs/counts", response_model=ApiResponse[JobCounts])
+async def get_job_counts(redis: aioredis.Redis = Depends(_get_redis)) -> ApiResponse[JobCounts]:
+    return ok(JobCounts.model_validate(await build_job_counts_payload(redis)))
 
 
 @router.get("/jobs/{job_id}", response_model=ApiResponse[JobDetail])
@@ -518,6 +536,18 @@ async def prune_orphan_job(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[dict[str, object]]:
     return ok(await prune_orphan_job_payload(redis, job_id, dry_run=dry_run))
+
+
+@router.patch("/jobs/{job_id}/chunks/{chunk_index}/segments/{segment_index}", response_model=ApiResponse)
+async def edit_job_segment(
+    job_id: str = PathParam(pattern=r"^[a-zA-Z0-9_-]+$", max_length=512),
+    chunk_index: int = PathParam(ge=0),
+    segment_index: int = PathParam(ge=0),
+    body: dict[str, Any] = Body(...),
+    redis: aioredis.Redis = Depends(_get_redis),
+) -> ApiResponse:
+    from sever.api.services.jobs import edit_segment_payload
+    return ok(await edit_segment_payload(redis, job_id, chunk_index, segment_index, body))
 
 
 @router.patch("/jobs/{job_id}", response_model=ApiResponse[JobDetail])
@@ -857,7 +887,10 @@ async def activate_reup_job(
     """Kích hoạt một video từ hàng đợi playlist vào pipeline xử lý (reup)."""
     target_channels = body.target_channels or []
     service = WatcherService(redis)
-    success = await service.create_reup_job(playlist_id, video_id, target_channels)
+    try:
+        success = await service.create_reup_job(playlist_id, video_id, target_channels)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not success:
         raise HTTPException(status_code=404, detail="Video or playlist not found")
 

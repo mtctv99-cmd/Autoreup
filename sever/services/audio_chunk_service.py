@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+from hashlib import file_digest, sha256
 import json
 import logging
+import math
 import os
+import shutil
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -26,6 +31,16 @@ _SILENCE_THRESH_OFFSET = 16   # dB below average
 # ~1.8G RAM per job. Above this duration, skip silence detection and split
 # on fixed intervals with streaming ffmpeg extraction (low, bounded RAM).
 _MAX_FULL_DECODE_SECONDS = 7200  # 2h
+
+
+def _video_digest(path: Path) -> str:
+    with path.open('rb') as stream:
+        return file_digest(stream, 'sha256').hexdigest()
+
+
+def _source_identity(path: Path) -> tuple[int, ...]:
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 class CachedAudioReviewRequired(RuntimeError):
@@ -54,8 +69,7 @@ class AudioChunkService:
             count = int(fields.get("num_chunks") or "0")
         except (TypeError, ValueError):
             count = -1
-        # persist_chunks records the count before writing the first chunk. Also
-        # check chunk zero to protect legacy records missing the parent count.
+        # Chunk zero also protects legacy records missing the parent count.
         existing = count != 0 or bool(await self._blackboard.get_chunk_fields(job_id, 0))
         if not existing:
             return
@@ -78,9 +92,26 @@ class AudioChunkService:
         if self._blackboard:
             await self.assert_split_safe(job_id)
         os.makedirs(output_dir, exist_ok=True)
+        from sever.core.keys import inflight_key
+        from sever.core.revisions import lease_context
 
-        audio_path = await self._resolve_audio_source(video_path, vocals_path, output_dir)
+        lease = lease_context.get()
+        if lease and lease[0] == inflight_key("audio_chunk", job_id):
+            media_dir = os.path.join(output_dir, "revisions", f"audio-run-{lease[1]}")
+            os.makedirs(media_dir, exist_ok=True)
+        else:
+            media_dir = output_dir
 
+        video_source_path = background_video_path if background_video_path and Path(background_video_path).exists() else video_path
+        audio_source = self._audio_input(video_path, vocals_path, output_dir)
+        sources = {Path(path): _source_identity(Path(path)) for path in (audio_source, video_source_path) if path}
+
+        def verify_sources():
+            if any(_source_identity(path) != identity for path, identity in sources.items()):
+                raise RuntimeError('Audio/video source changed during split')
+
+        audio_path = await self._resolve_audio_source(video_path, vocals_path, media_dir, audio_source=audio_source)
+        verify_sources()
         source_duration = await asyncio.to_thread(self._probe_duration, audio_path)
         if source_duration > _MAX_FULL_DECODE_SECONDS:
             # Long-file path: fixed-interval boundaries + streaming per-chunk
@@ -91,9 +122,10 @@ class AudioChunkService:
                 job_id, source_duration, _MAX_FULL_DECODE_SECONDS,
             )
             split_points = self._fixed_split_points(source_duration)
-            chunk_paths = await self._split_audio_chunks_ffmpeg(audio_path, split_points, output_dir)
-            video_source_path = background_video_path if background_video_path and Path(background_video_path).exists() else video_path
+            chunk_paths = await self._split_audio_chunks_ffmpeg(audio_path, split_points, media_dir)
+            verify_sources()
             video_chunk_paths = await self._split_video_chunks(video_source_path, split_points, output_dir)
+            verify_sources()
             return {
                 "num_chunks": len(split_points) - 1,
                 "chunk_paths": chunk_paths,
@@ -115,10 +147,11 @@ class AudioChunkService:
         num_chunks = len(split_points) - 1
 
         chunk_paths = await asyncio.to_thread(
-            self._split_audio_chunks, audio, sample_rate, split_points, output_dir
+            self._split_audio_chunks, audio, sample_rate, split_points, media_dir
         )
-        video_source_path = background_video_path if background_video_path and Path(background_video_path).exists() else video_path
+        verify_sources()
         video_chunk_paths = await self._split_video_chunks(video_source_path, split_points, output_dir)
+        verify_sources()
 
         return {
             "num_chunks": num_chunks,
@@ -136,6 +169,8 @@ class AudioChunkService:
         split_points: list[float],
         video_chunk_paths: list[str],
         original_vocals_paths: list[str] | None = None,
+        *,
+        enqueue_stt: bool = False,
     ) -> None:
         """Standardized persistence for chunk records."""
         if not self._blackboard:
@@ -143,18 +178,12 @@ class AudioChunkService:
 
         if original_vocals_paths and len(original_vocals_paths) != len(chunk_paths):
             raise ValueError("Original vocals must cover every source chunk")
+        if not 0 < num_chunks == len(chunk_paths) == len(video_chunk_paths) == len(split_points) - 1:
+            raise ValueError('Audio metadata must cover every chunk and boundary')
         await self.assert_split_safe(job_id)
         now = datetime.now(tz=timezone.utc).isoformat()
-
-        await self._blackboard.set_job_fields(
-            job_id,
-            {
-                "num_chunks": str(num_chunks),
-                "updated_at": now,
-            },
-        )
-
         job_fields = await self._blackboard.get_job_fields(job_id)
+        rows = []
         try:
             target_languages = json.loads(job_fields.get("target_languages") or '["vi"]')
         except (TypeError, ValueError):
@@ -189,32 +218,36 @@ class AudioChunkService:
                 f"translate_state:{language}": StageState.PENDING.value
                 for language in target_languages
             })
-            await self._blackboard.set_chunk_fields(job_id, i, fields)
-        
+            rows.append(fields)
+        await self._blackboard.commit_audio_chunks(job_id, rows, now, job_fields, enqueue_stt=enqueue_stt)
+
         logger.info("audio_chunk_service: job_id=%s persisted %d chunks", job_id, num_chunks)
 
-    async def _resolve_audio_source(self, video_path: Optional[str], vocals_path: Optional[str], output_dir: str) -> str:
-        if vocals_path and Path(vocals_path).exists():
+    def _audio_input(self, video_path: Optional[str], vocals_path: Optional[str], output_dir: str) -> str:
+        if vocals_path and Path(vocals_path).is_file():
             return vocals_path
-
         if not video_path:
             raise ValueError("No video_path or vocals_path provided")
-
         source_dir = Path(video_path) if Path(video_path).is_dir() else Path(output_dir)
-        audio_source = self._find_downloaded_audio(source_dir)
-
-        actual_video = video_path
-        if not audio_source and Path(video_path).is_dir():
-            for f in os.listdir(video_path):
-                if f.lower().endswith((".mp4", ".mkv", ".avi", ".mov")):
-                    actual_video = os.path.join(video_path, f)
-                    break
-            else:
+        downloaded = self._find_downloaded_audio(source_dir)
+        if downloaded:
+            return str(downloaded)
+        if Path(video_path).is_dir():
+            found = next((file for file in source_dir.iterdir() if file.is_file()
+                          and file.suffix.lower() in {'.mp4', '.mkv', '.avi', '.mov'}), None)
+            if found is None:
                 raise RuntimeError(f"No video file found in directory: {video_path}")
+            return str(found)
+        return video_path
 
+    async def _resolve_audio_source(self, video_path: Optional[str], vocals_path: Optional[str], output_dir: str,
+                                    *, audio_source: str | None = None) -> str:
+        source = audio_source or self._audio_input(video_path, vocals_path, output_dir)
+        if source == vocals_path:
+            return source
         audio_path = os.path.join(output_dir, "audio_original.wav")
         cmd = [
-            self._ffmpeg_command(), "-i", str(audio_source or actual_video), "-vn", "-acodec", "pcm_s16le",
+            self._ffmpeg_command(), "-i", source, "-vn", "-acodec", "pcm_s16le",
             "-ar", "16000", "-ac", "1", "-y", audio_path
         ]
 
@@ -402,30 +435,66 @@ class AudioChunkService:
         # Frame-accurate re-encode cut: -c copy would snap each cut to the
         # preceding keyframe, so video chunks would start up to one GOP before
         # the matching audio chunk and drift out of order at every boundary.
+        from sever.core.exceptions import NVENCCapacityError
         from sever.core.ffmpeg import FFmpegRunner
 
+        if any(not math.isfinite(point) or point < 0 for point in split_points) or any(
+            start >= end for start, end in zip(split_points, split_points[1:])
+        ):
+            raise ValueError('Invalid video split boundaries')
         ffmpeg = FFmpegRunner()
+        source = Path(video_path)
+        source_stat = _source_identity(source)
+        fingerprint = await asyncio.to_thread(_video_digest, source)
         geometry = await self._probe_video_geometry(video_path)
+        # ponytail: namespace per input + trim + encoder recipe. Bump v1 when extract/padding flags change.
+        binary = Path(shutil.which(ffmpeg.ffmpeg_path) or ffmpeg.ffmpeg_path).resolve()
+        recipe = [1, fingerprint, split_points, str(binary), _source_identity(binary), ffmpeg._hw_encode_options(), geometry]
+        directory = Path(output_dir) / '.audio-video-checkpoints' / sha256(json.dumps(recipe).encode()).hexdigest()
+        directory.mkdir(parents=True, exist_ok=True)
         paths = []
-        for i in range(len(split_points) - 1):
-            start = split_points[i]
-            duration = split_points[i + 1] - split_points[i]
-            chunk_path = os.path.join(output_dir, f"video_chunk_{i}.mp4")
+        for i, (start, end) in enumerate(zip(split_points, split_points[1:])):
+            duration = end - start
+            record = directory / f'{i}.json'
+            cached = None
             try:
-                await ffmpeg.extract_segment(video_path, chunk_path, start, duration)
-            except Exception as exc:
-                raise RuntimeError(f"FFmpeg video chunk error: chunk {i}: {exc}") from exc
-            if not await self._has_video_stream(ffmpeg.ffprobe_path, chunk_path):
-                # Sources whose audio track outruns the video track (common for
-                # re-uploaded drama recaps) yield audio-only chunks past the
-                # video end. Every downstream stage needs a video stream, so
-                # pad with black frames and keep the real audio.
-                logger.warning(
-                    "audio_chunk: video_chunk_%d has no video stream (past source video end) — padding with black frames",
-                    i,
-                )
-                await self._pad_video_with_black(ffmpeg.ffmpeg_path, chunk_path, duration, geometry)
-            paths.append(chunk_path)
+                stamp = json.loads(record.read_text(encoding='utf-8'))
+                if (isinstance(stamp, dict) and isinstance(stamp.get('file'), str)
+                        and Path(stamp['file']).name == stamp['file'] and stamp['file'].endswith('.mp4')):
+                    candidate = directory / stamp['file']
+                    if not candidate.is_symlink() and await asyncio.to_thread(_video_digest, candidate) == stamp.get('sha256'):
+                        cached = candidate
+            except (OSError, UnicodeError, ValueError):
+                pass
+            if _source_identity(source) != source_stat:
+                raise RuntimeError('Video source changed during checkpoint split')
+            if cached is None:
+                with TemporaryDirectory(prefix='part-', dir=directory) as temporary:
+                    staged = Path(temporary) / 'video.mp4'
+                    try:
+                        await ffmpeg.extract_segment(video_path, str(staged), start, duration)
+                    except NVENCCapacityError:
+                        raise
+                    except Exception as exc:
+                        raise RuntimeError(f'FFmpeg video chunk error: chunk {i}: {exc}') from exc
+                    if not await self._has_video_stream(ffmpeg.ffprobe_path, str(staged)):
+                        await self._pad_video_with_black(ffmpeg.ffmpeg_path, str(staged), duration, geometry)
+                    if not await self._has_video_stream(ffmpeg.ffprobe_path, str(staged)):
+                        raise RuntimeError(f'Invalid video checkpoint chunk {i}')
+                    if _source_identity(source) != source_stat:
+                        raise RuntimeError('Video source changed during checkpoint split')
+                    cached = directory / f'{i}-{uuid4().hex}.mp4'
+                    with staged.open('rb+') as stream:
+                        os.fsync(stream.fileno())
+                    digest = await asyncio.to_thread(_video_digest, staged)
+                    os.replace(staged, cached)  # unique immutable media; never overwrite a prior output
+                    commit = Path(temporary) / 'commit.json'
+                    with commit.open('w', encoding='utf-8') as stream:
+                        json.dump({'file': cached.name, 'sha256': digest}, stream)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(commit, record)  # incomplete/orphan media is never a valid checkpoint
+            paths.append(str(cached))
         return paths
 
     async def _probe_video_geometry(self, video_path: str) -> tuple[int, int, float]:
@@ -460,9 +529,11 @@ class AudioChunkService:
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             )
             stdout, _ = await proc.communicate()
+            if proc.returncode != 0:
+                raise RuntimeError(f'ffprobe failed for video checkpoint: {path}')
             return bool((stdout or b"").strip())
-        except Exception:
-            return True
+        except OSError as exc:
+            raise RuntimeError('ffprobe unavailable for video checkpoint') from exc
 
     @staticmethod
     async def _pad_video_with_black(ffmpeg_path: str, chunk_path: str, duration: float, geometry: tuple[int, int, float]) -> None:

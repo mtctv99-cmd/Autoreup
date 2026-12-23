@@ -42,12 +42,14 @@ Usage::
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import random
 import time
 from abc import abstractmethod
 from datetime import datetime, timezone
 from typing import Any, Optional
+from uuid import uuid4
 
 import redis.asyncio as aioredis
 
@@ -58,7 +60,9 @@ from sever.core.event_emitter import EventEmitter
 from sever.core.events import PipelineEvent
 from sever.core.heartbeat import HeartbeatService
 from sever.core.inflight import InflightService
+from sever.core.keys import inflight_key, read_stage_retry_at, stage_retry_field
 from sever.core.metrics import MetricsAdapter
+from sever.core.revisions import lease_context
 from sever.core.queue_consumer import QueueConsumerBase
 from sever.core.worker_runtime import WorkerRuntimeBase
 
@@ -74,7 +78,7 @@ _DEFAULT_INFLIGHT_TTL: int = 45
 
 # Default heartbeat interval (seconds).
 _DEFAULT_HEARTBEAT_INTERVAL: int = 10
-_STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 180, "stt": 180, "overlay_chunk": 300, "final_concat": 300}
+_STAGE_INFLIGHT_TTL_OVERRIDES = {"download": 300, "stt": 180, "overlay_chunk": 300, "final_concat": 300}
 
 # Safety cap for auto-requeue in handle_controlled_error.
 # If retry_count exceeds this after increment, the item is marked FAILED
@@ -252,6 +256,58 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     # Error protocol (5-step controlled error handling)
     # ------------------------------------------------------------------
 
+    def _transient_retry_delay(self, item: dict, error: Exception, attempt: int) -> int:
+        """Return cooldown seconds for infrastructure/transient errors, or 0 for immediate retry."""
+        if isinstance(error, StageCasConflict) or "BilibiliProfileExpiredError" in type(error).__name__:
+            return 0
+        category = getattr(error, "category", None)
+        msg = str(error).lower()
+        if (
+            isinstance(error, TimeoutError)
+            or category in {"nvenc_capacity", "nvenc_session", "ffmpeg_timeout"}
+            or any(
+                m in msg
+                for m in (
+                    "openencodesessionex",
+                    "no capable devices",
+                    "hardware encoder failed",
+                    "nvenc",
+                    "out of memory",
+                    "timed out",
+                    "timeout",
+                )
+            )
+        ):
+            return min(60 * (2 ** min(max(attempt, 0), 3)), 600)
+        return 0
+
+    async def _read_scope_fields(self, item: dict) -> dict[str, str]:
+        job_id = item["job_id"]
+        chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
+        segment_index = _parse_segment_index(item)
+        if segment_index is not None and chunk_index is not None:
+            getter = getattr(self._blackboard, "get_segment_fields", None)
+            fields = await getter(job_id, chunk_index, segment_index) if getter else {}
+        elif chunk_index is not None:
+            getter = getattr(self._blackboard, "get_chunk_fields", None)
+            fields = await getter(job_id, chunk_index) if getter else {}
+        else:
+            getter = getattr(self._blackboard, "get_job_fields", None)
+            fields = await getter(job_id) if getter else {}
+        return fields if isinstance(fields, dict) else {}
+
+    async def _write_scope_fields(self, item: dict, fields: dict[str, str]) -> None:
+        job_id = item["job_id"]
+        chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
+        segment_index = _parse_segment_index(item)
+        if segment_index is not None and chunk_index is not None:
+            await self._blackboard.set_segment_fields(job_id, chunk_index, segment_index, fields)
+            return
+        if chunk_index is not None:
+            await self._blackboard.set_chunk_fields(job_id, chunk_index, fields)
+            return
+        await self._blackboard.set_job_fields(job_id, fields)
+
     async def handle_controlled_error(self, item: dict, error: Exception) -> None:
         """Execute the controlled error protocol: RETRY_SCHEDULED + requeue.
 
@@ -264,11 +320,11 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         missing).
 
         Steps:
-            1. Release the inflight key.
-            2. Set ``<stage>_state=retry_scheduled``.
-            3. Write ``error_code`` and ``error_message``.
-            4. Increment ``retry_count`` on the owning hash.
-            5. Re-enqueue item to this stage queue.
+            1. Set ``<stage>_state=retry_scheduled``.
+            2. Write ``error_code`` and ``error_message``.
+            3. Increment ``retry_count`` on the owning hash or persist cooldown.
+            4. Re-enqueue item if needed.
+            5. Release the inflight key.
             6. Emit ``stage_failed`` event.
             7. Log to stderr.
 
@@ -283,8 +339,27 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         )
         segment_index: int | None = _parse_segment_index(item)
 
+        from sever.core.revisions import ObsoleteRevision
+        if isinstance(error, ObsoleteRevision) or (lease_context.get() and not await self._inflight.renew(self.stage, item_id, self._inflight_ttl)):
+            await self._inflight.release(self.stage, item_id)
+            return
+        quality_state = getattr(error, "quality_state", None)
+        if quality_state in {"needs_review", "failed_quality"}:
+            fields = {"quality_state": quality_state, "quality_stage": self.stage,
+                      "quality_reason": str(getattr(error, "reason", str(error))),
+                      "quality_segment_indices": json.dumps(getattr(error, "segment_indices", []))}
+            for attr in ("error_code", "raw_path", "raw_sha256"):
+                value = getattr(error, attr, None)
+                if value is not None:
+                    fields["quality_" + attr] = str(value)
+            key = self._blackboard._item_state_key(item, self.stage, self.stage + "_state")
+            try:
+                await self._blackboard._revision_write(job_id, key, fields)
+            except ObsoleteRevision:
+                await self._inflight.release(self.stage, item_id)
+                return
         # Step 0: Permanent errors short-circuit the retry loop.
-        permanent = _permanent_error(error, self._PERMANENT_ERROR_MARKERS)
+        permanent = quality_state in {"needs_review", "failed_quality"} or _permanent_error(error, self._PERMANENT_ERROR_MARKERS)
 
         # Step 1: Set stage state to RETRY_SCHEDULED first (inflight still held prevents
         # concurrent workers). Releasing inflight before CAS creates a TOCTOU window
@@ -297,15 +372,6 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 job_id, self.stage,
             )
 
-        # Step 2: Release inflight key after state is safely transitioned.
-        try:
-            await self._inflight.release(self.stage, item_id)
-        except Exception:
-            logger.exception(
-                "handle_controlled_error: failed to release inflight for %s/%s",
-                self.stage, item_id,
-            )
-
         # Step 3: Write error_code and error_message.
         try:
             await self._write_error_fields(item, error)
@@ -315,49 +381,68 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 job_id, self.stage,
             )
 
-        # Step 4: Increment retry_count on the owning hash.
+        # Step 4: Increment retry_count (or park on cooldown for transient infra errors).
         retry_exceeded = False
+        cooldown_delay = 0
         if permanent:
             # Permanent errors are not retries — leave retry_count untouched so
             # recovery can classify the item without a polluted escalation counter.
             new_retry = 0
         else:
+            scope_fields = await self._read_scope_fields(item)
             try:
-                # Safely extract gap_index only when gap_index is explicitly present in item
-                raw_gap = item.get("gap_index")
-                gap_index: int | None = int(raw_gap) if raw_gap is not None else None
-                if gap_index is not None:
-                    new_retry = await self._increment_retry_count(
-                        job_id,
-                        chunk_index=chunk_index,
-                        segment_index=segment_index,
-                        gap_index=gap_index,
-                    )
-                else:
-                    new_retry = await self._increment_retry_count(
-                        job_id,
-                        chunk_index=chunk_index,
-                        segment_index=segment_index,
-                    )
-                item["retry_count"] = str(new_retry)
+                current_retry = int(scope_fields.get("retry_count") or scope_fields.get("retry_count_current_stage") or 0)
+            except (TypeError, ValueError):
+                current_retry = 0
+            cooldown_delay = self._transient_retry_delay(item, error, current_retry)
+            if cooldown_delay > 0:
                 from sever.config.static import get_stage_retry_budget
-                # Stage budget is authoritative. The old floor of 10 silently
-                # overrode every configured budget and produced publish storms.
                 max_retries = get_stage_retry_budget(self.stage)
-                if new_retry > max_retries:
-                    retry_exceeded = True
-            except Exception:
-                logger.exception(
-                    "handle_controlled_error: failed to increment retry_count for job %s",
-                    job_id,
-                )
-                new_retry = 0
+                new_retry = current_retry
+                item["retry_count"] = str(new_retry)
+                from sever.core.exceptions import NVENCCapacityError
 
-        # Step 5: Re-enqueue or fail when the retry budget is exhausted or the
-        # error is permanent (re-running cannot fix it).
+                if current_retry >= max_retries and not isinstance(error, NVENCCapacityError):
+                    retry_exceeded = True
+            else:
+                try:
+                    # Safely extract gap_index only when gap_index is explicitly present in item
+                    raw_gap = item.get("gap_index")
+                    gap_index: int | None = int(raw_gap) if raw_gap is not None else None
+                    if gap_index is not None:
+                        new_retry = await self._increment_retry_count(
+                            job_id,
+                            chunk_index=chunk_index,
+                            segment_index=segment_index,
+                            gap_index=gap_index,
+                        )
+                    else:
+                        new_retry = await self._increment_retry_count(
+                            job_id,
+                            chunk_index=chunk_index,
+                            segment_index=segment_index,
+                        )
+                    item["retry_count"] = str(new_retry)
+                    from sever.config.static import get_stage_retry_budget
+                    # Stage budget is authoritative. The old floor of 10 silently
+                    # overrode every configured budget and produced publish storms.
+                    max_retries = get_stage_retry_budget(self.stage)
+                    if new_retry > max_retries:
+                        retry_exceeded = True
+                except Exception:
+                    logger.exception(
+                        "handle_controlled_error: failed to increment retry_count for job %s",
+                        job_id,
+                    )
+                    new_retry = 0
+
+        # Step 5: Re-enqueue, park on cooldown, or fail when the retry budget is
+        # exhausted or the error is permanent.
         if retry_exceeded or permanent:
             try:
                 await self._mark_stage_failed(item)
+                if cooldown_delay > 0:
+                    await self._write_scope_fields(item, {stage_retry_field(self.stage, item.get("language")): ""})
             except Exception:
                 logger.exception(
                     "handle_controlled_error: failed to mark FAILED for job %s",
@@ -365,14 +450,13 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 )
             if permanent:
                 try:
-                    await self._blackboard.set_job_fields(
-                        job_id,
-                        {
-                            "status": "failed",
-                            "error_code": "BilibiliVipRequired" if "VIP" in str(error) else type(error).__name__,
-                            "error_message": str(error),
-                        },
-                    )
+                    err_code = "BilibiliVipRequired" if "VIP" in str(error) else type(error).__name__
+                    fields = {"error_code": err_code, "error_message": str(error)}
+                    if chunk_index is None and segment_index is None:
+                        if lease_context.get():
+                            await self._blackboard.fail_job_from_worker(job_id, fields)
+                        else:
+                            await self._blackboard.set_job_fields(job_id, {"status": "failed", **fields})
                 except Exception:
                     pass
             logger.warning(
@@ -381,6 +465,24 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 self.stage, item_id, item.get("retry_count", "?"),
                 " (permanent)" if permanent else "",
             )
+        elif cooldown_delay > 0:
+            try:
+                await self._write_scope_fields(
+                    item,
+                    {
+                        stage_retry_field(self.stage, item.get("language")): str(time.time() + cooldown_delay),
+                        "queue_state": "none",
+                    },
+                )
+                logger.warning(
+                    "stage %s item_id=%s parked %ds waiting for transient cooldown (retry_count=%s)",
+                    self.stage, item_id, cooldown_delay, item.get("retry_count", "0"),
+                )
+            except Exception:
+                logger.exception(
+                    "handle_controlled_error: failed to park cooldown for item %s stage %s",
+                    item_id, self.stage,
+                )
         else:
             try:
                 if new_retry > 0:
@@ -405,6 +507,15 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                     "handle_controlled_error: failed to requeue item %s for stage %s",
                     item_id, self.stage,
                 )
+
+        # Release only after durable retry/error fields are visible to recovery.
+        try:
+            await self._inflight.release(self.stage, item_id)
+        except Exception:
+            logger.exception(
+                "handle_controlled_error: failed to release inflight for %s/%s",
+                self.stage, item_id,
+            )
 
         # Step 6: Emit stage_failed event.
         await self._emit_event(
@@ -463,12 +574,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         try:
             await self.on_start()
             while self._running:
-                item: Optional[dict] = await self._queue_consumer.dequeue(self.dequeue_queues)
-                if item is None:
-                    # Timeout — no item available; loop back and check _running.
-                    continue
-
-                await self._process_item(item)
+                await self._consume_next()
         finally:
             await self._heartbeat.mark_stopping()
             await self._heartbeat.stop()
@@ -481,6 +587,11 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
     # Internal helpers
     # ------------------------------------------------------------------
 
+    async def _consume_next(self) -> None:
+        item = await self._queue_consumer.dequeue(self.dequeue_queues)
+        if item is not None:
+            await self._process_item(item)
+
     async def _process_item(self, item: dict) -> None:
         """Process a single dequeued item through the full stage pipeline.
 
@@ -492,12 +603,17 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         """
         item_id: str = item.get("item_id", "unknown")
         job_id: str = item.get("job_id", "unknown")
+        if self.stage in {"final_concat", "publish"} and item.get("job_id") and item.get("item_id"):
+            language = str(item.get("language") or "vi").strip().lower() or "vi"
+            item_id = f"{job_id}:{language}"
+            item = {**item, "item_id": item_id, "language": language}
 
         # Claim inflight key FIRST, before any processing, to minimise the
         # window between BLPOP (destructive dequeue) and inflight claim.
         # Without this ordering a worker crash between dequeue and claim
         # permanently loses the item until startup_resume scans stage state.
         claimed_at = datetime.now(tz=timezone.utc).isoformat()
+        lease_token = uuid4().hex
         claimed = await self._inflight.claim(
             stage=self.stage,
             item_id=item_id,
@@ -509,6 +625,10 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 "segment_index": str(item.get("segment_index", "")),
                 "claimed_at": claimed_at,
                 "heartbeat_at": claimed_at,
+                "lease_token": lease_token,
+                **({"revision": str(item.get("revision", "0")),
+                    "audio_replay_admission": str(item.get("audio_replay_admission") or "")}
+                   if self.stage == "audio_chunk" else {}),
             },
         )
         if not claimed:
@@ -525,7 +645,13 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             return
 
         self._claim_backoff = 0  # reset backoff on successful claim
+        lease = lease_context.set((inflight_key(self.stage, item_id), lease_token))
+        try:
+            await self._process_claimed_item(item, item_id, job_id, claimed_at)
+        finally:
+            lease_context.reset(lease)
 
+    async def _process_claimed_item(self, item: dict, item_id: str, job_id: str, claimed_at: str) -> None:
         # Validate queue item schema now that inflight is claimed.
         # If the item is corrupt, release inflight and bail out.
         try:
@@ -554,7 +680,13 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         await self._inflight.renew(self.stage, item_id, self._inflight_ttl)
         renewal_task = asyncio.create_task(self._renew_inflight_until_done(item_id))
 
+        from sever.core.revisions import revision_context, ObsoleteRevision
+        revision_fields = await self._blackboard.get_job_fields(job_id)
+        revision = str(revision_fields.get("revision:" + self.stage, "0"))
+        revision_token = revision_context.set((job_id, self.stage, str(item.get("revision", "0"))))
         try:
+            if str(item.get("revision", "0")) != revision:
+                raise ObsoleteRevision("queued task revision is obsolete")
             if await self._job_is_terminal(job_id):
                 logger.info(
                     "skipping terminal job item: stage=%s item_id=%s job_id=%s",
@@ -579,6 +711,8 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             output = await self.execute_stage(stage_input)
             await self.persist_done(output)
             await self._mark_stage_done(item)
+            if not await self._inflight.renew(self.stage, item_id, self._inflight_ttl):
+                raise ObsoleteRevision("completion lost lease ownership")
             try:
                 await self.emit_next(output)
             except Exception:
@@ -613,6 +747,7 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             await self.handle_controlled_error(item, exc)
             await self._heartbeat.mark_idle()
         finally:
+            revision_context.reset(revision_token)
             renewal_task.cancel()
             try:
                 await renewal_task
@@ -649,6 +784,11 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
         to ``running``. We use Lua-backed CAS so only one HSET wins; the loser
         sees ``False`` and treats the item as stale.
         """
+        scope_fields = await self._read_scope_fields(item)
+        retry_at = read_stage_retry_at(scope_fields, self.stage, item.get("language"))
+        if retry_at > time.time():
+            return False
+
         # Try the two legitimate starting states in order. CAS guarantees that
         # only one transition succeeds even when racing another worker or the
         # recovery worker. ``RETRY_SCHEDULED`` is checked second so a fresh
@@ -658,6 +798,8 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                 item, self.stage, expected, StageState.RUNNING,
             )
             if applied:
+                if retry_at:
+                    await self._write_scope_fields(item, {stage_retry_field(self.stage, item.get("language")): ""})
                 return True
 
         # Neither CAS matched — read once for diagnostics and skip.
@@ -673,6 +815,12 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             self.stage,
             **get_kwargs,
         )
+        cache_matches = getattr(self, "cache_matches", None)
+        if current == StageState.DONE and cache_matches is not None:
+            if not await cache_matches(item):
+                return bool(await self._blackboard.cas_stage_state_for_item(
+                    item, self.stage, StageState.DONE, StageState.RUNNING,
+                ))
         logger.info(
             "skipping stale queue item: stage=%s item_id=%s current_state=%s",
             self.stage,
@@ -737,6 +885,16 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             item, self.stage, StageState.RUNNING, StageState.DONE,
         )
         if not applied:
+            from sever.core.revisions import revision_context, ObsoleteRevision
+            context = revision_context.get()
+            if context:
+                current_job = await self._blackboard.get_job_fields(job_id)
+                if str(current_job.get("revision:" + self.stage, "0")) != context[2]:
+                    raise ObsoleteRevision("completion belongs to an obsolete revision")
+            if lease_context.get() and not await self._inflight.renew(
+                self.stage, item["item_id"], self._inflight_ttl
+            ):
+                raise ObsoleteRevision("completion lost lease ownership")
             # If the stage is already DONE (e.g. persisted during stage execution or completed concurrently),
             # treat as idempotent success instead of failing and causing retry storms.
             chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
@@ -752,19 +910,6 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
                     job_id, self.stage, item.get("item_id", "unknown"),
                 )
                 return
-
-            # Check if artifact already completed and exists on disk.
-            # If valid artifact exists on disk, reconcile state to DONE to prevent expensive re-rendering.
-            if await self._check_valid_artifact_on_disk(item):
-                logger.info(
-                    "_mark_stage_done: valid artifact exists on disk for job %s stage %s item_id=%s; reconciling state %s -> DONE",
-                    job_id, self.stage, item.get("item_id", "unknown"), current,
-                )
-                forced = await self._blackboard.cas_stage_state_for_item(
-                    item, self.stage, current, StageState.DONE,
-                )
-                if forced:
-                    return
 
             # A lost DONE CAS means the state was rolled back by recovery or a
             # racing duplicate owns the stage. Reporting success anyway leaves
@@ -795,41 +940,6 @@ class StageWorkerBase(WorkerRuntimeBase, QueueConsumerBase):
             )
         except Exception:
             logger.debug("job activity touch failed for %s", job_id, exc_info=True)
-
-    async def _check_valid_artifact_on_disk(self, item: dict) -> bool:
-        """Check if stage artifact already exists on disk and is valid (>1024 bytes)."""
-        job_id = item.get("job_id", "")
-        if not job_id:
-            return False
-        try:
-            chunk_index = int(item["chunk_index"]) if item.get("chunk_index") is not None else None
-            segment_index = _parse_segment_index(item)
-
-            path_candidates: list[str] = []
-            if chunk_index is not None:
-                chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
-                for k, v in chunk_data.items():
-                    if isinstance(v, str) and ("_path" in k or k.endswith("_video")) and (v.startswith("/") or (len(v) > 2 and v[1] == ":")):
-                        path_candidates.append(v)
-            elif segment_index is not None:
-                seg_data = await self._blackboard.get_segment_fields(job_id, segment_index)
-                for k, v in seg_data.items():
-                    if isinstance(v, str) and ("_path" in k or "audio" in k) and (v.startswith("/") or (len(v) > 2 and v[1] == ":")):
-                        path_candidates.append(v)
-            else:
-                job_data = await self._blackboard.get_job_fields(job_id)
-                for k in ("final_video_path", "video_path", "audio_path"):
-                    val = job_data.get(k)
-                    if isinstance(val, str) and (val.startswith("/") or (len(val) > 2 and val[1] == ":")):
-                        path_candidates.append(val)
-
-            for p in path_candidates:
-                path_obj = Path(p)
-                if path_obj.exists() and path_obj.stat().st_size > 1024:
-                    return True
-        except Exception as exc:
-            logger.debug("_check_valid_artifact_on_disk error: %s", exc)
-        return False
 
     async def _mark_stage_failed(self, item: dict) -> None:
         job_id = item["job_id"]

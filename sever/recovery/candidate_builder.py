@@ -282,6 +282,7 @@ class CandidateBuilder:
 
     async def _done_missing_artifact_stage(
         self,
+        job_id: str,
         fields: dict[str, str],
         *,
         is_job: bool,
@@ -289,72 +290,69 @@ class CandidateBuilder:
         is_segment: bool,
     ) -> tuple[str, str]:
         if is_job:
-            if fields.get("final_concat_state") == StageState.DONE.value:
-                final_path = fields.get("final_video_path", "")
-                if not final_path or not Path(final_path).exists():
-                    return (
-                        "final_concat",
-                        f"final_concat_state=done but final_video_path missing: {final_path}",
-                    )
-                if not await self._has_video_artifact(final_path):
-                    return (
-                        "final_concat",
-                        f"final_concat_state=done but final_video_path has no video stream: {final_path}",
-                    )
-            if fields.get("download_state") == StageState.DONE.value and fields.get("final_concat_state") != StageState.DONE.value:
-                source_path = self._first_existing_path(
-                    fields, ("video_path", "vocals_path")
-                )
-                if not source_path:
-                    declared = self._first_declared_path(
-                        fields, ("video_path", "vocals_path")
-                    )
-                    return (
-                        "download",
-                        f"download_state=done but source artifact missing: {declared}",
-                    )
-                if fields.get("video_path") and Path(
-                    fields["video_path"]
-                ).exists():
-                    if not await self._has_video_artifact(
-                        fields["video_path"]
-                    ):
-                        return (
-                            "download",
-                            f"download_state=done but video_path has no video stream: {fields['video_path']}",
-                        )
+            from sever.core.contracts import normalize_target_languages
+
+            for language in normalize_target_languages(fields):
+                suffix = "" if language == "vi" else f":{language}"
+                if fields.get(f"publish_state{suffix}") == StageState.DONE.value:
+                    continue  # Upload owns the published lane; recovery must not reopen it.
+                state_field = "final_concat_state" + suffix
+                if fields.get(state_field) != StageState.DONE.value:
+                    continue
+                path_field = "final_video_path" + suffix
+                final_path = fields.get(path_field, "")
+                if not final_path or not Path(final_path).is_file():
+                    return "final_concat" + suffix, f"{state_field}=done but {path_field} missing: {final_path}"
+                if not await (getattr(self, "_ffmpeg", None) or FFmpegRunner()).has_video_stream(final_path):
+                    return "final_concat" + suffix, f"{state_field}=done but {path_field} has no video stream: {final_path}"
+            if fields.get("download_state") == StageState.DONE.value:
+                source_path = self._first_existing_path(fields, ("video_path", "vocals_path"))
+                video_path = fields.get("video_path", "")
+                if not source_path or (video_path == source_path and not await self._has_video_artifact(video_path)):
+                    from sever.core.stage_readiness import check_stage_readiness
+
+                    # A download rollback resets all descendants. A ready or
+                    # published lane prevents that job-wide reset, but does not
+                    # make its sibling lanes ready.
+                    for language in normalize_target_languages(fields):
+                        suffix = "" if language == "vi" else f":{language}"
+                        if fields.get(f"publish_state{suffix}") == StageState.DONE.value:
+                            return "", ""
+                        for stage in ("publish", "final_concat"):
+                            if (await check_stage_readiness(self._blackboard, job_id, stage + suffix)).ready:
+                                return "", ""
+                    if not source_path:
+                        declared = self._first_declared_path(fields, ("video_path", "vocals_path"))
+                        return "download", f"download_state=done but source artifact missing: {declared}"
+                    return "download", f"download_state=done but video_path has no video stream: {video_path}"
 
         if is_chunk:
-            if fields.get("overlay_chunk_state") == StageState.DONE.value:
-                overlay_path = fields.get("overlay_chunk_path", "")
-                if not overlay_path or not Path(overlay_path).exists():
-                    return (
-                        "overlay_chunk",
-                        f"overlay_chunk_state=done but overlay_chunk_path missing: {overlay_path}",
-                    )
+            for state_field, state in fields.items():
+                if (state_field != "overlay_chunk_state" and not state_field.startswith("overlay_chunk_state:")) or state != StageState.DONE.value:
+                    continue
+                suffix = state_field[len("overlay_chunk_state"):]
+                path_field = "overlay_chunk_path" + suffix
+                overlay_path = fields.get(path_field, "")
+                if not overlay_path or not Path(overlay_path).is_file():
+                    return "overlay_chunk" + suffix, f"{state_field}=done but {path_field} missing: {overlay_path}"
                 if not await self._has_video_artifact(overlay_path):
-                    return (
-                        "overlay_chunk",
-                        f"overlay_chunk_state=done but overlay_chunk_path has no video stream: {overlay_path}",
-                    )
+                    return "overlay_chunk" + suffix, f"{state_field}=done but {path_field} has no video stream: {overlay_path}"
             if fields.get("stt_state") == StageState.DONE.value and not (
                 fields.get("segments") or ""
             ).strip():
                 return ("stt", "stt_state=done but segments are missing")
 
         if is_segment:
-            if fields.get("tts_state") == StageState.DONE.value:
-                audio_path = fields.get("audio_path", "")
-                if not audio_path or not Path(audio_path).exists():
-                    return (
-                        "tts",
-                        f"tts_state=done but audio_path missing: {audio_path}",
-                    )
+            for state_field, state in fields.items():
+                if (state_field != "tts_state" and not state_field.startswith("tts_state:")) or state != StageState.DONE.value:
+                    continue
+                suffix = state_field[len("tts_state"):]
+                audio_field = "audio_path" + suffix
+                audio_path = fields.get(audio_field, "")
+                if not audio_path or not Path(audio_path).is_file():
+                    return "tts" + suffix, f"{state_field}=done but {audio_field} missing: {audio_path}"
                 if not await self._has_audio_artifact(audio_path):
-                    return (
-                        "tts",
-                        f"tts_state=done but audio_path has no audio stream: {audio_path}",
-                    )
+                    return "tts" + suffix, f"{state_field}=done but {audio_field} has no audio stream: {audio_path}"
 
         return "", ""
 
@@ -445,28 +443,24 @@ class CandidateBuilder:
             except Exception:
                 pass
 
-        for candidate_stage in reversed(stages):
-            pending_lang = ""
-            for lang in target_langs:
-                st_key = f"{candidate_stage}_state" if lang == "vi" else f"{candidate_stage}_state:{lang}"
-                if fields.get(st_key) == StageState.PENDING.value:
-                    pending_lang = lang
-                    break
-                if (
-                    lang != "vi"
-                    # Jobs created before language-lane seeding (or lanes
-                    # reset without re-seeding) have no suffixed field at
-                    # all. A missing non-vi field on a language-capable
-                    # stage is treated as pending so readiness — not field
-                    # presence — decides whether a queue gap exists.
-                    and candidate_stage in LANGUAGE_CAPABLE_STAGES
-                    and st_key not in fields
-                ):
-                    pending_lang = lang
-                    break
+        from sever.core.keys import read_stage_retry_at
 
-            if not pending_lang:
-                continue
+        now_ts = time.time()
+        pending = []
+        for candidate_stage in reversed(stages):
+            stage_langs = target_langs if candidate_stage in LANGUAGE_CAPABLE_STAGES else ["vi"]
+            for lang in stage_langs:
+                st_key = f"{candidate_stage}_state" if lang == "vi" else f"{candidate_stage}_state:{lang}"
+                st_val = fields.get(st_key)
+                if st_val == StageState.PENDING.value or (
+                    lang != "vi" and candidate_stage in LANGUAGE_CAPABLE_STAGES and st_key not in fields
+                ) or (
+                    st_val == StageState.RETRY_SCHEDULED.value
+                    and read_stage_retry_at(fields, candidate_stage, lang) <= now_ts
+                ):
+                    pending.append((candidate_stage, lang))
+
+        for candidate_stage, pending_lang in pending:
             if segment_index is not None:
                 aud_key = "audio_path" if pending_lang == "vi" else f"audio_path:{pending_lang}"
                 if fields.get(aud_key):
@@ -495,9 +489,7 @@ class CandidateBuilder:
                 ),
                 candidate_stage,
             )
-            if await self._blackboard.is_inflight_valid(
-                probe_stage, item_id
-            ):
+            if await self._queue_contains(probe_stage, item_id) or await self._blackboard.is_inflight_valid(probe_stage, item_id):
                 continue
             readiness = await check_stage_readiness(
                 self._blackboard,
@@ -738,7 +730,7 @@ class CandidateBuilder:
                 done_missing_stage,
                 done_missing_message,
             ) = await self._done_missing_artifact_stage(
-                fields,
+                job_id, fields,
                 is_job=is_job,
                 is_chunk=is_chunk,
                 is_segment=is_segment,
@@ -840,14 +832,29 @@ class CandidateBuilder:
                 if chunk_index is None and segment_index is None
                 else key
             )
-            if not await self._queue_contains(
-                stage or stages[-1], stale_item_id
-            ):
-                await clear_queued_state_for_key(
-                    self._blackboard, job_id, chunk_index, segment_index
-                )
-                fields["queue_state"] = QueueState.NONE.value
-                had_stale_queued_state = True
+            probe_stage = stage or stages[-1]
+            if not await self._queue_contains(probe_stage, stale_item_id):
+                from sever.recovery.snapshot import RecoverySnapshotBuilder
+
+                live_queue_cache = {}
+                if not stage:
+                    queue_gap_stage = await self._queue_gap_stage(job_id, fields, stages,
+                                                                  chunk_index=chunk_index, segment_index=segment_index)
+                if queue_gap_stage or not await self._blackboard.clear_missing_queue_state(
+                    job_id, queue_gap_stage or probe_stage, stale_item_id, key, fields,
+                    lambda tx, lane, revision: RecoverySnapshotBuilder(tx, self._blackboard, live_queue_cache).queue_contains_item(
+                        lane, stale_item_id, revision,
+                    ),
+                ):
+                    queue_gap_stage = queue_gap_stage or await self._queue_gap_stage(
+                        job_id, fields, stages, chunk_index=chunk_index, segment_index=segment_index,
+                    )
+                    if not queue_gap_stage:
+                        return None
+                    stage = queue_gap_stage  # executor must prove absence again under CAS
+                else:
+                    fields["queue_state"] = QueueState.NONE.value
+                    had_stale_queued_state = True
 
         if not stage:
             if had_stale_queued_state:
@@ -897,6 +904,32 @@ class CandidateBuilder:
         runtime_state_raw = fields.get(
             "runtime_state", inferred_runtime_state
         )
+        # A stage marked failed/retry_scheduled must stay visible to recovery
+        # even when the job hash still carries a stale runtime_state=idle left
+        # by the last completed worker item. Otherwise build_candidate drops it
+        # below and exhausted stages sit at status=running forever.
+        if (
+            runtime_state_raw == RuntimeState.IDLE.value
+            and inferred_runtime_state == RuntimeState.FAILED.value
+        ):
+            runtime_state_raw = inferred_runtime_state
+        elif (
+            runtime_state_raw == RuntimeState.IDLE.value
+            and inferred_runtime_state == RuntimeState.PROCESSING.value
+            and stage_state == StageState.RUNNING.value
+        ):
+            # runtime_state=idle is the normal residue left by the enqueue Lua
+            # (it is never written by StageWorkerBase), so it proves nothing on
+            # its own. Only a missing inflight lease means the running item is
+            # actually abandoned; with a live lease the item is still owned by
+            # a worker and must not be requeued under it.
+            inflight_item_id = (
+                job_id
+                if chunk_index is None and segment_index is None
+                else key
+            )
+            if not await self._blackboard.is_inflight_valid(stage, inflight_item_id):
+                runtime_state_raw = RuntimeState.PROCESSING.value
         if runtime_state_raw == "running":
             runtime_state_raw = RuntimeState.PROCESSING.value
         try:

@@ -427,7 +427,7 @@ function SettingsPage() {
       {/* Confirm dialog */}
       {confirmMsg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-lg">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6">
             <p className="mb-4 text-sm text-content">{confirmMsg}</p>
             <div className="flex justify-end gap-3">
               <Button variant="secondary" size="sm" onClick={() => { setConfirmMsg(null); setConfirmAction(null); }}>
@@ -455,15 +455,15 @@ function SettingsPage() {
       )}
 
       {/* Header Toolbar (Tabs + Status) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {TABS.map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 activeTab === tab.key
-                  ? "border-primary bg-primary/15 text-primary shadow-xs"
+                  ? "border-primary bg-primary/15 text-primary"
                   : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
               }`}
             >
@@ -596,12 +596,12 @@ function SettingsPage() {
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-content">Translation Tiers</h2>
               {tierDirty && (
-                <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                   Unsaved
                 </span>
               )}
               {pendingTierTests > 0 && (
-                <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
+                <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
                   Tests: {pendingTierTests}
                 </span>
               )}
@@ -631,9 +631,9 @@ function SettingsPage() {
           {tiers.length === 0 ? (
             <p className="text-sm text-content-muted">No translation tiers configured. Add one to get started.</p>
           ) : (
-            <div className="overflow-hidden rounded-bento border border-border bg-surface shadow-xs">
+            <div className="overflow-hidden rounded-bento border border-border bg-surface">
               {/* Header row */}
-              <div className="hidden grid-cols-12 items-center gap-3 border-b border-border bg-surface-muted/60 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-content-muted lg:grid">
+              <div className="hidden grid-cols-12 items-center gap-3 border-b border-border bg-surface-muted/60 px-4 py-2 text-[10px] font-semibold uppercase text-content-muted lg:grid">
                 <div className="col-span-1 text-center">#</div>
                 <div className="col-span-3">Provider</div>
                 <div className="col-span-4">Model</div>

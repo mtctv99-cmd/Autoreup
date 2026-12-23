@@ -6,6 +6,7 @@ timestamps; original audio is muted in speech regions.
 """
 
 from __future__ import annotations
+from sever.services.qc_service import AudioQualityError
 
 import asyncio
 import logging
@@ -20,6 +21,54 @@ from sever.core.ffmpeg import FFmpegRunner
 from sever.core.hwaccel import HWAccelConfig, build_encode_flags, normalize_preset
 
 logger = logging.getLogger(__name__)
+
+
+class OverlayRenderError(RuntimeError):
+    """Typed overlay render failure carrying a stable category.
+
+    The worker used to receive only a bare ``False`` from every failure path,
+    so NVENC slot exhaustion, timeouts, tempo misfits and missing artifacts
+    were indistinguishable in Redis/logs. Category is fixed-vocabulary and
+    safe to persist; the original exception stays chained for debugging.
+    """
+
+    def __init__(self, category: str, message: str = "") -> None:
+        self.category = category
+        super().__init__(message or f"overlay_render category={category}")
+
+
+def _classify_overlay_error(exc: BaseException) -> str:
+    """Map an exception to a fixed overlay failure category (no raw text)."""
+    message = str(exc).lower()
+    if isinstance(exc, TimeoutError) or "timed out" in message or "timeout" in message:
+        return "ffmpeg_timeout"
+    if (
+        "openencodesessionex" in message
+        or "hardware encoder failed" in message
+        or "incompatible client key" in message
+        or "error while opening encoder" in message
+    ):
+        return "nvenc_session"
+    if "nvenc capacity" in message or "no capable" in message or "no nvenc" in message:
+        return "nvenc_capacity"
+    if "out of memory" in message or "outofmemory" in message or "cuda" in message:
+        return "nvenc_session"
+    if "cannot fit" in message or "tempo_unfit" in message or "shortage_ms" in message:
+        return "tempo_unfit"
+    if "sticker" in message or "boxblur" in message or "region" in message:
+        return "render_config"
+    if "missing" in message or "not found" in message or "no such file" in message:
+        return "missing_artifact"
+    return "render_failed"
+
+
+def _overlay_render_timeout() -> float:
+    """Single-pass overlay render timeout; heavy Telea chunks exceed 20 min."""
+    try:
+        from sever.config.static import _get_positive_float_env
+        return _get_positive_float_env("SEVER_OVERLAY_RENDER_TIMEOUT_SECONDS", 2400.0)
+    except Exception:
+        return 2400.0
 
 
 def _db_to_linear(db: float) -> float:
@@ -277,7 +326,7 @@ class OverlayRenderService:
         """Build an overlay plan positioning each TTS segment on the timeline.
 
         For each segment, determines the optimal start position and atempo factor:
-        - If TTS fits within the segment window: center it, atempo=1.0
+        - If TTS fits within the segment window: preserve its onset, atempo=1.0
         - If TTS overflows: borrow from adjacent gaps, then apply atempo ≤ max_atempo
 
         Args:
@@ -290,8 +339,20 @@ class OverlayRenderService:
             OverlayPlan with positioned entries.
         """
         overlay_config = config.get("overlay", {})
-        max_atempo = float(overlay_config.get("max_atempo", 1.25))
-        min_gap_keep_ms = float(overlay_config.get("min_gap_keep_ms", 100))
+        # Vietnamese dubbing may need up to 1.4x to fit long translations into
+        # short speech windows; 1.25x left 100-400ms overflows unschedulable.
+        max_atempo = min(1.4, max(1.0, float(overlay_config.get("max_atempo", 1.4))))
+        min_gap_keep_ms = max(0.0, float(overlay_config.get("min_gap_keep_ms", 100)))
+
+        # Reserve the complete suffix at the tempo cap before placing any audio.
+        # This lets a long utterance borrow later silence without starving the last.
+        latest_starts = [0.0] * len(segments)
+        deadline = total_duration_ms
+        for index in range(len(segments) - 1, -1, -1):
+            latest_starts[index] = deadline - float(segments[index]["tts_duration_ms"]) / max_atempo
+            deadline = latest_starts[index] - min_gap_keep_ms
+        if segments and latest_starts[0] < -0.001 and config.get("_workflow_mode") != "original_vocals":
+            raise AudioQualityError(f"overlay_quality: segment 0 cannot fit at tempo <= {max_atempo}; shortage_ms={-latest_starts[0]:.3f}")
 
         entries: List[OverlayPlanEntry] = []
         last_occupied_end_ms = 0.0
@@ -320,18 +381,19 @@ class OverlayRenderService:
                 entries.append(entry)
                 continue
 
-            # 1. Start time must never precede the previous segment's end
             earliest_start = last_occupied_end_ms + (min_gap_keep_ms if i > 0 else 0.0)
-            candidate_start = max(abs_start, earliest_start)
-
-            # 2. Determine right deadline before next segment start
-            if i < len(segments) - 1:
-                next_start = float(segments[i + 1]["abs_start_ms"])
-                hard_deadline = max(candidate_start + 100.0, next_start - min_gap_keep_ms)
-            else:
-                hard_deadline = total_duration_ms
-
-            available_span = max(100.0, hard_deadline - candidate_start)
+            candidate_start = max(earliest_start, abs_start)
+            # Prefer the original onset mapping, but permit borrowing reserved
+            # suffix slack when the original next-onset deadline is too tight.
+            suffix_deadline = (latest_starts[i + 1] - min_gap_keep_ms
+                               if i + 1 < len(segments) else total_duration_ms)
+            preferred_deadline = (float(segments[i + 1]["abs_start_ms"]) - min_gap_keep_ms
+                                  if i + 1 < len(segments) else total_duration_ms)
+            hard_deadline = min(suffix_deadline, max(preferred_deadline,
+                                candidate_start + tts_duration / max_atempo))
+            available_span = max(0.0, hard_deadline - candidate_start)
+            if available_span <= 0:
+                raise AudioQualityError(f"overlay_quality: segment {i} cannot fit; shortage_ms={tts_duration / max_atempo - available_span:.3f}")
 
             if tts_duration <= available_span:
                 # Fits within available span — anchor to speech onset (candidate_start)
@@ -353,9 +415,140 @@ class OverlayRenderService:
                 entry.borrow_left_ms = max(0.0, abs_start - candidate_start)
                 entry.borrow_right_ms = max(0.0, (candidate_start + effective_dur) - abs_end)
 
+            planned_end = entry.plan_start_ms + entry.plan_duration_ms
+            if entry.plan_start_ms < 0 or planned_end > min(hard_deadline, total_duration_ms) + 0.001:
+                shortage = planned_end - min(hard_deadline, total_duration_ms)
+                raise AudioQualityError(
+                    f"overlay_quality: segment {i} cannot fit at tempo <= {max_atempo}; "
+                    f"shortage_ms={shortage:.3f}, deadline_ms={hard_deadline:.3f}"
+                )
             last_occupied_end_ms = entry.plan_start_ms + entry.plan_duration_ms
             entries.append(entry)
 
+        return OverlayPlan(entries=entries, total_duration_ms=total_duration_ms)
+
+    def _build_overlay_plan_with_stretch(
+        self,
+        segments: List[Dict[str, Any]],
+        total_duration_ms: float,
+        config: Dict[str, Any],
+    ) -> tuple[OverlayPlan, float, List[Dict[str, Any]], float]:
+        """Plan the chunk, stretching the video timeline when TTS cannot fit.
+
+        A few translations are so long that even the atempo cap cannot fit them
+        into the source speech window. Slowing that chunk's video uniformly
+        (setpts) widens every window by the same factor, so the dub stays in
+        sync instead of being clipped or sped up unintelligibly.
+        """
+        try:
+            plan = self._build_overlay_plan(segments, total_duration_ms, config)
+            logger.info("overlay_render: fit_path=strict segments=%d", len(segments))
+            return plan, 1.0, segments, total_duration_ms
+        except AudioQualityError:
+            overlay = config.get("overlay", {})
+            if not isinstance(overlay, dict):
+                overlay = {}
+            max_stretch = min(2.0, max(1.0, float(overlay.get("max_video_stretch", 1.5))))
+            if max_stretch <= 1.0:
+                if overlay.get("lenient_fit", True):
+                    logger.warning(
+                        "overlay_render: fit_path=lenient stretch disabled; using legacy lenient placement (segments=%d)",
+                        len(segments),
+                    )
+                    return (
+                        self._build_overlay_plan_lenient(segments, total_duration_ms, config),
+                        1.0,
+                        segments,
+                        total_duration_ms,
+                    )
+                raise
+            factor = 1.05
+            while factor <= max_stretch + 1e-9:
+                scaled = [
+                    {
+                        **segment,
+                        "abs_start_ms": float(segment["abs_start_ms"]) * factor,
+                        "abs_end_ms": float(segment["abs_end_ms"]) * factor,
+                    }
+                    for segment in segments
+                ]
+                try:
+                    plan = self._build_overlay_plan(
+                        scaled, total_duration_ms * factor, config
+                    )
+                except AudioQualityError:
+                    factor += 0.05
+                    continue
+                logger.warning(
+                    "overlay_render: fit_path=stretch stretched video %.2fx to fit long TTS (segments=%d)",
+                    factor,
+                    len(segments),
+                )
+                return plan, factor, scaled, total_duration_ms * factor
+            if overlay.get("lenient_fit", True):
+                logger.warning(
+                    "overlay_render: fit_path=lenient TTS still overflows at %.2fx; using legacy lenient placement (segments=%d)",
+                    max_stretch,
+                    len(segments),
+                )
+                return (
+                    self._build_overlay_plan_lenient(segments, total_duration_ms, config),
+                    1.0,
+                    segments,
+                    total_duration_ms,
+                )
+            raise
+
+    def _build_overlay_plan_lenient(
+        self,
+        segments: List[Dict[str, Any]],
+        total_duration_ms: float,
+        config: Dict[str, Any],
+    ) -> OverlayPlan:
+        """Pre-0.1.30 placement: never fails; overflow may overlap the next onset.
+
+        Restores the historical behaviour where a few overlong translations still
+        produced a video instead of failing the whole chunk.
+        """
+        overlay_config = config.get("overlay", {})
+        max_atempo = min(1.4, max(1.0, float(overlay_config.get("max_atempo", 1.4))))
+        min_gap_keep_ms = max(0.0, float(overlay_config.get("min_gap_keep_ms", 100)))
+        entries: list[OverlayPlanEntry] = []
+        last_occupied_end_ms = 0.0
+        for i, seg in enumerate(segments):
+            abs_start = float(seg["abs_start_ms"])
+            abs_end = float(seg["abs_end_ms"])
+            tts_duration = float(seg["tts_duration_ms"])
+            earliest_start = last_occupied_end_ms + (min_gap_keep_ms if i > 0 else 0.0)
+            candidate_start = max(abs_start, earliest_start)
+            if i < len(segments) - 1:
+                next_start = float(segments[i + 1]["abs_start_ms"])
+                hard_deadline = max(candidate_start + 100.0, next_start - min_gap_keep_ms)
+            else:
+                hard_deadline = total_duration_ms
+            available_span = max(100.0, hard_deadline - candidate_start)
+            if tts_duration <= available_span:
+                plan_start, plan_duration, atempo = candidate_start, tts_duration, 1.0
+            else:
+                atempo = min(tts_duration / available_span, max_atempo)
+                plan_duration = tts_duration / atempo
+                plan_start = candidate_start
+            entries.append(
+                OverlayPlanEntry(
+                    segment_index=i,
+                    abs_start_ms=abs_start,
+                    abs_end_ms=abs_end,
+                    tts_path=str(seg["tts_path"]),
+                    tts_duration_ms=tts_duration,
+                    translated_text=str(seg.get("translated_text", seg.get("translated", ""))),
+                    plan_start_ms=plan_start,
+                    plan_duration_ms=plan_duration,
+                    atempo=atempo,
+                    borrow_left_ms=max(0.0, abs_start - plan_start),
+                    borrow_right_ms=max(0.0, (plan_start + plan_duration) - abs_end),
+                )
+            )
+            last_occupied_end_ms = plan_start + plan_duration
         return OverlayPlan(entries=entries, total_duration_ms=total_duration_ms)
 
     # ─── 5.2: Build TTS Track ──────────────────────────────────────────────
@@ -1288,8 +1481,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if src_w > 0 and src_h > 0:
                 render_config = {**render_config, "_source_w": src_w, "_source_h": src_h}
 
-            # Step 1: Build overlay plan
-            plan = self._build_overlay_plan(segments, total_duration_ms, render_config)
+            # Step 1: Build overlay plan (stretch video timeline when TTS overflows)
+            plan, video_stretch, segments, total_duration_ms = self._build_overlay_plan_with_stretch(
+                segments, total_duration_ms, render_config
+            )
 
             original_vocals = render_config.get("_workflow_mode") == "original_vocals"
             if original_vocals:
@@ -1298,7 +1493,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     raise ValueError("Missing original vocals stem; refusing raw source fallback")
             elif not await self._build_tts_track(plan, total_duration_ms, tts_track_path):
                 logger.error("overlay_render: failed to build TTS track")
-                return False
+                raise OverlayRenderError("missing_artifact", "overlay_render category=missing_artifact: failed to build TTS track")
 
             # Step 3: Build ASS subtitle file (skip entirely when disabled)
             subtitle_config = render_config.get("subtitle", {})
@@ -1316,7 +1511,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 ass_success = self._build_ass_subtitle(plan, render_config, ass_path)
                 if not ass_success:
                     logger.error("overlay_render: failed to build ASS subtitle")
-                    return False
+                    raise OverlayRenderError("render_config", "overlay_render category=render_config: failed to build ASS subtitle")
 
             # Step 4: Build background audio volume filter. Outside speech the
             # configured background level applies; inside speech the original
@@ -1359,6 +1554,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 else:
                     telea_regions.append(r)
 
+            # Heavy chunks (100+ regions) exceed the Telea budget: per-ROI
+            # OpenCV inpaint plus NVENC session limits turn them into repeated
+            # timeouts. Demote to the native single-pass boxblur instead.
+            telea_regions, boxblur_regions = self._demote_heavy_telea(
+                telea_regions,
+                boxblur_regions,
+                int(render_config.get("telea_max_regions", 100)),
+            )
+
             render_source_video = source_video
             if telea_regions:
                 inpainted_path = str(temp_dir / "inpainted_source.mp4")
@@ -1371,14 +1575,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if inpaint_result is None:
                     logger.info("overlay_render: Telea no-op; no regions remain in the visible crop")
                 elif not (inpaint_result and os.path.exists(inpainted_path)):
-                    raise RuntimeError(
-                        f"overlay_render: Telea inpaint failed for {len(telea_regions)} region(s)"
+                    raise OverlayRenderError(
+                        "render_config",
+                        f"overlay_render category=render_config: Telea inpaint failed for {len(telea_regions)} region(s)",
                     )
                 else:
                     render_source_video = inpainted_path
 
-            vis_parts: list[str] = []
-            video_label_in = "[0:v]"
+            if video_stretch > 1.0:
+                vis_parts: list[str] = [
+                    f"[0:v]setpts={video_stretch:.6f}*PTS[vstretch]"
+                ]
+                video_label_in = "[vstretch]"
+            else:
+                vis_parts: list[str] = []
+                video_label_in = "[0:v]"
             video_label_out = "[vbase]"
 
             # Khung boxblur native của FFmpeg (1 pass cùng NVENC, không re-encode thừa)
@@ -1454,7 +1665,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 audio_part = "[1:a]anull[audio_out]"
             else:
                 bg_input_label = "[2:a]" if use_external_bg else "[0:a]"
+                audio_prefix = ""
+                if video_stretch > 1.0:
+                    # Slow the original/background track with the video so the
+                    # stretched timeline stays in sync (atempo preserves pitch).
+                    audio_prefix = (
+                        f"{bg_input_label}atempo={1.0 / video_stretch:.6f}[astretch];"
+                    )
+                    bg_input_label = "[astretch]"
                 audio_part = (
+                    f"{audio_prefix}"
                     f"{bg_input_label}{mute_filter}[muted_orig];"
                     f"[1:a]anull[tts];"
                     f"[muted_orig][tts]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.98:attack=5:release=50[audio_out];"
@@ -1484,21 +1704,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             audio_bitrate = str(encoder_conf.get("audio_bitrate") or "192k")
             fps = int(round(float(encoder_conf.get("fps") or 30)))
 
-            from sever.core.hwaccel import get_nvenc_candidate_gpus, pick_best_nvenc_gpu
+            from sever.config.static import get_render_gpu
+            from sever.core.hwaccel import get_nvenc_candidate_gpus
 
             hw = getattr(self._ffmpeg, "hwaccel", None) or HWAccelConfig.cpu()
-            if hw.use_gpu and "nvenc" in hw.encoder:
-                # Let FFmpegRunner own NVENC slot reservation/failover. Each
-                # attempt writes to a unique temporary path; only publish a
-                # verified output after encoding succeeds.
+            if hw.use_gpu and "nvenc" in hw.encoder and get_render_gpu() != "auto":
+                # Explicit pin: honor configured GPU(s) only.
                 gpu_candidates = get_nvenc_candidate_gpus()
-                primary = pick_best_nvenc_gpu()
-                if primary in gpu_candidates:
-                    gpu_candidates = [primary] + [g for g in gpu_candidates if g != primary]
-                # Respect configured pins. An empty auto-selection can still use
-                # FFmpegRunner's CPU fallback policy; never bypass that policy.
                 encoders = [(hw, gpu) for gpu in gpu_candidates] or [(hw, None)]
             else:
+                # Auto mode: delegate GPU selection, slot reservation, and
+                # immediate cross-GPU failover to FFmpegRunner._run_command.
                 encoders = [(hw, None)]
 
             for encoder_cfg, gpu_idx in encoders:
@@ -1542,17 +1758,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 ])
                 try:
                     logger.info("overlay_render: encoding with %s on GPU %s", active_hw.encoder, gpu_idx)
-                    await self._ffmpeg._run_command(cmd, timeout=1200)
+                    await self._ffmpeg._run_command(cmd, timeout=_overlay_render_timeout())
                     return True
-                except Exception:
-                    if gpu_idx is None or gpu_idx == encoders[-1][1]:
+                except Exception as exc:
+                    if (gpu_idx is None or gpu_idx == encoders[-1][1]
+                            or _classify_overlay_error(exc) not in {"nvenc_capacity", "nvenc_session"}):
                         raise
                     logger.warning("overlay_render: GPU %s encode failed; trying next eligible GPU", gpu_idx, exc_info=True)
             return False
 
+        except OverlayRenderError:
+            raise
         except Exception as e:
-            logger.error("overlay_render: single-pass render failed: %s", e)
-            return False
+            category = _classify_overlay_error(e)
+            logger.error("overlay_render: single-pass render failed category=%s: %s", category, e)
+            raise OverlayRenderError(category, f"overlay_render category={category}: {e}") from e
         finally:
             # Cleanup temp files
             self._cleanup_temp_dir(temp_dir)
@@ -1612,7 +1832,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 )
                 if not extract_success:
                     logger.error("overlay_render: failed to extract chunk %d", chunk_idx)
-                    return False
+                    raise OverlayRenderError("missing_artifact", f"overlay_render category=missing_artifact: failed to extract chunk {chunk_idx}")
 
                 # Blur regions carry absolute start_s/end_s. Rebase them onto
                 # this chunk; otherwise every chunk after the first inpaints at
@@ -1649,18 +1869,21 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 )
                 if not render_success:
                     logger.error("overlay_render: failed to render chunk %d", chunk_idx)
-                    return False
+                    raise OverlayRenderError("render_failed", f"overlay_render category=render_failed: failed to render chunk {chunk_idx}")
 
                 chunk_outputs.append(chunk_output)
 
             concat_output = str(temp_dir / "concat_overlay.mp4")
             if not await self._ffmpeg.concat_videos(chunk_outputs, concat_output):
-                return False
+                raise OverlayRenderError("render_failed", "overlay_render category=render_failed: chunk concat failed")
             return await self._trim_to_duration(concat_output, output_path, total_duration_ms)
 
+        except OverlayRenderError:
+            raise
         except Exception as e:
-            logger.error("overlay_render: chunked render failed: %s", e)
-            return False
+            category = _classify_overlay_error(e)
+            logger.error("overlay_render: chunked render failed category=%s: %s", category, e)
+            raise OverlayRenderError(category, f"overlay_render category={category}: {e}") from e
         finally:
             self._cleanup_temp_dir(temp_dir)
 
@@ -1764,6 +1987,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             }
             for b in boxes[:max_boxes]
         ]
+
+    @staticmethod
+    def _demote_heavy_telea(
+        telea_regions: list[dict[str, Any]],
+        boxblur_regions: list[dict[str, Any]],
+        limit: int,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Move Telea regions to boxblur when the chunk exceeds the limit."""
+        if limit > 0 and len(telea_regions) > limit:
+            logger.warning(
+                "overlay_render: %d Telea regions exceed limit %d — using boxblur",
+                len(telea_regions),
+                limit,
+            )
+            return [], boxblur_regions + telea_regions
+        return telea_regions, boxblur_regions
 
     @staticmethod
     def _build_boxblur_filter_parts(

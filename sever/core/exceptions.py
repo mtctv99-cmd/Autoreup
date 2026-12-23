@@ -16,6 +16,10 @@ class FFmpegError(SeverError):
     """Raised when an FFmpeg command fails."""
     pass
 
+class NVENCCapacityError(FFmpegError):
+    """All slots in an eligible NVENC reservation pool were observed busy."""
+
+
 class FFmpegTimeoutError(FFmpegError):
     """Raised when an FFmpeg command times out."""
     pass

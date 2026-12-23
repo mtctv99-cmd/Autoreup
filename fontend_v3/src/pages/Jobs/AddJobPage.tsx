@@ -49,11 +49,11 @@ function TargetCard({ profile, selected, onToggle }: { profile: UploadProfile; s
       type="button"
       onClick={() => hasTarget && onToggle(profile.id)}
       disabled={!hasTarget}
-      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-all ${
+      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-colors ${
         !hasTarget
           ? "cursor-not-allowed border-dashed border-border opacity-40"
           : selected
-            ? "border-primary bg-primary/10 text-primary shadow-xs font-semibold"
+            ? "border-primary bg-primary/10 text-primary font-semibold"
             : "border-border bg-surface text-content hover:border-primary/40 hover:bg-surface-muted/50"
       }`}
     >
@@ -218,7 +218,7 @@ function AddJobPage() {
             )}
             {(sourcePreview?.episodes?.length ?? 0) > 0 && (
               <div className="rounded-lg border border-border bg-surface-muted/30 p-2">
-                <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-content-subtle">
+                <div className="mb-1 text-[10px] font-medium uppercase text-content-subtle">
                   Danh sách tập ({sourcePreview!.episodes.length})
                 </div>
                 <div className="max-h-28 space-y-0.5 overflow-y-auto text-xs text-content">
@@ -238,7 +238,7 @@ function AddJobPage() {
 
           <div className="flex gap-4 pt-1">
             <div className="w-48">
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Type</label>
+              <label className="mb-1 block text-[10px] font-medium uppercase text-content-subtle">Type</label>
               <select value={downloadType} onChange={(e) => setDownloadType(e.target.value as any)}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
                 <option value="video">Video</option>
@@ -247,7 +247,7 @@ function AddJobPage() {
               </select>
             </div>
             <div className="w-48">
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Trim intro (seconds)</label>
+              <label className="mb-1 block text-[10px] font-medium uppercase text-content-subtle">Trim intro (seconds)</label>
               <input
                 type="number"
                 min="0"

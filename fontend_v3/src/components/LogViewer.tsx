@@ -71,7 +71,7 @@ function LogViewer({ logs, onSearch, onFilterLevel, loading = false }: LogViewer
                 key={level}
                 onClick={() => handleLevelClick(level)}
                 className={cn(
-                  "rounded-md px-2 py-1 text-[10px] font-semibold uppercase tracking-wider transition-colors",
+                  "rounded-md px-2 py-1 text-[10px] font-semibold uppercase transition-colors",
                   isActive
                     ? "bg-primary text-primary-contrast"
                     : "bg-surface-muted text-content-muted hover:bg-surface-hover",

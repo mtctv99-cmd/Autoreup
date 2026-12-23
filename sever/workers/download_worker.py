@@ -56,6 +56,11 @@ class DownloadOutput:
     job_id: str
     video_path: str
     duration: float
+    source_duration: float | None = None
+
+
+class StaticSlideshowError(RuntimeError):
+    """Downloaded video is a static-image slideshow, not motion footage."""
 
 
 class DownloadWorker(StageWorkerBase):
@@ -65,6 +70,11 @@ class DownloadWorker(StageWorkerBase):
         "Bilibili VIP required",
         "VIP required",
         "bilibili_vip_required",
+        "static_image_video",
+        # Content is gone/private/geo-restricted: retrying other accounts or
+        # tiers cannot recreate it.
+        "Bilibili content unavailable",
+        "download_category=unavailable",
     )
 
     def __init__(self, *args, downloader: DownloadAdapter | None = None, **kwargs) -> None:
@@ -76,6 +86,31 @@ class DownloadWorker(StageWorkerBase):
     # ------------------------------------------------------------------
     # Interface methods
     # ------------------------------------------------------------------
+
+    def _transient_retry_delay(self, item: dict, error: Exception, attempt: int) -> int:
+        if "BilibiliProfileExpiredError" in type(error).__name__:
+            return 0
+        msg = str(error).lower()
+        if any(
+            m in msg
+            for m in (
+                "412",
+                "429",
+                "502",
+                "503",
+                "504",
+                "http error 5",
+                "rate limit",
+                "temporarily unavailable",
+                "connection",
+                "remote end closed",
+                "reset by peer",
+                "tls",
+                "ssl",
+            )
+        ):
+            return min(60 * (2 ** min(max(attempt, 0), 3)), 600)
+        return super()._transient_retry_delay(item, error, attempt)
 
     async def _read_job_fields(self, job_id: str) -> dict[str, str]:
         return await self._blackboard.get_job_fields(job_id)
@@ -186,11 +221,47 @@ class DownloadWorker(StageWorkerBase):
                 "video_identity": stage_input.video_identity,
             }.items() if value is not None},
         )
+        from sever.config.static import get_skip_static_slideshow, get_static_vision_enabled
+        if get_skip_static_slideshow():
+            import asyncio as _asyncio
+            from sever.services.static_video_detector import detect as detect_static_video
+
+            detection = await _asyncio.to_thread(
+                detect_static_video,
+                str(result.video_path),
+                use_vision=get_static_vision_enabled(),
+            )
+            if detection.get("static"):
+                await self._blackboard.set_job_fields(
+                    stage_input.job_id,
+                    {
+                        "content_static_slideshow": "true",
+                        "static_video_median_diff": str(detection.get("median_diff")),
+                        "static_video_low_diff_fraction": str(detection.get("low_diff_fraction")),
+                        "static_video_reason": str(detection.get("reason") or ""),
+                        "static_video_vision": str(detection.get("vision_static")),
+                        "static_video_vision_reason": str(detection.get("vision_reason") or ""),
+                    },
+                )
+                logger.warning(
+                    "download_worker: static slideshow detected for job %s "
+                    "(median_diff=%s, low_diff_fraction=%s) — skipping pipeline",
+                    stage_input.job_id,
+                    detection.get("median_diff"),
+                    detection.get("low_diff_fraction"),
+                )
+                raise StaticSlideshowError(
+                    "static_image_video: frames are still images "
+                    f"(median_diff={detection.get('median_diff')}, "
+                    f"low_diff_fraction={detection.get('low_diff_fraction')})"
+                )
+
         video_path, duration = await self._apply_default_speed(result.video_path, job_id=stage_input.job_id)
         return DownloadOutput(
             job_id=stage_input.job_id,
             video_path=video_path,
             duration=duration,
+            source_duration=result.duration,
         )
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
@@ -243,17 +314,23 @@ class DownloadWorker(StageWorkerBase):
         transition RUNNING → DONE qua matrix sau khi persist_done() trả về.
         """
         now = datetime.now(tz=timezone.utc).isoformat()
+        job_fields = await self._blackboard.get_job_fields(output.job_id)
         fields = {
             "video_path": output.video_path,
             "duration": str(int(output.duration)),
             "updated_at": now,
         }
+        # Keep the metadata estimate and the pre-speed source duration so later
+        # audits can detect partial downloads after ``duration`` is overwritten.
+        if job_fields.get("duration") and not job_fields.get("metadata_duration"):
+            fields["metadata_duration"] = job_fields["duration"]
+        if output.source_duration is not None:
+            fields["source_duration"] = str(int(output.source_duration))
         await self._blackboard.set_job_fields(output.job_id, fields)
         # Erase once before watermark/audio chunking on the fresh-download path.
         from sever.workers.job_init_worker import ensure_once_subtitle_erase
-        job_fields = await self._blackboard.get_job_fields(output.job_id)
         output.video_path = await ensure_once_subtitle_erase(
-            self._blackboard, output.job_id, job_fields, output.video_path
+            self._blackboard, output.job_id, {**job_fields, **fields}, output.video_path
         )
 
 

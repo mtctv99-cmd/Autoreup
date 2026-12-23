@@ -72,12 +72,12 @@ interface DateGroupInfo {
 
 const TAB_OPTIONS = [
   { label: "Tất cả", value: "" },
-  { label: "✨ Mới vào hôm nay", value: "new_today" },
-  { label: "⏳ Chờ server tải lên", value: "pending" },
-  { label: "☁️ Đã upload lên lịch", value: "scheduled" },
-  { label: "✅ Đã phát trực tiếp", value: "published" },
-  { label: "🚀 Đang tải lên", value: "uploading" },
-  { label: "❌ Thất bại", value: "failed" },
+  { label: "Mới vào hôm nay", value: "new_today" },
+  { label: "Chờ server tải lên", value: "pending" },
+  { label: "Đã upload lên lịch", value: "scheduled" },
+  { label: "Đã phát trực tiếp", value: "published" },
+  { label: "Đang tải lên", value: "uploading" },
+  { label: "Thất bại", value: "failed" },
   { label: "Đã hủy", value: "cancelled" },
 ];
 
@@ -122,7 +122,7 @@ function getQueueStatusStyle(entry: EnrichedEntry | string) {
   }
   if (entry.isUploading) {
     return {
-      dot: "bg-sky-500 ring-2 ring-sky-500/20 animate-pulse",
+      dot: "bg-sky-500 ring-2 ring-sky-500/20",
       row: "border-l-2 border-l-sky-500 bg-sky-500/[0.04] hover:bg-sky-500/[0.08]",
       title: "Đang tải lên mạng xã hội",
     };
@@ -851,7 +851,7 @@ export function UploadQueuePage() {
               <X className="h-3.5 w-3.5" />
             </Button>
             <Button variant="ghost" size="sm" onClick={() => { setConfirmRowDelete(null); handleDelete(chId, jId); }}
-              className="text-rose-600 hover:text-rose-700 font-bold !px-1.5 text-[11px]" title="Xác nhận xóa">
+              className="text-rose-600 hover:text-rose-700 font-semibold !px-1.5 text-[11px]" title="Xác nhận xóa">
               Xóa
             </Button>
           </div>
@@ -874,13 +874,13 @@ export function UploadQueuePage() {
           <div className="grid grid-cols-1 gap-x-6 gap-y-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
             {entry.job_id && (
               <div className="space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted block">Job ID</span>
+                <span className="text-[10px] font-semibold uppercase text-content-muted block">Job ID</span>
                 <span className="font-mono text-content select-all font-medium">{entry.job_id}</span>
               </div>
             )}
             {entry.channel_id && (
               <div className="space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted block">Channel ID</span>
+                <span className="text-[10px] font-semibold uppercase text-content-muted block">Channel ID</span>
                 <span className="font-mono text-content select-all font-medium flex items-center gap-1.5">
                   <span>{getChannelLangInfo(entry.channel_id, entry.channel_name, (entry as any).source_video_path || entry.video_path).flag}</span>
                   <span>{entry.channel_id}</span>
@@ -889,20 +889,20 @@ export function UploadQueuePage() {
             )}
             {entry.source_url && (
               <div className="col-span-2 space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted block">Source Video URL</span>
+                <span className="text-[10px] font-semibold uppercase text-content-muted block">Source Video URL</span>
                 <a href={safeHref(entry.source_url)} target="_blank" rel="noreferrer"
                   className="text-primary hover:underline truncate block max-w-full font-medium">{entry.source_url}</a>
               </div>
             )}
             {entry.description && (
               <div className="col-span-full space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted block">Description</span>
+                <span className="text-[10px] font-semibold uppercase text-content-muted block">Description</span>
                 <p className="text-content rounded-lg bg-surface p-2.5 border border-border text-xs leading-relaxed">{entry.description}</p>
               </div>
             )}
             {entry.tags && entry.tags.length > 0 && (
               <div className="col-span-full flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted">Tags:</span>
+                <span className="text-[10px] font-semibold uppercase text-content-muted">Tags:</span>
                 {entry.tags.map((t) => (
                   <span key={t} className="rounded-md bg-surface border border-border px-2 py-0.5 text-[10px] text-content-muted font-medium">{t}</span>
                 ))}
@@ -910,7 +910,7 @@ export function UploadQueuePage() {
             )}
             {entry.hashtags && entry.hashtags.length > 0 && (
               <div className="col-span-full flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted">Hashtags:</span>
+                <span className="text-[10px] font-semibold uppercase text-content-muted">Hashtags:</span>
                 {entry.hashtags.map((h) => (
                   <span key={h} className="text-[11px] font-medium text-sky-600 dark:text-sky-400">#{h}</span>
                 ))}
@@ -918,7 +918,7 @@ export function UploadQueuePage() {
             )}
             {entry.upload_result && (
               <div className="col-span-full space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-500 block">Upload Details</span>
+                <span className="text-[10px] font-semibold uppercase text-rose-500 block">Upload Details</span>
                 <pre className="max-h-32 overflow-auto rounded-lg bg-rose-500/10 p-3 border border-rose-500/20 font-mono text-[11px] text-rose-700 dark:text-rose-300">
                   {JSON.stringify(entry.upload_result, null, 2)}
                 </pre>
@@ -926,7 +926,7 @@ export function UploadQueuePage() {
             )}
             {entry.video_path && (
               <div className="col-span-2 space-y-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-content-muted block">Local File Path</span>
+                <span className="text-[10px] font-semibold uppercase text-content-muted block">Local File Path</span>
                 <span className="font-mono text-content truncate block text-[11px] bg-surface p-1.5 rounded border border-border">{entry.video_path}</span>
               </div>
             )}
@@ -947,7 +947,7 @@ export function UploadQueuePage() {
 
     return (
       <Fragment key={rowId}>
-        <tr className={`border-b border-border transition-all duration-150 last:border-0 group ${statusStyle.row} ${
+        <tr className={`border-b border-border transition-colors duration-150 last:border-0 group ${statusStyle.row} ${
           isSelected ? "bg-primary/10" : ""
         } ${isNextUp ? "bg-amber-500/[0.05] dark:bg-amber-500/[0.08]" : ""} ${
           isAuthErr ? "bg-rose-500/[0.06] dark:bg-rose-500/[0.1] border-rose-500/30" : ""
@@ -971,17 +971,17 @@ export function UploadQueuePage() {
               <div className="flex flex-col min-w-0 max-w-[360px]">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {isAuthErr && (
-                    <span className="shrink-0 bg-rose-600 text-white px-1.5 py-0.5 rounded text-[9px] font-bold shadow-xs animate-pulse">
-                      🚨 MẤT LOGIN
+                    <span className="shrink-0 bg-rose-600 text-white px-1.5 py-0.5 rounded text-[9px] font-semibold">
+                      MẤT LOGIN
                     </span>
                   )}
                   {entry.episode_number != null && (
-                    <span className="shrink-0 bg-primary/15 border border-primary/25 px-1.5 py-0.5 rounded text-[9px] font-bold text-primary">
+                    <span className="shrink-0 bg-primary/15 border border-primary/25 px-1.5 py-0.5 rounded text-[9px] font-semibold text-primary">
                       EP {entry.episode_number}
                     </span>
                   )}
                   {Number(entry.upload_retry_count || 0) > 0 && (
-                    <span className="shrink-0 bg-amber-500/15 border border-amber-500/25 px-1.5 py-0.5 rounded text-[9px] font-bold text-amber-600 dark:text-amber-400" title={`Upload retried ${entry.upload_retry_count} times`}>
+                    <span className="shrink-0 bg-amber-500/15 border border-amber-500/25 px-1.5 py-0.5 rounded text-[9px] font-semibold text-amber-600 dark:text-amber-400" title={`Upload retried ${entry.upload_retry_count} times`}>
                       Retry {entry.upload_retry_count}
                     </span>
                   )}
@@ -1000,14 +1000,14 @@ export function UploadQueuePage() {
                         e.stopPropagation();
                         setSeriesFilter(seriesFilter === entry.series_key ? null : entry.series_key!);
                       }}
-                      className={`rounded px-1.5 py-0.2 text-[9px] font-semibold transition-all max-w-[150px] truncate cursor-pointer ${
+                      className={`rounded px-1.5 py-0.2 text-[9px] font-semibold transition-colors max-w-[150px] truncate cursor-pointer ${
                         seriesFilter === entry.series_key
-                          ? "bg-primary/25 text-primary border border-primary/40 font-bold"
+                          ? "bg-primary/25 text-primary border border-primary/40 font-semibold"
                           : "bg-primary/10 text-primary hover:bg-primary/20 border border-primary/20"
                       }`}
                       title={`Lọc theo Series: ${entry.series_key}`}
                     >
-                      📁 {entry.series_key}
+                      {entry.series_key}
                     </button>
                   )}
                 </div>
@@ -1029,7 +1029,7 @@ export function UploadQueuePage() {
             </div>
             {entry.scheduled_time && (
               <span className="mt-0.5 block text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                ⏱ {formatDateTime(entry.scheduled_time).full}
+                {formatDateTime(entry.scheduled_time).full}
               </span>
             )}
           </td>
@@ -1038,34 +1038,34 @@ export function UploadQueuePage() {
             <div className="flex flex-col gap-1 items-start min-w-[210px] max-w-[300px]">
               {/* Primary Status Pill: Clearly distinguishes Scheduled Cloud vs Pending Server vs Live */}
               {entry.isScheduledCloud ? (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:text-purple-300 shadow-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
-                  ☁️ ĐÃ UPLOAD LÊN LỊCH
+                  ĐÃ UPLOAD LÊN LỊCH
                 </span>
               ) : entry.isPendingServer ? (
                 <div className="flex items-center gap-1 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300 shadow-xs">
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
-                    ⏳ CHỜ SERVER TẢI LÊN
+                    CHỜ SERVER TẢI LÊN
                   </span>
                   {isNextUp && (
-                    <span className="rounded-md bg-amber-500/25 border border-amber-500/40 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-200 animate-pulse">
-                      ⚡ Tiếp theo
+                    <span className="rounded-md bg-amber-500/25 border border-amber-500/40 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800 dark:text-amber-200">
+                      Tiếp theo
                     </span>
                   )}
                 </div>
               ) : entry.isUploading ? (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:text-sky-300">
                   <LoaderCircle className="h-3 w-3 animate-spin shrink-0" />
-                  🚀 ĐANG TẢI LÊN...
+                  ĐANG TẢI LÊN...
                 </span>
               ) : entry.isFailed ? (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
                   <AlertCircle weight="bold" className="h-3 w-3 shrink-0" />
-                  ⚠️ LỖI TẢI LÊN
+                  ️ LỖI TẢI LÊN
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 weight="bold" className="h-3 w-3 shrink-0" />
                   ✓ ĐÃ PHÁT TRỰC TIẾP
                 </span>
@@ -1073,8 +1073,8 @@ export function UploadQueuePage() {
 
               {/* Tag for newly entered queue today */}
               {entry.isCreatedToday && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.2 text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
-                  ✨ Vừa vào hàng chờ hôm nay
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 border border-emerald-500/25 px-1.5 py-0.2 text-[9px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  Vừa vào hàng chờ hôm nay
                 </span>
               )}
 
@@ -1087,7 +1087,7 @@ export function UploadQueuePage() {
                 )}
                 {entry.created_at && (
                   <span className="text-content-subtle flex items-center gap-1">
-                    📥 Vào queue: {formatDateTime(entry.created_at).time} ({formatDateTime(entry.created_at).date})
+                    Vào queue: {formatDateTime(entry.created_at).time} ({formatDateTime(entry.created_at).date})
                   </span>
                 )}
               </div>
@@ -1103,11 +1103,11 @@ export function UploadQueuePage() {
 
   function renderTable(items: EnrichedEntry[]) {
     return (
-      <Card className="overflow-hidden p-0 border border-border shadow-xs" inset={false}>
+      <Card className="overflow-hidden p-0 border border-border" inset={false}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
+              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-semibold uppercase text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Tập & Series</th>
                 <th className="px-3 py-2">Kênh đăng & Lịch chiếu</th>
@@ -1128,11 +1128,11 @@ export function UploadQueuePage() {
   function renderGroupedTable() {
     const colSpan = bulkMode ? 5 : 4;
     return (
-      <Card className="overflow-hidden p-0 border border-border shadow-xs" inset={false}>
+      <Card className="overflow-hidden p-0 border border-border" inset={false}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
+              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-semibold uppercase text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Tập</th>
                 <th className="px-3 py-2">Kênh đăng & Lịch chiếu</th>
@@ -1169,15 +1169,15 @@ export function UploadQueuePage() {
                           <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 text-primary shrink-0">
                             <Folder weight="bold" className="h-3.5 w-3.5" />
                           </div>
-                          <span className="text-xs font-bold text-content truncate">{g.key}</span>
-                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[9px] font-bold text-primary shrink-0">
+                          <span className="text-xs font-semibold text-content truncate">{g.key}</span>
+                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[9px] font-semibold text-primary shrink-0">
                             {total} Episodes
                           </span>
                           <div className="flex items-center gap-2 text-[10px] font-semibold text-content-muted ml-2">
-                            {pending > 0 && <span className="text-amber-600 dark:text-amber-400">⏱ {pending} Chờ</span>}
-                            {uploading > 0 && <span className="text-sky-600 dark:text-sky-400">⚡ {uploading} Đang tải</span>}
+                            {pending > 0 && <span className="text-amber-600 dark:text-amber-400">{pending} Chờ</span>}
+                            {uploading > 0 && <span className="text-sky-600 dark:text-sky-400">{uploading} Đang tải</span>}
                             {done > 0 && <span className="text-emerald-600 dark:text-emerald-400">✓ {done} Xong</span>}
-                            {failed > 0 && <span className="text-rose-600 dark:text-rose-400">⚠ {failed} Lỗi</span>}
+                            {failed > 0 && <span className="text-rose-600 dark:text-rose-400">{failed} Lỗi</span>}
                           </div>
                         </button>
 
@@ -1225,9 +1225,9 @@ export function UploadQueuePage() {
   /* ── Date Timeline Strip (Horizontal Overview) ── */
   function renderDateTimelineStrip() {
     return (
-      <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface/60 px-2.5 py-1.5 backdrop-blur-xs">
+      <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-2.5 py-1.5">
         {/* Title */}
-        <div className="flex shrink-0 items-center gap-1.5 text-xs font-bold text-content-muted pl-1">
+        <div className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-content-muted pl-1">
           <CalendarIcon className="h-3.5 w-3.5 text-primary" />
           <span className="text-[11px] font-semibold text-content-muted">Video done:</span>
         </div>
@@ -1237,7 +1237,7 @@ export function UploadQueuePage() {
           <button
             type="button"
             onClick={() => setSelectedDateFilter(null)}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary/15 border border-primary/30 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/25 transition-colors cursor-pointer"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-primary/15 border border-primary/30 px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/25 transition-colors cursor-pointer"
             title="Bỏ lọc ngày này"
           >
             {selectedDateFilter} <X className="h-3 w-3" />
@@ -1258,9 +1258,9 @@ export function UploadQueuePage() {
                 key={g.dateKey}
                 type="button"
                 onClick={() => setSelectedDateFilter(isSelected ? null : g.dateKey)}
-                className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+                className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                   isSelected
-                    ? "border-primary bg-primary/15 text-primary ring-2 ring-primary/20 shadow-xs"
+                    ? "border-primary bg-primary/15 text-primary ring-2 ring-primary/20"
                     : isToday
                       ? "border-emerald-500/40 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300 hover:border-emerald-500"
                       : isTomorrow
@@ -1268,14 +1268,14 @@ export function UploadQueuePage() {
                         : "border-border bg-surface text-content-muted hover:border-primary/40 hover:text-content"
                 }`}
               >
-                <span className="text-[11px] font-bold">
+                <span className="text-[11px] font-semibold">
                   {isToday ? "Hôm nay" : (g.dayBadge || "Ngày")}
                 </span>
                 <span className="text-[10px] text-content-subtle font-mono">
                   {g.dateKey === "no_date" ? "—" : `${g.dateKey.split("-")[2]}/${g.dateKey.split("-")[1]}`}
                 </span>
                 <span
-                  className="rounded bg-primary/15 px-1 text-[10px] font-bold text-primary"
+                  className="rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary"
                   title={`${g.totalCount} video xử lý xong và được đưa vào Upload Queue`}
                 >
                   ✓{g.totalCount}
@@ -1321,11 +1321,11 @@ export function UploadQueuePage() {
     const colSpan = bulkMode ? 5 : 4;
 
     return (
-      <Card className="overflow-hidden p-0 border border-border shadow-xs" inset={false}>
+      <Card className="overflow-hidden p-0 border border-border" inset={false}>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-bold uppercase tracking-wider text-content-muted">
+              <tr className="border-b border-border bg-surface-muted/50 text-[10px] font-semibold uppercase text-content-muted">
                 {bulkMode && <th className="w-8 px-2.5 py-2" />}
                 <th className="px-3 py-2">Video / Tập & Series</th>
                 <th className="px-3 py-2">Kênh đăng & Lịch chiếu</th>
@@ -1367,11 +1367,11 @@ export function UploadQueuePage() {
                             <CalendarIcon className="h-3.5 w-3.5" />
                           </div>
 
-                          <span className="text-xs font-bold text-content">
+                          <span className="text-xs font-semibold text-content">
                             {g.displayDate}
                           </span>
 
-                          <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold shrink-0 ${
+                          <span className={`rounded-full px-2 py-0.5 text-[9px] font-semibold shrink-0 ${
                             g.isToday
                               ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
                               : g.isTomorrow
@@ -1381,7 +1381,7 @@ export function UploadQueuePage() {
                             {g.dayBadge}
                           </span>
 
-                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[9px] font-bold text-primary shrink-0">
+                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[9px] font-semibold text-primary shrink-0">
                             {g.totalCount} Video
                           </span>
 
@@ -1391,13 +1391,13 @@ export function UploadQueuePage() {
                               <span className="text-emerald-600 dark:text-emerald-400">✓ {g.doneCount} Đã xong</span>
                             )}
                             {g.pendingCount > 0 && (
-                              <span className="text-amber-600 dark:text-amber-400">⏱ {g.pendingCount} Chờ đăng</span>
+                              <span className="text-amber-600 dark:text-amber-400">{g.pendingCount} Chờ đăng</span>
                             )}
                             {g.uploadingCount > 0 && (
-                              <span className="text-sky-600 dark:text-sky-400 animate-pulse">⚡ {g.uploadingCount} Đang tải</span>
+                              <span className="text-sky-600 dark:text-sky-400">{g.uploadingCount} Đang tải</span>
                             )}
                             {g.failedCount > 0 && (
-                              <span className="text-rose-600 dark:text-rose-400">⚠ {g.failedCount} Lỗi</span>
+                              <span className="text-rose-600 dark:text-rose-400">{g.failedCount} Lỗi</span>
                             )}
                           </div>
                         </button>
@@ -1422,7 +1422,7 @@ export function UploadQueuePage() {
                                 title={`${ch.channelName}: ${ch.done} đã xong, ${ch.pending} chờ đăng (Tổng ${ch.total})`}
                               >
                                 <span>{chLang.flag}</span>
-                                <span>{truncate(ch.channelName, 18)}: {ch.total}/2 video {isOverQuota ? "⚠️" : ""}</span>
+                                <span>{truncate(ch.channelName, 18)}: {ch.total}/2 video {isOverQuota ? "️" : ""}</span>
                               </span>
                             );
                           })}
@@ -1490,21 +1490,21 @@ export function UploadQueuePage() {
 
       <div className="shrink-0 space-y-2">
         {/* ── Unified Clean Toolbar (Single row ~38px) ── */}
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface/80 px-3 py-1.5 shadow-xs backdrop-blur">
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface px-3 py-1.5">
           {/* Left: 4 Filter Buttons (Tất cả, Local, Cloud, Đã public) */}
           <div className="flex items-center gap-1.5 flex-wrap">
             {/* Tất cả */}
             <button
               type="button"
               onClick={() => setActiveTab("")}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === ""
-                  ? "border-primary bg-primary/15 text-primary shadow-xs"
+                  ? "border-primary bg-primary/15 text-primary"
                   : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
               }`}
             >
               Tất cả
-              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
                 activeTab === "" ? "bg-primary/20 text-content" : "bg-surface-muted text-content-muted"
               }`}>
                 {summary.totalAll}
@@ -1515,15 +1515,15 @@ export function UploadQueuePage() {
             <button
               type="button"
               onClick={() => setActiveTab(activeTab === "local" ? "" : "local")}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === "local"
-                  ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300 shadow-xs"
+                  ? "border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300"
                   : "border-border/80 bg-surface text-content-muted hover:border-amber-500/40 hover:text-content"
               }`}
               title="File trên server local, chờ upload"
             >
-              💻 Local
-              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+              Local
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
                 activeTab === "local" ? "bg-amber-500/20 text-amber-800 dark:text-amber-200" : "bg-surface-muted text-content-muted"
               }`}>
                 {summary.local}
@@ -1534,15 +1534,15 @@ export function UploadQueuePage() {
             <button
               type="button"
               onClick={() => setActiveTab(activeTab === "cloud" ? "" : "cloud")}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === "cloud"
-                  ? "border-purple-500 bg-purple-500/15 text-purple-700 dark:text-purple-300 shadow-xs"
+                  ? "border-purple-500 bg-purple-500/15 text-purple-700 dark:text-purple-300"
                   : "border-border/80 bg-surface text-content-muted hover:border-purple-500/40 hover:text-content"
               }`}
               title="Đã upload lên kênh/platform, đang hẹn giờ chiếu"
             >
-              ☁️ Cloud
-              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+              Cloud
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
                 activeTab === "cloud" ? "bg-purple-500/20 text-purple-800 dark:text-purple-200" : "bg-surface-muted text-content-muted"
               }`}>
                 {summary.cloud}
@@ -1553,15 +1553,15 @@ export function UploadQueuePage() {
             <button
               type="button"
               onClick={() => setActiveTab(activeTab === "public" ? "" : "public")}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 activeTab === "public"
-                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shadow-xs"
+                  ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                   : "border-border/80 bg-surface text-content-muted hover:border-emerald-500/40 hover:text-content"
               }`}
               title="Đã phát sóng / công chiếu trên kênh"
             >
-              ✅ Đã public
-              <span className={`rounded px-1.5 py-0.2 text-[9px] font-bold ${
+              Đã public
+              <span className={`rounded px-1.5 py-0.2 text-[9px] font-semibold ${
                 activeTab === "public" ? "bg-emerald-500/20 text-emerald-800 dark:text-emerald-200" : "bg-surface-muted text-content-muted"
               }`}>
                 {summary.publicCount}
@@ -1571,7 +1571,7 @@ export function UploadQueuePage() {
             {/* Active Series Filter Chip */}
             {seriesFilter && (
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
-                <span>📁 {seriesFilter}</span>
+                <span>{seriesFilter}</span>
                 <button
                   type="button"
                   onClick={() => setSeriesFilter(null)}
@@ -1610,11 +1610,11 @@ export function UploadQueuePage() {
 
         {/* ── Auth Failure Alert ── */}
         {authFailedCount > 0 && (
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-xl border-2 border-rose-500/50 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200 shadow-xs">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-xl border-2 border-rose-500/50 bg-rose-500/10 p-3 text-xs text-rose-800 dark:text-rose-200">
             <div className="flex items-center gap-2 overflow-hidden">
-              <span className="flex h-2 w-2 rounded-full bg-rose-500 animate-ping shrink-0" />
-              <span className="font-bold text-rose-700 dark:text-rose-300">
-                ⚠️ Có {authFailedCount} video bị hoãn upload do kênh mất login:
+              <span className="flex h-2 w-2 rounded-full bg-rose-500 shrink-0" />
+              <span className="font-semibold text-rose-700 dark:text-rose-300">
+                ️ Có {authFailedCount} video bị hoãn upload do kênh mất login:
               </span>
               <span className="truncate opacity-90 font-medium">
                 {authFailedChannelNames.join(", ")}
@@ -1622,7 +1622,7 @@ export function UploadQueuePage() {
             </div>
             <Link
               to="/browser-identities"
-              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-rose-700 transition-all"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition-colors"
             >
               <span>Mở Browser IDs đăng nhập lại</span>
               <span>→</span>
@@ -1714,11 +1714,11 @@ export function UploadQueuePage() {
 
       {/* ── Confirm Bulk Delete Modal ── */}
       {confirmBulkDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <Card inset className="w-full max-w-md space-y-4 border-rose-500/30 shadow-xl bg-surface">
-            <CardTitle className="text-base font-bold text-rose-600 dark:text-rose-400">Xác nhận xóa hàng đợi</CardTitle>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <Card inset className="w-full max-w-md space-y-4 border-rose-500/30 bg-surface">
+            <CardTitle className="text-base font-semibold text-rose-600 dark:text-rose-400">Xác nhận xóa hàng đợi</CardTitle>
             <p className="text-xs text-content leading-relaxed">
-              Bạn có chắc chắn muốn xóa <strong className="font-bold text-rose-600">{selected.size}</strong> video đã chọn khỏi hàng đợi upload không?
+              Bạn có chắc chắn muốn xóa <strong className="font-semibold text-rose-600">{selected.size}</strong> video đã chọn khỏi hàng đợi upload không?
             </p>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
               <Button variant="secondary" size="sm" onClick={() => setConfirmBulkDelete(false)}>
@@ -1734,9 +1734,9 @@ export function UploadQueuePage() {
 
       {/* ── Requeue Modal ── */}
       {requeueJobId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <Card inset className="w-full max-w-lg space-y-4 border-border shadow-xl">
-            <CardTitle className="text-base font-bold">Requeue sang kênh khác</CardTitle>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <Card inset className="w-full max-w-lg space-y-4 border-border">
+            <CardTitle className="text-base font-semibold">Requeue sang kênh khác</CardTitle>
             <p className="text-xs text-content-muted">
               Chọn kênh đích để đăng lại video cho job <span className="font-mono font-semibold text-content">{requeueJobId.slice(0, 14)}…</span>
             </p>
@@ -1752,7 +1752,7 @@ export function UploadQueuePage() {
                   return (
                     <button key={p.id} type="button"
                       onClick={() => hasTarget && toggleChannel(p.id)} disabled={!hasTarget}
-                      className={`relative flex flex-col gap-1 rounded-xl border p-3 text-left text-xs transition-all ${
+                      className={`relative flex flex-col gap-1 rounded-xl border p-3 text-left text-xs transition-colors ${
                         !hasTarget
                           ? "cursor-not-allowed border-dashed border-border opacity-50 bg-surface-muted"
                           : sel
@@ -1760,7 +1760,7 @@ export function UploadQueuePage() {
                             : "border-border bg-surface hover:border-primary/40 hover:shadow-xs"
                       }`}>
                       {sel && <span className="absolute right-2.5 top-2.5 text-primary"><CheckSquare weight="fill" className="h-4 w-4" /></span>}
-                      <span className="font-bold text-content text-xs flex items-center gap-1.5">
+                      <span className="font-semibold text-content text-xs flex items-center gap-1.5">
                         <span className="select-none">{pLang.flag}</span>
                         <span>{p.name || p.id}</span>
                       </span>
@@ -1794,7 +1794,7 @@ export function UploadQueuePage() {
           <motion.div ref={contextRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
             style={{ position: "fixed", left: contextMenu.x, top: contextMenu.y, zIndex: 100 }}
-            className="min-w-[170px] rounded-xl border border-border bg-surface py-1.5 shadow-xl">
+            className="min-w-[170px] rounded-xl border border-border bg-surface py-1.5">
             <button onClick={() => copyToClipboard(contextMenu.entry.job_id ?? "", "Job ID")}
               className="w-full px-3.5 py-2 text-left text-xs font-semibold text-content hover:bg-surface-muted transition-colors">Sao chép Job ID</button>
             <button onClick={() => copyToClipboard(contextMenu.entry.channel_id ?? "", "Channel ID")}

@@ -91,6 +91,13 @@ class MetadataWorker(StageWorkerBase):
     Constitution-compliant: narrow, delegate business logic to services.
     """
 
+    _PERMANENT_ERROR_MARKERS: tuple[str, ...] = (
+        "Bilibili upower exclusive/preview",
+        "Bilibili paid/restricted",
+        "Bilibili multi-part URL",
+        "Bilibili page ?p=",
+    )
+
     def __init__(self, *args, metadata: MetadataAdapter | None = None, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._metadata = metadata or MetadataAdapter()
@@ -279,6 +286,9 @@ class MetadataWorker(StageWorkerBase):
 
         job_data = await self._blackboard.get_job_fields(output.job_id)
         raw_metadata = output.raw_metadata or {}
+        resolved_url = str(raw_metadata.get("webpage_url") or "")
+        if resolved_url and "/video/" in resolved_url and resolved_url != job_data.get("video_url"):
+            fields["video_url"] = resolved_url
         if raw_metadata.get("source_provider") == "iqiyi":
             merge = job_data.get("series_mode") == "merge"
             series_identity = str(raw_metadata.get("series_identity") or job_data.get("series_key") or "")

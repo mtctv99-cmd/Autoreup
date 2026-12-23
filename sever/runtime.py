@@ -208,7 +208,7 @@ def _setup_logging(log_dir: str = "logs") -> None:
     console_handler.setLevel(log_level)
     console_handler.setFormatter(logging.Formatter(
         "%(asctime)s %(levelname).1s %(name)s: %(message)s",
-        datefmt="%H:%M:%S",
+        datefmt="%Y-%m-%d %H:%M:%S %z",
     ))
 
     root_logger = logging.getLogger()

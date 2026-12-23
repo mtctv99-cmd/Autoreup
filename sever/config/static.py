@@ -117,7 +117,7 @@ def _get_positive_float_env(name: str, default: float) -> float:
 
 def get_download_speed() -> float:
     """Baseline slowdown after download; leaves room for Vietnamese TTS."""
-    value = _get_positive_float_env("SEVER_DOWNLOAD_SPEED", 0.85)
+    value = _get_positive_float_env("SEVER_DOWNLOAD_SPEED", 0.90)
     return min(1.0, max(0.5, value))
 
 
@@ -969,6 +969,34 @@ def get_youtube_oauth_public_callback() -> str:
     return _get_str_env("SEVER_YT_OAUTH_PUBLIC_CALLBACK", "")
 
 
+def get_hunter_workspace() -> str:
+    return os.environ.get("HUNTER_WORKSPACE") or "/home/reup/.openclaw/agents/hunter/workspace"
+
+
+def get_static_frame_samples() -> int:
+    return int(os.environ.get("SEVER_STATIC_FRAME_SAMPLES", "72") or 72)
+
+
+def get_static_vision_config() -> tuple[str, str, str]:
+    return (
+        os.environ.get("SEVER_STATIC_VISION_ATTEMPTS", "").strip(),
+        os.environ.get("SEVER_STATIC_VISION_API_KEY", "sk-empty"),
+        os.environ.get("SEVER_STATIC_VISION_HUB_KEY", ""),
+    )
+
+
+def get_static_vision_enabled() -> bool:
+    """Ask the local vision tier to classify slideshows from a frame montage."""
+    raw = _get_str_env("SEVER_STATIC_VISION", "true").strip().lower()
+    return raw in ("true", "1", "yes")
+
+
+def get_skip_static_slideshow() -> bool:
+    """Skip videos whose frames are static images (no motion) after download."""
+    raw = _get_str_env("SEVER_SKIP_STATIC_SLIDESHOW", "true").strip().lower()
+    return raw in ("true", "1", "yes")
+
+
 def get_allow_tts_silent_fallback() -> bool:
     """Return whether TTS worker should generate 0.5s silent fallback audio on failure."""
     raw = os.getenv("ALLOW_TTS_SILENT_FALLBACK", "false").strip().lower()
@@ -985,7 +1013,7 @@ def get_max_escalation_count() -> int:
 
 
 _OMNI_TTS_DEFAULT_BASE_URL = "http://localhost:18080"
-_OMNI_TTS_DEFAULT_API_KEY = "sk-sp-unlimited-master-key"
+_OMNI_TTS_DEFAULT_API_KEY = ""  # Configure the API key outside source control.
 
 
 def get_omni_tts_base_url() -> str:
@@ -1037,3 +1065,17 @@ def get_tiktok_max_video_seconds() -> float:
         return max(1.0, float(raw))
     except (ValueError, TypeError):
         return 600.0
+
+
+def get_raw_audio_directory() -> Path:
+    """Resolve bounded diagnostic audio storage in the config boundary."""
+    return Path(os.environ.get("AUTOREUP_RAW_AUDIO_DIR") or (Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Autoreup" / "diagnostics" / "raw-audio"))
+
+
+def get_redis_job_ttl_seconds() -> int:
+    """Retention for terminal job keys; nonpositive values disable expiry."""
+    raw = os.getenv("SEVER_REDIS_JOB_TTL_SECONDS", "").strip()
+    try:
+        return int(raw) if raw else 14 * 86400
+    except ValueError:
+        return 14 * 86400

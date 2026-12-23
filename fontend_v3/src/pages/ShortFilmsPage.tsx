@@ -130,11 +130,11 @@ export function ShortFilmsPage() {
       />
 
       <div className="flex gap-4 flex-wrap">
-        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Sources: {stats.sources}</span>
-        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Episodes: {stats.episodes}</span>
-        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Final: {stats.final}</span>
-        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Uploaded: {stats.uploaded}</span>
-        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-600 bg-rose-50 dark:text-rose-400 dark:bg-rose-950/40">Failed: {stats.failed}</span>
+        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Sources: {stats.sources}</span>
+        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Episodes: {stats.episodes}</span>
+        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Final: {stats.final}</span>
+        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Uploaded: {stats.uploaded}</span>
+        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-rose-600 bg-rose-50 dark:text-rose-400 dark:bg-rose-950/40">Failed: {stats.failed}</span>
       </div>
 
       <div className="flex gap-2 items-center">
@@ -239,10 +239,10 @@ export function ShortFilmsPage() {
                                     <Badge status={job.status || 'pending'} className="text-xs" />
                                   </td>
                                   <td className="px-3 py-1">
-                                    {job.final_video_path ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Yes</span> : '-'}
+                                    {job.final_video_path ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Yes</span> : '-'}
                                   </td>
                                   <td className="px-3 py-1">
-                                    {job.queued_for_upload ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Queued</span> : '-'}
+                                    {job.queued_for_upload ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Queued</span> : '-'}
                                   </td>
                                   <td className="px-3 py-1 text-destructive text-xs max-w-[150px] truncate">
                                     {job.error_message || '-'}

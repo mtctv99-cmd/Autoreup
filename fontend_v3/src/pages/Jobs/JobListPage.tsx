@@ -33,11 +33,11 @@ function TargetCard({ profile, selected, onToggle }: {
       type="button"
       onClick={() => hasTarget && onToggle(profile.id)}
       disabled={!hasTarget}
-      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-all ${
+      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-colors ${
         !hasTarget
           ? "cursor-not-allowed border-dashed border-border opacity-40"
           : selected
-            ? "border-primary bg-primary/10 text-primary shadow-xs font-semibold"
+            ? "border-primary bg-primary/10 text-primary font-semibold"
             : "border-border bg-surface text-content hover:border-primary/40 hover:bg-surface-muted/50"
       }`}
     >
@@ -83,7 +83,7 @@ function JobListPage() {
       // Always read current state inside callback to avoid stale closure.
       // reset=true → page=1; otherwise use the latest page.
       const currentPage = reset ? 1 : page;
-      const result = await getJobs({ page: currentPage, page_size: pageSize } as any);
+      const result = await getJobs({ page: currentPage, page_size: pageSize, status: statusFilter || undefined });
       const data = result as Job[];
       if (reset) { setJobs(data); } else { setJobs((prev) => [...prev, ...data]); }
       setHasMore(data.length >= pageSize);
@@ -92,7 +92,7 @@ function JobListPage() {
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, statusFilter]);
 
   useEffect(() => {
     setPage(1);
@@ -167,7 +167,7 @@ function JobListPage() {
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
       {/* ── Header Toolbar (Add Job + Search) ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface p-3">
         <div className="relative flex-1 min-w-[200px] max-w-md">
           <Search weight="bold" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-content-subtle" />
           <input type="text" value={search} onChange={(e) => setSearch(e.target.value)}
@@ -255,7 +255,7 @@ function JobListPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-border text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                <tr className="border-b border-border text-[10px] font-semibold uppercase text-content-subtle">
                   <th className="px-4 py-3">Video / Title</th>
                   <th className="px-4 py-3">Source URL</th>
                   <th className="px-4 py-3">Status</th>

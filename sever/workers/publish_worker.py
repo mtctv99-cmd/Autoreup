@@ -57,23 +57,19 @@ class PublishOutput:
     language: str = "vi"
 
 class PublishWorker(StageWorkerBase):
+    # Retrying publish cannot create missing destinations. A DONE final with a
+    # missing artifact is NOT permanent here: deferring it lets recovery roll
+    # back to final_concat and recreate the artifact within its budget.
+    _PERMANENT_ERROR_MARKERS = (
+        "Upload target not found",
+        "no target_channels configured",
+    )
+
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._service = PublishService()
         self._thumbnail_service = ThumbnailService(vision_detector=detect_thumbnail_text_box)
         self._ffmpeg = FFmpegRunner()
-        # Missing upload target channels / unconfigured publish destinations are
-        # permanent configuration errors — re-running publish cannot create them.
-        # Fail fast instead of churning the self-retry budget and polluting
-        # job retry_count.
-        self._PERMANENT_ERROR_MARKERS = (
-            "Upload target not found",
-            "no target_channels configured",
-            # A missing final artifact cannot be recreated by retrying publish;
-            # requeueing it produced retry_count > 12,000 on production.
-            "Missing final_video_path",
-            "Final video file not found",
-        )
         # Retained for tests overriding the legacy delay knob; the worker no
         # longer sleeps on PublishOrderBlocked — recovery drives the wait.
         self._order_block_delay_seconds = 0
@@ -101,11 +97,6 @@ class PublishWorker(StageWorkerBase):
             try:
                 job_id = item.get("job_id", "")
                 item_id = item.get("item_id", job_id)
-                try:
-                    await self._inflight.release(self.stage, item_id)
-                except Exception as exc:
-                    logger.debug("publish_worker: error releasing inflight for %s: %s", item_id, exc)
-
                 # Recovery-driven dependency wait: roll publish_state RUNNING → RETRY_SCHEDULED
                 # via CAS, persist the dependency target on the job hash, and let the
                 # recovery worker promote the job back into queue:publish once the
@@ -138,6 +129,7 @@ class PublishWorker(StageWorkerBase):
                         "publish_worker: defer CAS missed for job %s — state diverged",
                         job_id,
                     )
+                    return
                 target_id = None
                 target_episode = None
                 try:
@@ -173,6 +165,8 @@ class PublishWorker(StageWorkerBase):
                     "publish_worker: safe handle_controlled_error caught exception on PublishOrderBlocked for %s: %s",
                     item.get("job_id", ""), exc,
                 )
+            finally:
+                await self._inflight.release(self.stage, item.get("item_id", item.get("job_id", "")))
             return
         await super().handle_controlled_error(item, error)
 
@@ -198,9 +192,7 @@ class PublishWorker(StageWorkerBase):
         job_data = await self._blackboard.get_job_fields(job_id)
 
         video_field = lang_field("final_video_path", language)
-        video_path = job_data.get(video_field) or job_data.get("final_video_path", "")
-        if not video_path:
-            raise ValueError(f"Missing {video_field} for job {job_id}")
+        video_path = job_data.get(video_field) or ""
 
         title_field = lang_field("translated_title", language)
         title = job_data.get(title_field) or job_data.get("translated_title") or job_data.get("title", "Untitled")
@@ -233,8 +225,40 @@ class PublishWorker(StageWorkerBase):
         )
 
     async def validate_preconditions(self, stage_input: PublishInput) -> None:
+        job_data = await self._blackboard.get_job_fields(stage_input.job_id)
+        language = str(stage_input.language or "vi").strip().lower() or "vi"
+        final_state_field = lang_field("final_concat_state", language)
+        if job_data.get(final_state_field) != StageState.DONE.value:
+            raise StageNotReadyError("publish", StageReadiness(
+                ready=False,
+                reason=f"{final_state_field} must be done before publishing",
+                missing=(final_state_field,),
+            ))
+
+        # Use the artifact from the same snapshot as final DONE. Final may have
+        # completed or been replaced since load_input; another language is never
+        # a fallback for this lane.
+        video_field = lang_field("final_video_path", language)
+        stage_input.video_path = job_data.get(video_field) or ""
+        if not stage_input.video_path:
+            # Final claims DONE but its artifact pointer is gone. Defer (no
+            # retry spend) so recovery can roll back to final_concat instead
+            # of terminal-failing the whole job here.
+            raise StageNotReadyError("publish", StageReadiness(
+                ready=False,
+                reason=f"{video_field} is missing although {final_state_field} is done",
+                missing=(video_field,),
+            ))
         if not Path(stage_input.video_path).is_file():
-            raise FileNotFoundError(f"Final video file not found: {stage_input.video_path}")
+            raise StageNotReadyError("publish", StageReadiness(
+                ready=False,
+                reason=f"final video file not found: {stage_input.video_path}",
+                missing=(video_field,),
+            ))
+        if not await self._ffmpeg.has_video_stream(stage_input.video_path):
+            raise StageNotReadyError("publish", StageReadiness(
+                ready=False, reason=f"invalid final media: {video_field}", missing=(video_field,),
+            ))
         if not stage_input.target_channels:
             # Empty target_channels must NOT fall through to a DONE state:
             # nothing would write manifests, the upload queue never sees the
@@ -246,15 +270,6 @@ class PublishWorker(StageWorkerBase):
                 "configure publish channels before uploading"
             )
 
-        job_data = await self._blackboard.get_job_fields(stage_input.job_id)
-        language = str(stage_input.language or "vi").strip().lower() or "vi"
-        final_state_field = lang_field("final_concat_state", language)
-        if job_data.get(final_state_field) != StageState.DONE.value:
-            raise StageNotReadyError("publish", StageReadiness(
-                ready=False,
-                reason=f"{final_state_field} must be done before publishing",
-                missing=(final_state_field,),
-            ))
         if str(job_data.get("translation_degraded", "")).lower() in ("true", "1", "yes"):
             reason = job_data.get("degraded_reason", "contains untranslated Chinese text or passthrough segments")
             raise RuntimeError(

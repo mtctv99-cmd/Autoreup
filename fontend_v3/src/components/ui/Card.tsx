@@ -17,7 +17,7 @@ function Card({
   return (
     <Tag
       className={cn(
-        "rounded-card border border-border/80 bg-surface/95 shadow-diffuse backdrop-blur transition-all duration-300 hover:border-border-strong hover:shadow-diffuse-lg",
+        "rounded-card border border-border/80 bg-surface transition-colors duration-300 hover:border-border-strong",
         inset && "p-6",
         className,
       )}
@@ -51,7 +51,7 @@ function CardTitle({ className, children, ...props }: CardTitleProps) {
   return (
     <h3
       className={cn(
-        "text-sm font-semibold tracking-tight text-content",
+        "text-sm font-semibold text-content",
         className,
       )}
       {...props}

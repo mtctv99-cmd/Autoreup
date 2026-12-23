@@ -36,10 +36,10 @@ function MetricCard({
         <Icon weight="bold" className={`h-6 w-6 ${colorClasses.icon}`} />
       </div>
       <div className="min-w-0">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-content-subtle">
+        <p className="text-[11px] font-semibold uppercase text-content-subtle">
           {label}
         </p>
-        <p className={`mt-0.5 text-2xl font-bold tracking-tight ${colorClasses.text}`}>
+        <p className={`mt-0.5 text-2xl font-semibold ${colorClasses.text}`}>
           {value}
         </p>
       </div>
@@ -196,7 +196,7 @@ function AnalyticsPage() {
             <p className="text-sm text-content-muted">No data yet</p>
           ) : (
             <>
-              <div className="text-4xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400">
+              <div className="text-4xl font-semibold text-emerald-600 dark:text-emerald-400">
                 {jobSuccessRate}%
               </div>
               <p className="text-xs text-content-muted">
@@ -205,7 +205,7 @@ function AnalyticsPage() {
               {/* Mini bar */}
               <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+                  className="h-full rounded-full bg-emerald-500 transition-colors duration-500"
                   style={{ width: `${jobSuccessRate}%` }}
                 />
               </div>
@@ -223,7 +223,7 @@ function AnalyticsPage() {
             <p className="text-sm text-content-muted">No data yet</p>
           ) : (
             <>
-              <div className="text-4xl font-bold tracking-tight text-blue-600 dark:text-blue-400">
+              <div className="text-4xl font-semibold text-blue-600 dark:text-blue-400">
                 {uploadSuccessRate}%
               </div>
               <p className="text-xs text-content-muted">
@@ -232,7 +232,7 @@ function AnalyticsPage() {
               {/* Mini bar */}
               <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
                 <div
-                  className="h-full rounded-full bg-blue-500 transition-all duration-500"
+                  className="h-full rounded-full bg-blue-500 transition-colors duration-500"
                   style={{ width: `${uploadSuccessRate}%` }}
                 />
               </div>

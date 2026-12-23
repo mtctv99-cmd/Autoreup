@@ -64,11 +64,11 @@ function AppLayout() {
           <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 text-xs sm:text-sm">
             <div className="flex items-center gap-2 overflow-hidden">
               <span className="relative flex h-2.5 w-2.5 shrink-0">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-500 opacity-75"></span>
+                <span className="absolute inline-flex h-full w-full rounded-full bg-rose-500 opacity-75"></span>
                 <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-600"></span>
               </span>
-              <span className="font-bold text-rose-600 dark:text-rose-400">
-                ⚠️ CẢNH BÁO MẤT ĐĂNG NHẬP:
+              <span className="font-semibold text-rose-600 dark:text-rose-400">
+                ️ CẢNH BÁO MẤT ĐĂNG NHẬP:
               </span>
               <span className="truncate font-medium">
                 Phát hiện {authFailedProfiles.length} kênh bị mất login (
@@ -78,7 +78,7 @@ function AppLayout() {
             </div>
             <Link
               to="/browser-identities"
-              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-rose-700 transition-all"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700 transition-colors"
             >
               <span>Đăng nhập lại ngay</span>
               <span>→</span>

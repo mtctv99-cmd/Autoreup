@@ -18,10 +18,11 @@ const PlaylistsPage = lazy(() => import('./pages/PlaylistsPage').then(m => ({def
 const ShortFilmsPage = lazy(() => import('./pages/ShortFilmsPage').then(m => ({default: m.ShortFilmsPage})));
 const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage').then(m => ({default: m.AnalyticsPage})));
 const BrowserIdentitiesPage = lazy(() => import('./pages/BrowserIdentitiesPage').then(m => ({default: m.BrowserIdentitiesPage})));
+const HunterPage = lazy(() => import('./pages/HunterPage').then(m => ({default: m.HunterPage})));
 // RenderStudioPage removed — use Settings > Render Studio tab instead
 
 const FB = <div className="space-y-4"><SkeletonPanel lines={6}/></div>;
-function NotFound() { return <div className="flex flex-col items-center justify-center py-20"><h1 className="text-4xl font-bold text-gray-400">404</h1><p className="mt-2 text-gray-500">Page not found</p></div>; }
+function NotFound() { return <div className="flex flex-col items-center justify-center py-20"><h1 className="text-4xl font-semibold text-gray-400">404</h1><p className="mt-2 text-gray-500">Page not found</p></div>; }
 
 function AppRoutes() {
   usePageTracking();
@@ -37,6 +38,7 @@ function AppRoutes() {
       <Route path="analytics" element={<AnalyticsPage/>}/>
       <Route path="settings" element={<SettingsPage/>}/>
       <Route path="settings/history" element={<SettingsHistoryPage/>}/>
+      <Route path="hunter" element={<HunterPage/>}/>
       <Route path="browser-identities" element={<BrowserIdentitiesPage/>}/>
       <Route path="browser-identities/:profileId" element={<BrowserIdentitiesPage/>}/>
       <Route path="*" element={<NotFound/>}/>

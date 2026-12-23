@@ -10,6 +10,7 @@ import {
   Globe,
   X,
   Menu,
+  Bug,
 } from '../../lib/icons';
 import { ThemeToggle } from './ThemeToggle';
 
@@ -25,6 +26,7 @@ const navItems: NavItem[] = [
   { icon: ListVideo, label: 'Jobs', to: '/jobs' },
   { icon: UploadCloud, label: 'Queue', to: '/queue' },
   { icon: ListVideo, label: 'Playlists', to: '/playlists' },
+  { icon: Bug, label: 'Hunter', to: '/hunter' },
   { icon: Settings, label: 'Settings', to: '/settings' },
   { icon: Globe, label: 'Browser IDs', to: '/browser-identities' },
 ];
@@ -38,17 +40,17 @@ function Header({ lostLoginCount }: { lostLoginCount?: number }) {
   }, [location.pathname]);
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border/80 bg-surface/90 shadow-xs backdrop-blur-md">
+    <header className="sticky top-0 z-40 w-full border-b border-border/80 bg-surface">
       <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between px-4 sm:px-6 lg:px-8">
         {/* Nav Items */}
         <div className="flex items-center gap-3">
           {/* Global Quick Add Job Button */}
           <NavLink
             to="/jobs/add"
-            className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-primary/90 transition-all"
+            className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90 transition-colors"
             title="Create New Pipeline Job"
           >
-            <span className="text-sm font-bold leading-none">+</span>
+            <span className="text-sm font-semibold leading-none">+</span>
             <span>Add Job</span>
           </NavLink>
 
@@ -88,7 +90,7 @@ function Header({ lostLoginCount }: { lostLoginCount?: number }) {
                     />
                     <span className="relative z-10">{item.label}</span>
                     {item.to === '/browser-identities' && (lostLoginCount ?? 0) > 0 && (
-                      <span className="relative z-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white animate-pulse shadow-xs">
+                      <span className="relative z-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold text-white">
                         {lostLoginCount}
                       </span>
                     )}
@@ -142,7 +144,7 @@ function Header({ lostLoginCount }: { lostLoginCount?: number }) {
                   <item.icon size={16} weight="regular" />
                   <span>{item.label}</span>
                   {item.to === '/browser-identities' && (lostLoginCount ?? 0) > 0 && (
-                    <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white animate-pulse">
+                    <span className="ml-auto flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-semibold text-white">
                       {lostLoginCount}
                     </span>
                   )}

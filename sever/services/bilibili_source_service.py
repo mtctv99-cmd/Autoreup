@@ -51,7 +51,6 @@ class BilibiliSourceService:
     """
 
     def __init__(self):
-        self.scraper = BilibiliScraperService()
         self._bili_service = BilibiliService()
         self._rate_limiter = BilibiliRateLimiter()
         self.headers = {
@@ -87,6 +86,9 @@ class BilibiliSourceService:
         """
         Phân tích URL để xác định loại nguồn.
         """
+        if any(host in (url or "") for host in ("b23.tv", "bili2233.cn", "bili2233.com")):
+            from sever.services.metadata_service import resolve_bilibili_url
+            url = await resolve_bilibili_url(url)
         clean_url = self.sanitize_bilibili_url(url)
         ctx = {
             "type": "unknown",
@@ -183,6 +185,9 @@ class BilibiliSourceService:
                     break  # No more pages
 
                 state = json.loads(match.group(1))
+                state_err = state.get("error")
+                if isinstance(state_err, dict) and state_err.get("trueCode") in {-404, 62002}:
+                    raise ScraperUnavailableError(f"Bilibili source unavailable (code={state_err['trueCode']})")
                 video_data = state.get("videoData", {})
 
                 # Case A: UGC Season (Bộ phim/Tuyển tập)
@@ -257,6 +262,8 @@ class BilibiliSourceService:
                 logger.info("Tier 0 HTML paginated: found %d videos across %d pages", len(all_videos), page_num)
                 return all_videos
 
+        except ScraperUnavailableError:
+            raise
         except Exception as e:
             logger.warning("Tier 0 HTML extraction failed for %s: %s", url, e)
 
@@ -298,11 +305,12 @@ class BilibiliSourceService:
             logger.warning("Tier 1 pagelist API failed for %s: %s", bvid, e)
         return videos
 
-    async def _get_space_list_videos(self, mid: str, sid: str) -> List[Dict]:
+    async def _get_space_list_videos(self, mid: str, sid: str) -> List[Dict] | None:
         """Fetch episodes from a Bilibili space list (season or series)."""
         season_url = "https://api.bilibili.com/x/polymer/web-space/seasons_archives_list"
         series_url = "https://api.bilibili.com/x/polymer/web-space/series_archives_list"
         is_season = True
+        confirmed_empty = False
         async with httpx.AsyncClient(headers=self.headers, timeout=15) as client:
             for attempt in range(2):
                 endpoint = season_url if is_season else series_url
@@ -337,7 +345,11 @@ class BilibiliSourceService:
                         )
                         break
                     data = payload.get("data") or {}
-                    archives = data.get("archives") or []
+                    archives = data.get("archives")
+                    if not isinstance(archives, list):
+                        break
+                    if page_num == 1 and not archives:
+                        confirmed_empty = True
                     page = data.get("page") or {}
                     total = int(page.get("total") or 0) or None
                     series_title = (data.get("meta") or {}).get("title") or ""
@@ -365,7 +377,7 @@ class BilibiliSourceService:
                     is_season = False
                     continue
                 break
-        return []
+        return [] if confirmed_empty else None
 
     async def discover_videos(self, url: str) -> List[Dict]:
         """
@@ -379,7 +391,7 @@ class BilibiliSourceService:
         # Space list pages do not expose INITIAL_STATE; query the public API.
         if re.search(r"space\.bilibili\.com/(?:[a-z]{2}/)?\d+/lists(?:/|\?|$)", url or "") and ctx.get("sid") and ctx.get("mid"):
             space_videos = await self._get_space_list_videos(ctx["mid"], ctx["sid"])
-            if space_videos:
+            if space_videos is not None:
                 return space_videos
 
         # --- TIER 0: HTML INITIAL_STATE (Nhanh nhất, không bị block) ---
@@ -396,7 +408,10 @@ class BilibiliSourceService:
         # --- TIER 2: Browser Scraper (Vạn bất đắc dĩ) ---
         logger.info("Falling back to Tier 2 Browser Scraper for URL: %s", url)
         try:
-            raw_videos = await asyncio.to_thread(self.scraper.get_playlist_videos, url)
+            # One browser instance per fallback: a timed-out thread must not
+            # share its browser/profile with the next source.
+            scraper = BilibiliScraperService()
+            raw_videos = await asyncio.wait_for(asyncio.to_thread(scraper.get_playlist_videos, url), timeout=60)
             for v in raw_videos:
                 ident = v.get("identity") or v.get("bvid")
                 if ident:
@@ -409,8 +424,7 @@ class BilibiliSourceService:
             # source error and retry instead of updating last_scan.
             raise
         except Exception as exc:
-            logger.warning("Tier 2 Browser Scraper failed for %s: %s", url, exc)
-            return []
+            raise ScraperUnavailableError(f"Browser playlist scan failed ({type(exc).__name__})") from exc
 
     def _url_requests_series(self, url: str) -> bool:
         return bool(re.search(r"(?:[?&]sid=|/lists/|/series/)", url))

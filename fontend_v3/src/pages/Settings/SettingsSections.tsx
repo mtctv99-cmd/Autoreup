@@ -158,7 +158,7 @@ function TTSSection() {
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-border text-xs font-semibold text-content-subtle uppercase tracking-wider">
+              <tr className="border-b border-border text-xs font-semibold text-content-subtle uppercase ">
                 <th className="py-2 pr-4">Voice ID</th>
                 <th className="py-2 pr-4">Name</th>
                 <th className="py-2 pr-4">Language</th>
@@ -697,7 +697,7 @@ const RENDER_CONFIG_DEFAULTS: RenderConfig = {
   flip: false,
   remove_sub: true,
   remove_watermark: true,
-  final_speed: 1.15,
+  final_speed: 1.0,
   final_speed_reference: "original",
   render_engine: "legacy_concat",
   workflow: { mode: "tts_dubbed" },
@@ -948,7 +948,7 @@ function DefaultConfigSection() {
         render_config: deepMerge(
           RENDER_CONFIG_DEFAULTS,
           { ...((raw.render_config ?? {}) as Partial<RenderConfig>),
-            final_speed: raw.render_config?.final_speed_reference !== "original" && [1, 1.05].includes(Number(raw.render_config?.final_speed)) ? 1.15 : (raw.render_config?.final_speed ?? 1.15),
+            final_speed: raw.render_config?.final_speed ?? 1.0,
             final_speed_reference: "original",
           },
         ),
@@ -1034,7 +1034,7 @@ function DefaultConfigSection() {
         <RcSectionHeader title="Video" />
         <RcGrid>
           <RcNumber label="Zoom" value={rc.zoom} step={0.05} onChange={(v) => patchTop("zoom", v)} />
-          <RcNumber label="Speed relative to original (1.15 = 15% faster)" value={rc.final_speed} step={0.05} onChange={(v) => patchTop("final_speed", v)} />
+          <RcNumber label="Speed relative to original (1.0 = gốc, 1.15 = nhanh 15%)" value={rc.final_speed} step={0.05} onChange={(v) => patchTop("final_speed", v)} />
         </RcGrid>
         <RcBools>
           <RcBool label="Flip Video" checked={rc.flip} onChange={(v) => patchTop("flip", v)} />
@@ -1406,7 +1406,7 @@ function AIProvidersSection({ onProvidersChanged }: AIProvidersSectionProps = {}
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-border text-xs font-semibold text-content-subtle uppercase tracking-wider">
+                <tr className="border-b border-border text-xs font-semibold text-content-subtle uppercase ">
                   <th className="py-2 pr-4">Name</th>
                   <th className="py-2 pr-4">Type</th>
                   <th className="py-2 pr-4">Base URL</th>

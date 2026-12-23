@@ -34,7 +34,12 @@ _ENCODER_ORDER = ("h264_nvenc", "h264_vaapi", "h264_qsv")
 _VAAPI_DEVICE = "/dev/dri/renderD128"
 
 
-def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] | None = None) -> list[int]:
+def get_nvenc_candidate_gpus(
+    fallback: int | None = None,
+    *,
+    exclude: set[int] | None = None,
+    active_slots: dict[int, int] | None = None,
+) -> list[int]:
     """Return healthy, ordered NVENC GPUs, respecting an explicit render pin."""
     raw = get_render_gpu()
     if raw != "auto":
@@ -70,9 +75,10 @@ def get_nvenc_candidate_gpus(fallback: int | None = None, *, exclude: set[int] |
             if c[0] not in (exclude or set())
             and ((c[0] == 0 and c[1] >= 2000.0) or (c[0] == 1 and c[1] >= 1200.0))
         ]
-        # Balance NVENC load across both GPUs instead of always preferring GPU 1.
-        # Encoder utilization is primary; free VRAM breaks ties.
-        eligible.sort(key=lambda c: (c[2], -c[1], c[0]))
+        # Balance NVENC load by active Redis slots first when provided,
+        # then encoder utilization and free VRAM.
+        slot_counts = active_slots or {}
+        eligible.sort(key=lambda c: (slot_counts.get(c[0], 0), c[2], -c[1], c[0]))
         res = [c[0] for c in eligible]
         if not res and fallback is not None and (not exclude or fallback not in exclude):
             return [fallback]

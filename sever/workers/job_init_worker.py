@@ -26,7 +26,6 @@ from typing import Any, Optional
 
 from sever.config.static import (
     get_backpressure_chunk_threshold,
-    get_max_active_pipeline_jobs,
     get_pipeline_job_timeout,
 )
 from sever.core.contracts import (
@@ -36,9 +35,10 @@ from sever.core.contracts import (
     normalize_target_languages,
 )
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
-from sever.core.keys import lang_field, pipeline_active_jobs_key
+from sever.core.keys import inflight_key, job_key, lang_field, pipeline_active_jobs_key, read_stage_retry_at
+from sever.core.revisions import ObsoleteRevision, lease_context, revision_context
 from sever.core.language_routing import route_missing_language_finals as route_missing_language_finals_shared
-from sever.core.stage_readiness import build_queue_payload_for_stage
+from sever.core.stage_readiness import build_queue_payload_for_stage, cached_audio_chunks_state
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.core.url_utils import SourceType
 from sever.config.runtime_settings import get_render_config
@@ -88,19 +88,7 @@ class JobInitWorker(StageWorkerBase):
         return _SUPPORTED_DOWNLOAD_TYPES
 
     async def _get_max_active_jobs(self) -> int:
-        try:
-            val = await self._blackboard.redis_client.get("sv2:pipeline:max_active_jobs")
-            if val:
-                return max(1, int(val.decode() if isinstance(val, bytes) else val))
-        except Exception:
-            pass
-        try:
-            val = await self._blackboard.redis_client.get("pipeline:max_active_jobs")
-            if val:
-                return max(1, int(val.decode() if isinstance(val, bytes) else val))
-        except Exception:
-            pass
-        return get_max_active_pipeline_jobs()
+        return await self._blackboard.get_pipeline_slot_limit()
 
     async def _get_job_timeout_seconds(self) -> int:
         try:
@@ -118,7 +106,6 @@ class JobInitWorker(StageWorkerBase):
         return get_pipeline_job_timeout(default=DEFAULT_JOB_TIMEOUT_SECONDS)
 
     async def _count_active_pipeline_jobs(self) -> int:
-        # ponytail: active job count uses Redis set with self-healing prune; upgrade to distributed semaphore if worker scales > 1
         members = await self._blackboard.redis_client.smembers(pipeline_active_jobs_key())
         if not members:
             return 0
@@ -127,53 +114,95 @@ class JobInitWorker(StageWorkerBase):
         timeout_seconds = await self._get_job_timeout_seconds()
         for m in members:
             jid = m.decode() if isinstance(m, bytes) else str(m)
-            job_fields = await self._blackboard.get_job_fields(jid)
-            if not job_fields:
-                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
+            try:
+                job_fields = await self._blackboard.get_job_fields(jid)
+            except Exception:
+                active_count += 1
                 continue
             status = job_fields.get("status", "").strip().lower()
-            if status not in ("running", "waiting_retry", "pending"):
-                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
-                continue
-
-            if all_target_languages_final_concat_done(job_fields, require_files=True):
-                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
-                continue
-
-            # Stale pipeline slot protection: if a job has been inactive beyond timeout
-            # and has zero active inflight claims, release its slot to avoid 10/10 capacity deadlock.
-            updated_str = job_fields.get("updated_at") or job_fields.get("created_at")
-            if updated_str:
+            finished = (
+                not job_fields or status not in ("running", "waiting_retry", "pending")
+                or all_target_languages_final_concat_done(job_fields, require_files=True)
+                or job_fields.get("recovery_terminal") == "true"
+            )
+            # A job parked on a failed job-scoped stage or sleeping on a cooldown
+            # retry_at must not starve ready jobs of pipeline slots.
+            parked_failed = any(
+                job_fields.get(f"{st}_state") == StageState.FAILED.value
+                for st in ("download", "watermark", "audio_chunk", "translate")
+            )
+            now_ts = now.timestamp()
+            cooldown_waiting = False
+            for retry_key in job_fields:
+                if retry_key not in {"stage_retry_at", "translation_retry_at"} and not retry_key.startswith("stage_retry_at:"):
+                    continue
                 try:
-                    dt = datetime.fromisoformat(updated_str)
-                    if dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=timezone.utc)
-                    age = (now - dt).total_seconds()
-                    if age > timeout_seconds:
-                        has_inflight = False
-                        try:
-                            inflight = await self._blackboard.redis_client.keys(f"inflight:*:{jid}*")
-                            has_inflight = bool(inflight)
-                        except Exception:
-                            has_inflight = False
-                        if not has_inflight or age > timeout_seconds * 2:
-                            logger.warning(
-                                "job_init: released stale pipeline slot for inactive job %s (idle for %.0fs, timeout=%ds)",
-                                jid, age, timeout_seconds,
-                            )
-                            await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), jid)
-                            continue
-                except Exception:
+                    if float(job_fields.get(retry_key) or 0) > now_ts:
+                        cooldown_waiting = True
+                        break
+                except (TypeError, ValueError):
                     pass
+            stale = False
+            if updated := job_fields.get("updated_at") or job_fields.get("created_at"):
+                try:
+                    updated_at = datetime.fromisoformat(updated)
+                    if updated_at.tzinfo is None:
+                        updated_at = updated_at.replace(tzinfo=timezone.utc)
+                    stale = (now - updated_at).total_seconds() > timeout_seconds
+                except ValueError:
+                    pass
+            pending_audio = job_fields.get("audio_chunk_state") in {"pending", "retry_scheduled"}
+            if pending_audio and job_fields.get("audio_replay_source_dir"):
+                # Bound the dequeue/claim grace independently of unrelated job updates.
+                cooldown_waiting = read_stage_retry_at(job_fields, "audio_chunk") > now_ts
+                try:
+                    stale = now_ts - float(job_fields.get("audio_replay_admitted_at") or 0) >= 120
+                except ValueError:
+                    stale = True
+            if finished or parked_failed or cooldown_waiting or stale:
+                expected = {key: value for key, value in job_fields.items()
+                            if "_state" in key or key in {"status", "updated_at", "translation_retry_at", "target_languages", "recovery_terminal"}
+                            or key.startswith(("stage_retry_at", "audio_replay_", "revision:"))}
+                try:
+                    if await self._blackboard.park_pipeline_slot(
+                        jid, expected, finished=finished,
+                        preserve_replay_queue=pending_audio and not (finished or parked_failed or cooldown_waiting),
+                    ):
+                        continue
+                except Exception:
+                    logger.warning("job_init: cannot verify slot release for job %s; keeping slot", jid)
 
             active_count += 1
         return active_count
 
-    async def _wait_and_claim_pipeline_slot(self, job_id: str) -> None:
-        max_active = await self._get_max_active_jobs()
+    async def _wait_and_claim_pipeline_slot(self, job_id: str, expected: dict[str, str] | None = None) -> bool:
+        from sever.config.static import get_max_active_pipeline_jobs
+        from sever.core.lua_scripts import LUA_CLAIM_PIPELINE_SLOT
+
+        lease = lease_context.get()
+        if not lease or lease[0] != inflight_key("job_init", job_id):
+            return False
+        if expected is None:
+            expected = await self._blackboard.get_job_fields(job_id)
+        status = expected.get("status", "")
+        owner = revision_context.get()
+        revision = str(owner[2]) if owner and owner[:2] == (job_id, "job_init") else expected.get("revision:job_init", "0")
         while getattr(self, "_running", True):
+            claim = await self._blackboard.get_inflight("job_init", job_id)
+            if not claim or claim.get("lease_token") != lease[1]:
+                return False
+            current = await self._blackboard.get_job_fields(job_id)
+            if (current.get("status") != status or _is_blocked_job_status(status)
+                    or current.get("revision:job_init", "0") != revision):
+                return False
+            max_active = await self._get_max_active_jobs()
             active_count = await self._count_active_pipeline_jobs()
-            if active_count < max_active:
+            redis = self._blackboard.redis_client
+            slots = pipeline_active_jobs_key()
+            has_slot = await redis.sismember(slots, job_id)
+            if not has_slot and active_count < max_active and await self._blackboard.restore_parked_audio_backlog():
+                continue
+            if has_slot or active_count < max_active:
                 # Backpressure guard: if downstream overlay_chunk queue is saturated,
                 # hold back admitting new jobs to prevent queue/memory/disk explosion.
                 try:
@@ -188,14 +217,22 @@ class JobInitWorker(StageWorkerBase):
                         continue
                 except Exception:
                     pass
-                break
+                claimed = await redis.eval(
+                    LUA_CLAIM_PIPELINE_SLOT, 5, slots, job_key(job_id),
+                    "sv2:pipeline:max_active_jobs", "pipeline:max_active_jobs", lease[0], job_id,
+                    get_max_active_pipeline_jobs(), status, revision, lease[1],
+                )
+                if claimed == -1:
+                    return False
+                if claimed == 1:
+                    logger.info("job_init: job %s claimed pipeline slot", job_id)
+                    return True
             logger.info(
                 "job_init: pipeline at capacity (%d/%d active jobs). Job %s waiting for available slot...",
                 active_count, max_active, job_id,
             )
             await asyncio.sleep(2.0)
-        await self._blackboard.redis_client.sadd(pipeline_active_jobs_key(), job_id)
-        logger.info("job_init: job %s claimed pipeline slot (active count: %d/%d)", job_id, active_count + 1, max_active)
+        return False
 
     async def _read_job_fields(self, job_id: str) -> dict[str, str]:
         """Load job fields qua BlackboardClient (tuân thủ State Authority)."""
@@ -262,7 +299,8 @@ class JobInitWorker(StageWorkerBase):
                 await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
                 return JobInitOutput(job_id=job_id, source_type=SourceType.VIDEO)
 
-            await self._wait_and_claim_pipeline_slot(job_id)
+            if not await self._wait_and_claim_pipeline_slot(job_id, stage_input.job_data):
+                raise ObsoleteRevision("job_init slot admission lost parent ownership")
 
             current_status = _parse_job_status(stage_input.job_data.get("status", "")) or JobStatus.PENDING
             if current_status != JobStatus.RUNNING:
@@ -483,10 +521,24 @@ class JobInitWorker(StageWorkerBase):
         num_chunks = int(total_chunks_raw) if total_chunks_raw and str(total_chunks_raw).isdigit() else 0
         ac_state = job_fields.get("audio_chunk_state")
         if ac_state != StageState.DONE.value or num_chunks <= 0:
-            await self._blackboard.set_job_fields(job_id, {"audio_chunk_state": StageState.RETRY_SCHEDULED.value})
-            await self._queue_consumer.enqueue("queue:audio_chunk", {"job_id": job_id, "item_id": job_id})
-            logger.info("job_init smart_routing: job %s -> queue:audio_chunk", job_id)
-            return
+            cached_reusable = False
+            if num_chunks > 0:
+                cached_reusable, _ = await cached_audio_chunks_state(
+                    self._blackboard.redis_client, job_id, job_fields
+                )
+            if cached_reusable:
+                logger.warning(
+                    "job_init smart_routing: reusing %d cached audio chunks for job %s (audio_chunk_state=%s)",
+                    num_chunks, job_id, ac_state,
+                )
+                await self._blackboard.set_job_fields(
+                    job_id, {"audio_chunk_state": StageState.DONE.value}
+                )
+            else:
+                await self._blackboard.set_job_fields(job_id, {"audio_chunk_state": StageState.RETRY_SCHEDULED.value})
+                await self._queue_consumer.enqueue("queue:audio_chunk", {"job_id": job_id, "item_id": job_id})
+                logger.info("job_init smart_routing: job %s -> queue:audio_chunk", job_id)
+                return
 
         # 6. Dịch thuật chưa xong -> kiểm tra STT vs Translate
         trans_state = job_fields.get("translate_state")
@@ -564,6 +616,19 @@ async def ensure_once_subtitle_erase(
     blackboard, job_id: str, job_fields: dict[str, str], video_path: str
 ) -> str:
     """Erase source subtitles once, before chunking. Never fail the job."""
+    if job_fields.get("subtitle_policy") in {"boxblur", "keep"}:
+        original = job_fields.get("subtitle_erase_original_path") or video_path
+        if not original or not Path(original).is_file():
+            raise RuntimeError("Subtitle policy requires the original source video")
+        await blackboard.set_job_fields(job_id, {
+            "video_path": original,
+            "subtitle_source_path": original,
+            "subtitle_erase_done": "false",
+            "subtitle_erase_skipped": "true",
+            "subtitle_erase_reason": "render_policy",
+        })
+        return original
+
     if job_fields.get("subtitle_erase_done") == "true":
         erased = job_fields.get("subtitle_erase_path", "")
         if erased and Path(erased).exists():

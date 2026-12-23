@@ -19,18 +19,20 @@ from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import (
     QUEUE_ITEM_SCHEMAS,
     QueueItemScope,
+    normalize_target_languages,
+    recovery_item_aliases,
+    recovery_item_identity,
     validate_queue_item,
 )
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
-from sever.core.keys import job_key, recovery_lock_key
+from sever.core.keys import chunk_key, job_key, lang_field, recovery_lock_key, segment_key
 from sever.core.stage_readiness import check_stage_readiness, choose_artifact_resume_target
 from sever.recovery.audit import write_audit_trail
 from sever.recovery.candidate_builder import (
     PIPELINE_STAGES,
     ROLLBACK_FLOOR,
     queue_contains_item,
-    remove_queue_item,
     clear_queued_state_for_key,
 )
 from sever.recovery.classifier import (
@@ -132,16 +134,26 @@ async def execute_decision(
             candidate.stage,
             decision.reason,
         )
-        await remove_queue_item(redis, candidate.stage, candidate.item_id)
-        await _clear_candidate_fields(
-            blackboard,
-            _target_candidate(candidate, candidate.stage),
-            ("queue_state",),
-        )
-        await _set_candidate_fields(
-            blackboard,
-            _target_candidate(candidate, candidate.stage),
-            {"queue_state": QueueState.NONE.value},
+        # A missing-at-snapshot decision is not permission to delete any row.
+        from sever.recovery.snapshot import RecoverySnapshotBuilder
+
+        target = _target_candidate(candidate, candidate.stage)
+        stage = _compatible_target_stage(candidate, candidate.stage)
+        if target.segment_index is not None and target.chunk_index is not None:
+            scope = segment_key(target.job_id, target.chunk_index, target.segment_index)
+            fields = await blackboard.get_segment_fields(target.job_id, target.chunk_index, target.segment_index)
+        elif target.chunk_index is not None:
+            scope = chunk_key(target.job_id, target.chunk_index)
+            fields = await blackboard.get_chunk_fields(target.job_id, target.chunk_index)
+        else:
+            scope = job_key(target.job_id)
+            fields = await blackboard.get_job_fields(target.job_id)
+        queue_cache = {}
+        await blackboard.clear_missing_queue_state(
+            target.job_id, stage, candidate.item_id, scope, fields,
+            lambda tx, lane, revision: RecoverySnapshotBuilder(tx, blackboard, queue_cache).queue_contains_item(
+                lane, scope if target.chunk_index is not None else target.job_id, revision,
+            ), observed_revision=candidate.observed_revision,
         )
         return
 
@@ -153,10 +165,11 @@ async def execute_decision(
             decision.reason,
         )
         target_candidate = _target_candidate(candidate, candidate.stage)
-        await remove_queue_item(redis, candidate.stage, candidate.item_id)
-        await _mark_candidate_deferred(
-            blackboard, target_candidate, candidate.stage, decision.reason
-        )
+        if not await _mark_candidate_deferred(
+            blackboard, target_candidate, _compatible_target_stage(candidate, candidate.stage), decision.reason,
+            observed_revision=candidate.observed_revision,
+        ):
+            return
         audit_action = RecoveryAction(
             candidate=candidate,
             action_type="defer",
@@ -179,11 +192,10 @@ async def execute_decision(
             candidate.stage,
             decision.reason,
         )
-        await _mark_candidate_terminal_failure(redis, blackboard, candidate, decision.reason)
-        job_status = await blackboard.get_job_status(candidate.job_id)
-        if job_status in {JobStatus.RUNNING, JobStatus.WAITING_RETRY, JobStatus.INTERRUPTED}:
-            await blackboard.set_job_status(candidate.job_id, job_status, JobStatus.FAILED)
-            logger.warning("terminal recovery: marked job %s as FAILED", candidate.job_id)
+        if not await _mark_candidate_terminal_failure(
+            redis, blackboard, candidate, decision.reason, fail_parent=True,
+        ):
+            return
         audit_action = RecoveryAction(
             candidate=candidate,
             action_type="terminal_failure",
@@ -194,6 +206,47 @@ async def execute_decision(
         return
 
     if decision.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE:
+        if candidate.error_code == 'QueueGap' and candidate.observed_revision is not None:
+            stage = _compatible_target_stage(candidate, candidate.stage)
+            job_status = await blackboard.get_job_status(candidate.job_id)
+            if job_status in TERMINAL_JOB_STATUSES and job_status != JobStatus.UPLOADING:
+                return
+            if not await _candidate_recovery_allowed(blackboard, candidate):
+                return
+            expected_state = await blackboard.get_stage_state(
+                candidate.job_id, stage, chunk_index=candidate.chunk_index, segment_index=candidate.segment_index
+            )
+            if expected_state is not None and expected_state not in {StageState.PENDING, StageState.RETRY_SCHEDULED}:
+                return
+            readiness = await check_stage_readiness(
+                blackboard, candidate.job_id, stage,
+                chunk_index=candidate.chunk_index, segment_index=candidate.segment_index,
+            )
+            if not readiness.ready:
+                return
+            await blackboard.schedule_stage_recovery(
+                candidate.job_id, stage, expected_state,
+                next_state=StageState.RETRY_SCHEDULED,
+                chunk_index=candidate.chunk_index, segment_index=candidate.segment_index,
+                payload=await _build_queue_payload(blackboard, candidate, stage),
+                automatic_parent=True, require_missing_delivery=True, observed_revision=candidate.observed_revision,
+            )
+            return
+        if candidate.stage == "audio_chunk" and candidate.error_code == "NVENCCapacityError":
+            from sever.core.keys import read_stage_retry_at
+
+            fields = await blackboard.get_job_fields(candidate.job_id)
+            if read_stage_retry_at(fields, "audio_chunk") > time.time():
+                return
+            await blackboard.schedule_stage_recovery(
+                candidate.job_id, "audio_chunk", StageState.RETRY_SCHEDULED,
+                payload={"job_id": candidate.job_id, "item_id": candidate.job_id,
+                         "revision": candidate.observed_revision or fields.get("revision:audio_chunk", "0")},
+                expected_fields={"error_code": "NVENCCapacityError",
+                                 "stage_retry_at:audio_chunk": fields.get("stage_retry_at:audio_chunk", "")},
+                clear_fields=("stage_retry_at:audio_chunk",), automatic_parent=True,
+            )
+            return
         action = RecoveryAction(
             candidate=candidate,
             action_type="retry_same_stage",
@@ -201,7 +254,11 @@ async def execute_decision(
             reason=decision.reason,
         )
         action = await _refine_action_with_artifacts(redis, blackboard, action)
-        await _execute_recovery(redis, blackboard, event_emitter, action)
+        if decision.translation_revision is None:
+            await _execute_recovery(redis, blackboard, event_emitter, action)
+        else:
+            await _execute_recovery(redis, blackboard, event_emitter, action,
+                                    translation_revision=decision.translation_revision)
         return
 
     if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
@@ -305,21 +362,22 @@ async def _execute_recovery(
     blackboard: BlackboardClient,
     event_emitter: Optional[EventEmitter],
     action: RecoveryAction,
+    *, translation_revision: str | None = None,
 ) -> None:
     """Execute a recovery action: acquire dedup lock, requeue, update state, audit.
 
     Uses Redis ``SET NX`` to acquire a per-item recovery lock (TTL 30s) so
     that concurrent RecoveryWorker instances cannot double-recover the same item.
 
-    Order is: enqueue first, then CAS state to RETRY_SCHEDULED. If the CAS
-    fails (state diverged), the queue item is removed to avoid orphaned work.
+    Same-stage retries commit admission, enqueue and retry accounting atomically.
+    Rollback enqueue must be accepted before resetting state or artifacts.
     """
     candidate = action.candidate
     if not await _candidate_recovery_allowed(blackboard, candidate):
         return
 
     instance_id = uuid.uuid4().hex
-    lock_key = recovery_lock_key(candidate.item_id)
+    lock_key = recovery_lock_key(recovery_item_identity(candidate.stage, candidate.item_id))
     acquired = await redis.set(lock_key, instance_id, nx=True, ex=_RECOVERY_LOCK_TTL)
     if not acquired:
         logger.debug(
@@ -340,8 +398,8 @@ async def _execute_recovery(
                     candidate.stage,
                     action.reason,
                 )
-                await _mark_candidate_terminal_failure(redis, blackboard, candidate, action.reason)
-                await write_audit_trail(redis, action)
+                if await _mark_candidate_terminal_failure(redis, blackboard, candidate, action.reason):
+                    await write_audit_trail(redis, action)
                 return
 
             if candidate.error_code == "BilibiliProfileExpiredError":
@@ -376,39 +434,12 @@ async def _execute_recovery(
                     target_stage,
                     readiness.reason,
                 )
-                await _mark_candidate_deferred(
-                    blackboard, target_candidate, target_stage, readiness.reason
-                )
-                await write_audit_trail(redis, action)
+                if await _mark_candidate_deferred(
+                    blackboard, target_candidate, target_stage, readiness.reason,
+                    observed_revision=candidate.observed_revision if candidate.stage == target_stage else None,
+                ):
+                    await write_audit_trail(redis, action)
                 return
-
-            retry_attempt = 0
-            if action.action_type == "retry_same_stage":
-                from sever.config.static import (
-                    get_recovery_item_retry_attempts,
-                    get_retry_attempt_ttl_seconds,
-                )
-                retry_limit = get_recovery_item_retry_attempts()
-                retry_key = f"retry:attempt:{candidate.item_id}"
-                retry_attempt = await redis.incr(retry_key)
-                await redis.expire(retry_key, get_retry_attempt_ttl_seconds())
-                if retry_attempt > retry_limit:
-                    logger.warning(
-                        "retry storm protection: item_id=%s attempt=%d > %d — terminal failure",
-                        candidate.item_id, retry_attempt, retry_limit,
-                    )
-                    await _mark_candidate_terminal_failure(
-                        redis, blackboard, candidate,
-                        f"retry storm protection: {retry_attempt} attempts exceeded {retry_limit}",
-                    )
-                    audit_term = RecoveryAction(
-                        candidate=candidate,
-                        action_type="terminal_failure",
-                        target_stage=candidate.stage,
-                        reason=f"retry storm limit ({retry_attempt}) exceeded {retry_limit}",
-                    )
-                    await write_audit_trail(redis, audit_term)
-                    return
 
             if (
                 action.action_type != "rollback"
@@ -417,8 +448,80 @@ async def _execute_recovery(
                 and candidate.segment_index == target_candidate.segment_index
                 and await _skip_stale_done_candidate(redis, blackboard, target_candidate, target_stage)
             ):
-                await write_audit_trail(redis, action)
                 return
+
+            if target_stage == candidate.stage == "translate" and action.action_type != "rollback":
+                fields = await blackboard.get_job_fields(candidate.job_id)
+                revision = fields.get("revision:translate", "")
+                if translation_revision is not None and translation_revision != revision:
+                    return
+                if fields.get("error_code") == "TranslationProviderReview":
+                    return
+                retry_at = fields.get("translation_retry_at")
+                if translation_revision is not None and not retry_at:
+                    return
+                if fields.get("error_code") == "TranslationProviderWait" or retry_at:
+                    try:
+                        now = time.time()
+                        if not retry_at or float(retry_at) > now:
+                            return
+                        started = float(fields.get("translation_wait_started_at") or now)
+                    except (TypeError, ValueError):
+                        return
+                    state = await blackboard.get_stage_state(candidate.job_id, target_stage)
+                    if state not in {StageState.RUNNING, StageState.RETRY_SCHEDULED}:
+                        return
+                    expected_fields = {"translation_retry_at": retry_at, "error_code": fields.get("error_code", ""),
+                                       "revision:translate": revision}
+                    if now >= started + 86400:
+                        await blackboard.schedule_stage_recovery(
+                            candidate.job_id, target_stage, state,
+                            next_state=StageState.FAILED, automatic_parent=True,
+                            expected_fields=expected_fields,
+                            updates={"error_code": "TranslationProviderReview", "translation_retry_at": "",
+                                     "error_message": "provider wait expired without translation progress"},
+                        )
+                        return
+                    if fields.get("error_code") == "TranslationProviderProbeQueued" and await queue_contains_item(
+                        redis, "translate", candidate.item_id,
+                    ):
+                        return
+                    payload = await _build_queue_payload(blackboard, target_candidate, target_stage)
+                    accepted = await blackboard.schedule_stage_recovery(
+                        candidate.job_id, target_stage, state,
+                        payload=payload, automatic_parent=True, expected_fields=expected_fields,
+                        updates={"error_code": "TranslationProviderProbeQueued"},
+                    )
+                    if accepted:
+                        await write_audit_trail(redis, action)
+                    return
+
+            retry_limit = None
+            if action.action_type == "retry_same_stage":
+                from sever.config.static import get_recovery_item_retry_attempts
+
+                aliases = recovery_item_aliases(
+                    candidate.stage, candidate.item_id,
+                    languages=normalize_target_languages(await blackboard.get_job_fields(candidate.job_id)),
+                )
+                attempts = []
+                for alias in aliases:
+                    try:
+                        attempts.append(int(await redis.get(f"retry:attempt:{alias}") or 0))
+                    except (TypeError, ValueError):
+                        attempts.append(0)
+                retry_attempt = max(attempts, default=0)
+                retry_limit = get_recovery_item_retry_attempts()
+                if retry_attempt >= retry_limit:
+                    reason = f"retry storm limit ({retry_attempt}) reached {retry_limit}"
+                    if await _mark_candidate_terminal_failure(redis, blackboard, candidate, reason):
+                        await write_audit_trail(redis, RecoveryAction(
+                            candidate=candidate,
+                            action_type="terminal_failure",
+                            target_stage=candidate.stage,
+                            reason=reason,
+                        ))
+                    return
 
             # Build/validate payload before destructive rollback cleanup. Redis
             # enqueue remains the commit point: a failed enqueue must not reset
@@ -441,7 +544,6 @@ async def _execute_recovery(
                         return
                     from pathlib import Path
                     from sever.core.ffmpeg import FFmpegRunner
-                    from sever.core.keys import lang_field
                     fields = await blackboard.get_job_fields(target_candidate.job_id)
                     artifact_field = lang_field("final_video_path", target_candidate.language)
                     path = fields.get(artifact_field, "")
@@ -450,41 +552,82 @@ async def _execute_recovery(
                         return
                 if not await _candidate_recovery_allowed(blackboard, candidate):
                     return
-                if await blackboard.schedule_stage_recovery(
+                accepted = await blackboard.schedule_stage_recovery(
                     target_candidate.job_id, target_stage, current, payload=payload,
-                    expected_fields=expected_fields,
-                ):
-                    await _mark_interrupted_job_running(blackboard, target_candidate.job_id)
-                    await _increment_candidate_retry_count(redis, blackboard, target_candidate)
-                    if action.action_type == "retry_same_stage" and retry_attempt > 0:
-                        await redis.setex(f"retry:hold:{candidate.item_id}", min(10 * retry_attempt ** 2, 3600), "1")
+                    expected_fields=expected_fields, automatic_parent=True,
+                    retry_item_id=candidate.item_id if retry_limit is not None else None,
+                    retry_limit=retry_limit,
+                )
+                if not accepted:
+                    return
+                await _mark_interrupted_job_running(blackboard, target_candidate.job_id)
+                await _increment_candidate_retry_count(redis, blackboard, target_candidate)
                 await write_audit_trail(redis, action)
                 return
             if not await _candidate_recovery_allowed(blackboard, candidate):
                 return
-            await blackboard.enqueue_stage_item(base_target_stage, payload)
+            if base_target_stage in {"download", "watermark", "audio_chunk"}:
+                job = await blackboard.get_job_fields(candidate.job_id)
+                if any(job.get(lang_field("publish_state", lang)) == StageState.DONE.value
+                       for lang in normalize_target_languages(job)):
+                    reason = "upstream replay would reset an already published lane"
+                    if await _mark_candidate_deferred(blackboard, candidate, candidate.stage, reason,
+                                                      observed_revision=candidate.observed_revision):
+                        await write_audit_trail(redis, RecoveryAction(candidate, "defer", candidate.stage, reason))
+                    return
+            if (action.action_type == "rollback" and base_target_stage in {"overlay_chunk", "tts"}
+                    and candidate.stage == target_stage and candidate.error_code == "ArtifactMissing"):
+                # A missing artifact needs only its own lane reset.
+                from pathlib import Path
+                from sever.core.ffmpeg import FFmpegRunner
+
+                ffmpeg = FFmpegRunner()
+                if base_target_stage == "tts":
+                    fields = await blackboard.get_segment_fields(candidate.job_id, candidate.chunk_index, candidate.segment_index)
+                    path_field = lang_field("audio_path", candidate.language)
+                    probe = ffmpeg.has_audio_stream
+                else:
+                    fields = await blackboard.get_chunk_fields(candidate.job_id, candidate.chunk_index)
+                    path_field = lang_field("overlay_chunk_path", candidate.language)
+                    probe = ffmpeg.has_video_stream
+                path = fields.get(path_field, "")
+                if path and Path(path).is_file() and await probe(path):
+                    return
+                if not await blackboard.schedule_stage_recovery(
+                    candidate.job_id, target_stage, StageState.DONE, payload=payload, automatic_parent=True,
+                    chunk_index=candidate.chunk_index, segment_index=candidate.segment_index,
+                    expected_fields={path_field: path}, clear_fields=(path_field,),
+                ):
+                    return
+                await _increment_candidate_retry_count(redis, blackboard, target_candidate)
+                await write_audit_trail(redis, action)
+                return
             if action.action_type == "rollback":
+                enqueued = await blackboard.enqueue_stage_item(base_target_stage, payload)
+                if enqueued <= 0:
+                    return
+                if not await _candidate_recovery_allowed(blackboard, candidate):
+                    return
                 await _cleanup_after_rollback(redis, blackboard, target_candidate, target_stage)
                 await _reset_target_stage_for_requeue(blackboard, target_candidate, target_stage)
                 await _heal_rollback_with_persisted_translations(redis, blackboard, candidate, target_stage)
-            if action.action_type != "rollback" and target_candidate.chunk_index is None and target_stage in {"download", "audio_chunk"}:
-                await _reset_job_resume_target_for_requeue(blackboard, target_candidate, target_stage)
-            await _clear_candidate_error_fields(blackboard, target_candidate)
-            await _clear_candidate_deferred_fields(blackboard, target_candidate)
-
-            # CAS state to RETRY_SCHEDULED after enqueue.  If the CAS
-            # diverged), remove the queue item so we don't orphan work.
-            if action.action_type != "rollback":
-                cas_applied = await _mark_candidate_retry_scheduled(blackboard, target_candidate)
-                if not cas_applied:
-                    await remove_queue_item(redis, base_target_stage, target_candidate.item_id)
-                    logger.info(
-                        "execute_recovery: CAS not applied for item_id=%s stage=%s — enqueued item removed",
-                        candidate.item_id,
-                        target_stage,
-                    )
-                    await write_audit_trail(redis, action)
+                await _clear_candidate_error_fields(blackboard, target_candidate)
+                await _clear_candidate_deferred_fields(blackboard, target_candidate)
+            else:
+                resume_requeue = (
+                    target_candidate.chunk_index is None
+                    and target_candidate.segment_index is None
+                    and target_stage in {"download", "audio_chunk"}
+                )
+                if not await _mark_candidate_retry_scheduled(
+                    blackboard, target_candidate, payload=payload,
+                    retry_item_id=candidate.item_id if retry_limit is not None else None,
+                    retry_limit=retry_limit,
+                    allow_done_state=resume_requeue,
+                ):
                     return
+                if resume_requeue:
+                    await _reset_job_resume_target_for_requeue(blackboard, target_candidate, target_stage)
 
             logger.info(
                 "execute_recovery: requeued item_id=%s to stage=%s action=%s",
@@ -516,12 +659,6 @@ async def _execute_recovery(
                     await redis.hincrby(job_key(target_candidate.job_id), "recovery_escalation_count", 1)
             await _increment_candidate_retry_count(redis, blackboard, target_candidate)
             await _mark_candidate_queued(blackboard, target_candidate)
-
-            # Retry storm: exponential backoff hold key so worker doesn't
-            # re-pick this item immediately only to fail again.
-            if action.action_type == "retry_same_stage" and retry_attempt > 0:
-                delay = min(10 * (retry_attempt ** 2), 3600)
-                await redis.setex(f"retry:hold:{candidate.item_id}", delay, "1")
 
             await write_audit_trail(redis, action)
 
@@ -977,6 +1114,7 @@ def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandi
             error_code=candidate.error_code,
             error_message=candidate.error_message,
             language=stage.split(":", 1)[1] if ":" in stage else candidate.language,
+            observed_revision=candidate.observed_revision if base_stage == candidate.stage.split(":", 1)[0] else None,
         )
     if schema.scope == QueueItemScope.CHUNK:
         if candidate.chunk_index is None:
@@ -995,6 +1133,7 @@ def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandi
             error_code=candidate.error_code,
             error_message=candidate.error_message,
             language=stage.split(":", 1)[1] if ":" in stage else candidate.language,
+            observed_revision=candidate.observed_revision if base_stage == candidate.stage.split(":", 1)[0] else None,
         )
     if candidate.chunk_index is None or candidate.segment_index is None:
         raise ValueError(f"chunk_index and segment_index are required to target {stage}")
@@ -1012,6 +1151,7 @@ def _target_candidate(candidate: RecoveryCandidate, stage: str) -> RecoveryCandi
         error_code=candidate.error_code,
         error_message=candidate.error_message,
         language=candidate.language,
+        observed_revision=candidate.observed_revision if base_stage == candidate.stage.split(":", 1)[0] else None,
     )
 
 
@@ -1058,7 +1198,7 @@ def _target_item_id(candidate: RecoveryCandidate, stage: str) -> str:
     if schema is None:
         return candidate.item_id
     if schema.scope.value == "job":
-        if base_stage == "final_concat":
+        if base_stage in {"final_concat", "publish"}:
             language = stage.split(":", 1)[1] if ":" in stage else candidate.language
             return f"{candidate.job_id}:{language}"
         return candidate.job_id
@@ -1106,12 +1246,12 @@ async def _skip_stale_done_candidate(
         # Job runtime metadata is shared across language lanes. A stale DONE
         # candidate has no authority to erase another final/publish owner's data.
         return True
-    await remove_queue_item(redis, stage, candidate.item_id)
-    await _set_candidate_fields(blackboard, candidate, {"queue_state": QueueState.NONE.value})
-    await _clear_candidate_fields(
-        blackboard,
-        candidate,
-        (
+    await blackboard.schedule_stage_recovery(
+        candidate.job_id, stage, current, next_state=current,
+        chunk_index=candidate.chunk_index, segment_index=candidate.segment_index,
+        updates={"queue_state": QueueState.NONE.value}, automatic_parent=True, preserve_scope=True,
+        remove_queued=True, observed_revision=candidate.observed_revision,
+        clear_fields=(
             "runtime_state",
             "current_stage",
             "error_code",
@@ -1132,13 +1272,13 @@ async def _skip_stale_done_candidate(
 async def _mark_candidate_retry_scheduled(
     blackboard: BlackboardClient,
     candidate: RecoveryCandidate,
+    *,
+    payload: dict[str, Any] | None = None,
+    retry_item_id: str | None = None,
+    retry_limit: int | None = None,
+    allow_done_state: bool = False,
 ) -> bool:
-    """Atomically set stage to RETRY_SCHEDULED using CAS.
-
-    Returns True when the effective state is RETRY_SCHEDULED (via CAS or
-    already), allowing the caller to proceed.  Returns False when the CAS
-    failed (state diverged) and the caller should undo any prior enqueue.
-    """
+    """Commit retry admission, state, queue and budget in one Redis operation."""
     current = await blackboard.get_stage_state(
         candidate.job_id,
         candidate.stage,
@@ -1146,7 +1286,11 @@ async def _mark_candidate_retry_scheduled(
         segment_index=candidate.segment_index,
     )
     if current == StageState.DONE:
-        return False
+        # Only an artifact-aware job resume re-runs a DONE job-scoped stage;
+        # the reset is committed by the same atomic admission as the enqueue.
+        if not allow_done_state:
+            return False
+        current = StageState.PENDING
     if current not in {
         StageState.RUNNING,
         StageState.FAILED,
@@ -1163,6 +1307,10 @@ async def _mark_candidate_retry_scheduled(
         candidate.job_id, candidate.stage, current,
         next_state=current if current in {StageState.PENDING, StageState.RETRY_SCHEDULED} else StageState.RETRY_SCHEDULED,
         chunk_index=candidate.chunk_index, segment_index=candidate.segment_index,
+        payload=payload, automatic_parent=True,
+        retry_item_id=retry_item_id, retry_limit=retry_limit,
+        allow_done_state=allow_done_state,
+        observed_revision=candidate.observed_revision,
     )
     if not applied:
         logger.info(
@@ -1341,23 +1489,25 @@ async def _mark_candidate_deferred(
     candidate: RecoveryCandidate,
     target_stage: str,
     reason: str,
-) -> None:
+    *, observed_revision: str | None = None,
+) -> bool:
     fields = {
         "queue_state": QueueState.NONE.value,
         "recovery_deferred": "true",
         "recovery_deferred_stage": target_stage,
         "recovery_deferred_reason": reason,
     }
-    if target_stage.partition(":")[0] == "final_concat":
-        current = await blackboard.get_stage_state(candidate.job_id, target_stage)
-        if current != StageState.DONE:
-            await blackboard.schedule_stage_recovery(
-                candidate.job_id, target_stage, current,
-                next_state=current or StageState.PENDING, updates=fields,
-                guard_all_final_languages=True,
-            )
-        return
-    await _set_candidate_fields(blackboard, candidate, fields)
+    current = await blackboard.get_stage_state(candidate.job_id, target_stage,
+        chunk_index=candidate.chunk_index, segment_index=candidate.segment_index)
+    base = target_stage.partition(":")[0]
+    if current is StageState.SKIPPED or (current is StageState.DONE and base != "translate"):
+        return False
+    return await blackboard.schedule_stage_recovery(
+        candidate.job_id, target_stage, current, next_state=current or StageState.PENDING,
+        chunk_index=candidate.chunk_index, segment_index=candidate.segment_index,
+        updates=fields, automatic_parent=True, preserve_scope=True, remove_queued=True,
+        observed_revision=observed_revision,
+    )
 
 
 async def _clear_candidate_deferred_fields(
@@ -1433,7 +1583,7 @@ async def _clear_final_artifact_for_recovery(blackboard: BlackboardClient, job_i
     current = await blackboard.get_stage_state(job_id, "final_concat")
     await blackboard.schedule_stage_recovery(
         job_id, "final_concat", current, next_state=current or StageState.PENDING,
-        updates={"final_video_path": ""},
+        updates={"final_video_path": ""}, automatic_parent=True,
     )
 
 
@@ -1896,14 +2046,96 @@ async def _reemit_segment_tts_item(
 # ------------------------------------------------------------------
 
 
+async def _has_runnable_chunks(
+    blackboard: BlackboardClient,
+    job_id: str,
+    *,
+    exclude_chunk: int | None = None,
+) -> bool:
+    """True when another chunk still has unfinished overlay work."""
+    job = await blackboard.get_job_fields(job_id)
+    if not job:
+        return False
+    languages = normalize_target_languages(job) or ["vi"]
+    try:
+        async for raw_key in blackboard.redis_client.scan_iter(
+            match=f"job:{job_id}:chunk:*", count=1000
+        ):
+            key = raw_key.decode() if isinstance(raw_key, bytes) else str(raw_key)
+            parts = key.split(":")
+            if len(parts) != 4 or parts[2] != "chunk":
+                continue
+            try:
+                chunk_index = int(parts[3])
+            except (TypeError, ValueError):
+                continue
+            if chunk_index == exclude_chunk:
+                continue
+            chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
+            if not chunk:
+                continue
+            if str(chunk.get("recovery_terminal") or "") == "true":
+                continue
+            for lang in languages:
+                field = (
+                    "overlay_chunk_state"
+                    if lang == "vi"
+                    else f"overlay_chunk_state:{lang}"
+                )
+                if str(chunk.get(field) or "") != StageState.DONE.value:
+                    return True
+    except Exception:
+        return False
+    return False
+
+
 async def _mark_candidate_terminal_failure(
     redis: aioredis.Redis,
     blackboard: BlackboardClient,
     candidate: RecoveryCandidate,
     reason: str,
-) -> None:
+    *,
+    fail_parent: bool = False,
+) -> bool:
     if not await _candidate_recovery_allowed(blackboard, candidate):
-        return
+        return False
+    if fail_parent and candidate.chunk_index is not None:
+        # One lane's chunk exhausting its budget must not fail the whole job
+        # while other chunks still have renderable work.
+        if await _has_runnable_chunks(
+            blackboard, candidate.job_id, exclude_chunk=candidate.chunk_index
+        ):
+            logger.info(
+                "terminal_failure keeps parent running: item=%s other chunks still runnable",
+                candidate.item_id,
+            )
+            fail_parent = False
+    stage = _compatible_target_stage(candidate, candidate.stage)
+    if candidate.segment_index is not None and candidate.chunk_index is not None:
+        fields = await blackboard.get_segment_fields(
+            candidate.job_id, candidate.chunk_index, candidate.segment_index,
+        )
+    elif candidate.chunk_index is not None:
+        fields = await blackboard.get_chunk_fields(candidate.job_id, candidate.chunk_index)
+    else:
+        fields = await blackboard.get_job_fields(candidate.job_id)
+    base, _, language = stage.partition(":")
+    state_field = f"{base}_state"
+    if language and language != "vi" and base in {"tts", "overlay_chunk", "final_concat", "publish"}:
+        state_field += f":{language}"
+    current_value = fields.get(state_field)
+    current = StageState(current_value) if current_value else None
+    if current in {StageState.DONE, StageState.SKIPPED}:
+        if base != "final_concat":
+            return False
+        # A DONE final_concat with a missing/empty artifact is an inconsistent
+        # state that the classifier escalates after retry-budget exhaustion.
+        # Only the race where the artifact now exists should veto terminal.
+        from pathlib import Path
+        from sever.core.keys import lang_field
+        artifact_path = fields.get(lang_field("final_video_path", language or "vi"), "")
+        if artifact_path and Path(artifact_path).is_file():
+            return False
     updates = {
         "queue_state": QueueState.NONE.value,
         "runtime_state": RuntimeState.FAILED.value,
@@ -1912,37 +2144,24 @@ async def _mark_candidate_terminal_failure(
         "recovery_terminal_reason": reason,
         "status": JobStatus.FAILED.value,
     }
-    if candidate.stage.partition(":")[0] == "final_concat":
-        stage = _compatible_target_stage(candidate, candidate.stage)
-        current = await blackboard.get_stage_state(candidate.job_id, stage)
-        if current == StageState.DONE or not await blackboard.schedule_stage_recovery(
-            candidate.job_id, stage, current,
-            next_state=current or StageState.FAILED, updates=updates,
-            guard_all_final_languages=True,
-            remove_queued=True,
-            clear_fields=("recovery_deferred", "recovery_deferred_stage", "recovery_deferred_reason"),
-        ):
-            return
-    else:
-        await _clear_candidate_deferred_fields(blackboard, candidate)
-    if candidate.stage.partition(":")[0] == "final_concat":
-        pass  # terminal fields were committed under the lease guard above
-    elif candidate.segment_index is not None and candidate.chunk_index is not None:
-        await blackboard.set_segment_fields(
-            candidate.job_id, candidate.chunk_index, candidate.segment_index, updates
-        )
-    elif candidate.chunk_index is not None:
-        await blackboard.set_chunk_fields(candidate.job_id, candidate.chunk_index, updates)
-    else:
-        await blackboard.set_job_fields(candidate.job_id, updates)
-
-    if candidate.stage.partition(":")[0] != "final_concat":
-        await remove_queue_item(redis, candidate.stage, candidate.item_id)
-    await track("job.failed", {
-        "job_id": candidate.job_id,
-        "failed_stage": candidate.stage,
-        "error_code": reason,
-    })
+    accepted = await blackboard.schedule_stage_recovery(
+        candidate.job_id, stage, current,
+        next_state=current or StageState.FAILED,
+        chunk_index=candidate.chunk_index, segment_index=candidate.segment_index,
+        updates=updates, automatic_parent=True, fail_parent=fail_parent,
+        preserve_scope=True, guard_all_final_languages=base == "final_concat",
+        remove_queued=True, observed_revision=candidate.observed_revision,
+        clear_fields=("recovery_deferred", "recovery_deferred_stage", "recovery_deferred_reason"),
+    )
+    if not accepted:
+        return False
+    if fail_parent or (candidate.chunk_index is None and candidate.segment_index is None):
+        await track("job.failed", {
+            "job_id": candidate.job_id,
+            "failed_stage": candidate.stage,
+            "error_code": reason,
+        })
+    return True
 
 
 async def _handle_profile_swap(

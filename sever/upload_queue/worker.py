@@ -22,7 +22,7 @@ import redis.asyncio as aioredis
 from sever.config.static import get_max_concurrent_uploads, get_max_concurrent_api_uploads, get_max_concurrent_browser_uploads, get_observer_cleanup_enabled
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import JobStatus
-from sever.core.keys import browser_controller_commands_key, browser_profile_key
+from sever.core.keys import active_jobs_key, browser_controller_commands_key, browser_profile_key, pipeline_active_jobs_key
 from sever.core.worker_runtime import WorkerRuntimeBase
 from sever.data.db import SettingsDB
 from sever.services.browser_profile_sessions import browser_profile_devtools_port, tiktok_browser_profile_has_session
@@ -38,7 +38,7 @@ from sever.services.upload_schedule import (
 )
 from sever.telemetry.client import track
 from sever.upload_queue import quota_budget
-from sever.upload_queue.facebook_uploader import FacebookManifestUploader
+from sever.upload_queue.facebook_uploader import FACEBOOK_SCHEDULE_VERIFY_FAILED, FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
 from sever.upload_queue.youtube_api_uploader import YouTubeApiUploader
 
@@ -161,11 +161,15 @@ def _is_short_film_or_playlist_manifest(manifest: dict[str, Any]) -> bool:
     ))
 
 
+def _manifest_flag_true(manifest: dict[str, Any], key: str) -> bool:
+    return str(manifest.get(key) or "").strip().lower() in {"1", "true", "yes"}
+
+
 def _manifest_upload_held(
     manifest: dict[str, Any], holds: tuple[set[str], set[str]] | None, channel_id: str = ""
 ) -> bool:
     """A hold prevents claims/recovery without rewriting the entry or backoff."""
-    if any(str(manifest.get(key) or "").lower() in {"1", "true", "yes"}
+    if any(_manifest_flag_true(manifest, key)
            for key in ("no_auto_retry", "retry_exhausted")):
         return True
     if holds is None:
@@ -1404,6 +1408,26 @@ class UploadQueueWorker(WorkerRuntimeBase):
             retry_count = int(manifest.get("upload_retry_count", 0))
         except (TypeError, ValueError):
             retry_count = 0
+        upload_result = manifest.get("upload_result")
+        schedule_failure = (
+            str(manifest.get("platform") or "").lower() == "facebook"
+            and isinstance(upload_result, dict)
+            and upload_result.get("error_code") == FACEBOOK_SCHEDULE_VERIFY_FAILED
+        )
+        if schedule_failure:
+            if _manifest_flag_true(manifest, "no_auto_retry") or upload_result.get("no_auto_retry"):
+                return False
+            try:
+                attempts = int(manifest.get("facebook_schedule_failures") or 1)
+            except (TypeError, ValueError):
+                attempts = 3
+            now = datetime.now(tz=timezone.utc)
+            retry_at = now + timedelta(seconds=180 * min(attempts, 2))
+            slot = _parse_datetime(manifest.get("scheduled_time"))
+            if attempts >= 3 or slot is None or slot <= retry_at + timedelta(minutes=25):
+                manifest.update(no_auto_retry="true", upload_review_reason=FACEBOOK_SCHEDULE_VERIFY_FAILED)
+                (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                return False
         manifest["last_error"] = manifest.get("last_error", "auto-retry from failed")
         pending_dir = self._move_or_rename_conflict(entry_dir, "pending")
         if pending_dir is None:
@@ -1411,7 +1435,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
         manifest["status"] = "pending"
         manifest["upload_retry_count"] = str(retry_count + 1)
-        self._defer_recovered_entry(pending_dir, manifest, taken_slots)
+        if schedule_failure:
+            manifest["next_attempt_at"] = retry_at.isoformat()
+            (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        else:
+            self._defer_recovered_entry(pending_dir, manifest, taken_slots)
         return True
 
     def _shift_same_channel_pending(
@@ -1554,7 +1582,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if other_episode is None or other_episode >= episode_number:
                 continue
             if other_dir.parent.name != "done":
-                if other_dir.parent.name == "failed" and str(other.get("retry_exhausted") or "").lower() == "true":
+                if other_dir.parent.name == "failed" and _manifest_flag_true(other, "retry_exhausted"):
                     continue
                 return True
 
@@ -1995,15 +2023,38 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     logger.warning("upload_queue: failed to persist YouTube quarantine in Redis for %s", manifest.get("channel_id"), exc_info=True)
             logger.error("upload_queue: quarantined YouTube target %s after explicit hard block (%s)", manifest.get("channel_id"), error_code)
         elif platform == "youtube" and (error_code == "YOUTUBE_QUOTA_HOLD" or "quotaexceeded" in err_msg or "uploadlimitexceeded" in err_msg or "quota hold" in err_msg):
-            if any(m in err_msg for m in ("quotaexceeded", "quota exceeded", "resource_exhausted")):
+            # Structured code wins: quota holds are retryable after the quota
+            # window resets, for every content type. The old uploadLimitExceeded
+            # branch parked ordinary videos forever with no_auto_retry=true.
+            is_upload_limit = (
+                error_code == "YOUTUBE_QUOTA_HOLD"
+                or "uploadlimitexceeded" in err_msg
+                or "upload limit exceeded" in err_msg
+            )
+            is_quota_exceeded = any(
+                m in err_msg for m in ("quotaexceeded", "quota exceeded", "resource_exhausted")
+            )
+            if is_quota_exceeded and not is_upload_limit:
                 await quota_budget.mark_exhausted(self._redis)
-                delay = quota_budget.seconds_to_reset()
-            elif "uploadlimitexceeded" in err_msg:
                 retry_manifest = self._read_manifest(final_dir)
+                retry_manifest["next_attempt_at"] = (
+                    datetime.now(tz=timezone.utc)
+                    + timedelta(seconds=quota_budget.seconds_to_reset())
+                ).isoformat()
+                retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
+                (final_dir / "manifest.json").write_text(
+                    json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            elif is_upload_limit:
+                retry_manifest = self._read_manifest(final_dir)
+                retry_manifest.pop("no_auto_retry", None)
                 if _is_short_film_or_playlist_manifest(retry_manifest):
                     retry_manifest["next_attempt_at"] = (datetime.now(tz=timezone.utc) + timedelta(seconds=24 * 60 * 60)).isoformat()
                 else:
-                    retry_manifest["no_auto_retry"] = "true"
+                    retry_manifest["next_attempt_at"] = (
+                        datetime.now(tz=timezone.utc)
+                        + timedelta(seconds=quota_budget.seconds_to_reset())
+                    ).isoformat()
                 retry_manifest["quota_hold_code"] = error_code or "YOUTUBE_QUOTA_HOLD"
                 (final_dir / "manifest.json").write_text(json.dumps(retry_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
             else:
@@ -2158,6 +2209,14 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifest["uploaded_at" if _result_is_success(result) else "failed_at"] = datetime.now(tz=timezone.utc).isoformat()
         if not _result_is_success(result):
             manifest["last_error"] = str(result.get("error") or result.get("message") or "Upload failed")
+        if result.get("error_code") == FACEBOOK_SCHEDULE_VERIFY_FAILED:
+            try:
+                attempts = int(manifest.get("facebook_schedule_failures") or 0) + 1
+            except (TypeError, ValueError):
+                attempts = 3
+            manifest["facebook_schedule_failures"] = attempts
+            if attempts >= 3:
+                manifest.update(no_auto_retry="true", upload_review_reason=FACEBOOK_SCHEDULE_VERIFY_FAILED)
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _job_manifest_upload_summary(
@@ -2219,7 +2278,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             except (OSError, json.JSONDecodeError):
                 continue
             if str(manifest.get("job_id") or "") == job_id:
-                return str(manifest.get("retry_exhausted") or "").lower() == "true"
+                return _manifest_flag_true(manifest, "retry_exhausted")
         return False
 
     async def _cleanup_after_upload(
@@ -2803,7 +2862,22 @@ class UploadQueueWorker(WorkerRuntimeBase):
             )
             return
         # Proper state transition via BlackboardClient, not raw hset.
-        if target_status is not None and current_status is not None:
+        if target_status is not None and current_status is None:
+            # Legacy/corrupt job hashes can be missing `status` (e.g. a prior
+            # recovery/import lost it). The transition matrix has no state to
+            # move from, but leaving the job statusless makes it invisible to
+            # cleanup/terminal logic forever once all manifests finish.
+            logger.warning(
+                "upload_queue: job %s missing status — healing to %s from aggregate upload_state=%s",
+                job_id, target_status.value, mapping.get("upload_state"),
+            )
+            mapping["status"] = target_status.value
+            try:
+                await self._blackboard.redis_client.srem(active_jobs_key(), job_id)
+                await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), job_id)
+            except Exception as exc:
+                logger.debug("upload_queue: active-set cleanup failed for %s: %s", job_id, exc)
+        elif target_status is not None and current_status is not None:
             # Skip transitions that are no-ops (already at target) or that would
             # leave a terminal status (uploaded / upload_failed). Re-picking up
             # an already-uploaded job — for example after an operator unstucks

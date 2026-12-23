@@ -7,14 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import json
+import hashlib
 import logging
 import re
 import shutil
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from sever.adapters_tts import TTSAdapter
 from sever.config.runtime_settings import get_engine_for_voice, get_runtime_settings
@@ -22,11 +24,13 @@ from sever.config.static import get_backpressure_chunk_threshold, resolve_ffmpeg
 from sever.core.audio_native import write_silent_mp3
 from sever.core.contracts import validate_queue_item
 from sever.core.enums import StageState
+from sever.core.keys import inflight_key
+from sever.core.revisions import lease_context
 from sever.core.queue_consumer import _canonical_queue_item, _queue_stage_name
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
 from sever.data.db import TTSVoicesDB
-from sever.services.qc_service import QCService
+from sever.services.qc_service import QCService, AudioQualityError
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +45,12 @@ class TTSInput:
     engine: str
     output_path: str
     language: str = "vi"
+    quality_kind: str = "speech"
+    quality_reason: str = ""
+    source_verified: bool = False
+    source_identity: str = ""
+    source_file_hash: str = ""
+    synthesis_settings: dict = field(default_factory=dict)
 
 @dataclass
 class TTSOutput:
@@ -52,6 +62,7 @@ class TTSOutput:
     trimmed: bool = False
     tts_duration_ms: float = 0.0
     language: str = "vi"
+    fingerprint: str = ""
 
 class TTSWorker(StageWorkerBase):
     def __init__(self, *args, adapter: TTSAdapter | None = None, **kwargs) -> None:
@@ -253,34 +264,37 @@ class TTSWorker(StageWorkerBase):
                 f"No translated segment found for job {job_id} chunk {chunk_index} segment {segment_index}"
             )
 
-        if translated_field in segment_data:
-            text = segment_data[translated_field] or ""
-        elif language == "zh":
-            text = segment_data.get("text", "")
-        else:
-            logger.warning(
-                "tts_worker: missing translated field %s for job %s chunk %d seg %d — falling back to silent audio",
-                translated_field, job_id, chunk_index, segment_index
-            )
+        quality_kind = segment_data.get("source_quality_kind", "speech")
+        quality_reason = segment_data.get("source_quality_reason", "")
+        chunk_data = await self._blackboard.get_chunk_fields(job_id, chunk_index)
+        current_stt = chunk_data.get("stt_fingerprint", "")
+        verified_flag = segment_data.get("source_verified", segment_data.get("source_quality_verified"))
+        source_verified = (verified_flag is True or verified_flag == "true") and bool(current_stt) and segment_data.get("source_quality_fingerprint") == current_stt
+        intentional = quality_kind == "intentional_not_speech" and source_verified and quality_reason in {"music_only", "environment_only", "verified_no_speech"}
+        text = segment_data.get(translated_field)
+        if language == "zh" and translated_field not in segment_data:
+            text = segment_data.get("text")
+        if intentional:
             text = ""
+        elif not isinstance(text, str) or not text.strip():
+            raise AudioQualityError(f"tts_quality: missing or invalid translation {translated_field}")
+        if language not in {"zh", "ja"} and re.search(r"[\u4e00-\u9fff]", text):
+            raise AudioQualityError(f"tts_quality: unexpected Han script for language={language}")
+        if language == "vi" and not intentional:
+            # Backstop for digits/symbols a translator left behind: the remote
+            # Vietnamese voice reads raw digit streams and glyphs badly.
+            from sever.core.tts_text import normalize_vietnamese_tts_text
 
-        if language != "zh" and text and re.search(r"[\u4e00-\u9fff]", text):
-            logger.warning(
-                "tts_worker: segment %d:%d has Chinese characters in lang=%s (%r) — falling back to silent audio to prevent TTS failure",
-                chunk_index, segment_index, language, text
-            )
-            text = ""
+            text = normalize_vietnamese_tts_text(text)
+            if not text.strip():
+                raise AudioQualityError("tts_quality: translation became empty after TTS normalization")
 
         job_data = await self._blackboard.get_job_fields(job_id)
 
         # Multi-language voice resolution: per-channel voice matching language takes precedence
         tts_cfg = await self._resolve_tts_config(job_data, language=language)
-        if not tts_cfg.get("voice_id") and language != "vi":
-            text = ""
-            logger.info(
-                "tts_worker: silent fallback for lang=%s (no voice)",
-                language,
-            )
+        if not intentional and not tts_cfg.get("voice_id") and language != "vi":
+            raise AudioQualityError(f"tts_quality: no voice for language={language}")
 
         output_dir = job_data.get("output_dir", "")
         if not output_dir:
@@ -295,26 +309,105 @@ class TTSWorker(StageWorkerBase):
             )
             tts_dir = Path("/tmp/sever_tts") / job_id / "tts" / f"chunk_{chunk_index}"
             tts_dir.mkdir(parents=True, exist_ok=True)
-        output_path = str(tts_dir / f"seg_{segment_index}_{language}.mp3")
+        from sever.core.revisions import revision_context
+        revision = revision_context.get()
+        suffix = f"_r{revision[2]}" if revision else ""
+        if lease := lease_context.get():
+            suffix += f"_{lease[1][:12]}"
+        output_path = str(tts_dir / f"seg_{segment_index}_{language}{suffix}.mp3")
         
         return TTSInput(
             job_id=job_id,
             chunk_index=chunk_index,
             segment_index=segment_index,
             text=text,
-            voice_id=tts_cfg["voice_id"],
+            voice_id=tts_cfg.get("voice_id", ""),
             engine=tts_cfg["engine"],
             output_path=output_path,
             language=language,
+            quality_kind=quality_kind,
+            quality_reason=quality_reason,
+            source_verified=source_verified,
+            source_identity=str(segment_data.get("source_identity") or current_stt),
+            source_file_hash=str(segment_data.get("source_file_hash", "")),
+            synthesis_settings=await self._effective_synthesis_settings(tts_cfg),
         )
 
+    async def _effective_synthesis_settings(self, config: dict) -> dict:
+        settings = dict(config)
+        settings["processing_policy"] = "provider-bytes-no-trim-speed-1-v2"
+        voice = str(config.get("voice_id", ""))
+        if config.get("engine") == "remote_tts":
+            from sever.adapters_tts import _resolve_tts_model
+            settings["request_model"] = _resolve_tts_model(voice.split(":", 2)[-1])
+            settings["request_protocol"] = "openai-speech-or-gateway-v1"
+            # Provider routing is read locally; credentials never enter cache metadata.
+            if hasattr(self._adapter, "_resolve_generator"):
+                generator, resolved = self._adapter._resolve_generator(config["engine"], voice)
+                provider_id, _ = generator._parse_voice_id(resolved)
+                base_url, _ = await generator._get_provider(provider_id)
+                settings["provider_url"] = base_url
+        elif config.get("engine") == "piper" and hasattr(self._adapter, "_resolve_generator"):
+            generator, resolved = self._adapter._resolve_generator(config["engine"], voice)
+            model = generator._resolve_model_path(generator._voice_name(resolved)) if hasattr(generator, "_voice_name") else generator._resolve_model_path(resolved.removeprefix("piper:"))
+            settings["model_sha256"] = hashlib.sha256(Path(model).read_bytes()).hexdigest()
+            model_config = Path(str(model) + ".json")
+            if model_config.exists():
+                settings["model_config_sha256"] = hashlib.sha256(model_config.read_bytes()).hexdigest()
+        return settings
+
+    async def _cached_output(self, inp: TTSInput) -> TTSOutput | None:
+        data = await self._blackboard.get_segment_fields(inp.job_id, inp.chunk_index, inp.segment_index)
+        suffix = ":" + inp.language if inp.language != "vi" else ""
+        if data.get("tts_fingerprint" + suffix) != self.content_fingerprint(inp):
+            return None
+        path = Path(data.get("audio_path" + suffix) or "")
+        if not path.is_file() or not data.get("tts_file_hash" + suffix):
+            return None
+        if hashlib.sha256(path.read_bytes()).hexdigest() != data["tts_file_hash" + suffix]:
+            return None
+        intentional = self._intentional_not_speech(inp)
+        if not intentional:
+            valid, _ = await self._audio_qc_service.validate_audio(str(path))
+            if not valid:
+                return None
+        return TTSOutput(inp.job_id, inp.chunk_index, inp.segment_index, str(path),
+                         audio_check_mode="intentional_not_speech" if intentional else "validated",
+                         language=inp.language, fingerprint=self.content_fingerprint(inp),
+                         tts_duration_ms=float(data.get("tts_duration_ms" + suffix) or 0))
+
+    async def cache_matches(self, item: dict) -> bool:
+        try:
+            return await self._cached_output(await self.load_input(item)) is not None
+        except (ValueError, OSError):
+            return False
+
+    @staticmethod
+    def content_fingerprint(stage_input: TTSInput) -> str:
+        payload = {key: getattr(stage_input, key) for key in ("text", "voice_id", "engine", "language", "quality_kind", "quality_reason", "source_verified", "source_identity", "source_file_hash", "synthesis_settings")}
+        payload["schema"] = "tts-preserve-onset-v2"
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _intentional_not_speech(inp: TTSInput) -> bool:
+        return inp.quality_kind == "intentional_not_speech" and inp.source_verified is True and inp.quality_reason in {"music_only", "environment_only", "verified_no_speech"}
+
+    async def _intentional_output(self, inp: TTSInput) -> TTSOutput:
+        await self._generate_silent_audio(inp.output_path)
+        return TTSOutput(inp.job_id, inp.chunk_index, inp.segment_index, inp.output_path, audio_check_mode="intentional_not_speech", language=inp.language, fingerprint=self.content_fingerprint(inp))
+
     async def validate_preconditions(self, stage_input: TTSInput) -> None:
-        if not stage_input.text.strip():
-            logger.info("tts_worker: empty text for segment %d:%d lang=%s — bypassing voice check, silent fallback in execute_stage",
-                        stage_input.chunk_index, stage_input.segment_index, stage_input.language)
+        if self._intentional_not_speech(stage_input):
             return
+        if not isinstance(stage_input.text, str) or not stage_input.text.strip():
+            raise AudioQualityError("tts_quality: empty or non-string speech text")
         if not stage_input.voice_id and not stage_input.engine:
             raise ValueError(f"No TTS voice available for language={stage_input.language}")
+
+    @staticmethod
+    def _preserve_raw_audio(audio_path: str) -> str:
+        from sever.services.raw_audio_store import preserve_raw_audio
+        return preserve_raw_audio(audio_path)
 
     async def _generate_silent_audio(self, output_path: str) -> None:
         try:
@@ -364,20 +457,13 @@ class TTSWorker(StageWorkerBase):
     async def execute_stage(self, stage_input: TTSInput) -> TTSOutput:
         await self._wait_for_overlay_capacity()
 
-        if not stage_input.text.strip() or self._is_effect_text(stage_input.text):
-            logger.info("tts_worker: empty/effect text for segment %d:%d, generating silence",
-                        stage_input.chunk_index, stage_input.segment_index)
-            await self._generate_silent_audio(stage_input.output_path)
+        await self.validate_preconditions(stage_input)
+        if self._intentional_not_speech(stage_input):
+            return await self._intentional_output(stage_input)
 
-            return TTSOutput(
-                job_id=stage_input.job_id,
-                chunk_index=stage_input.chunk_index,
-                segment_index=stage_input.segment_index,
-                audio_path=stage_input.output_path,
-                audio_check_mode="silent_empty_text",
-                tts_duration_ms=500.0,
-                language=stage_input.language,
-            )
+        cached = await self._cached_output(stage_input)
+        if cached is not None:
+            return cached
 
         success = await self._adapter.generate_audio(
             text=stage_input.text,
@@ -388,49 +474,21 @@ class TTSWorker(StageWorkerBase):
         )
 
         if not success:
-            from sever.config.static import get_allow_tts_silent_fallback
-            if get_allow_tts_silent_fallback():
-                logger.warning("tts_worker: TTS failed for lang=%s seg=%d — generating silent fallback audio per ALLOW_TTS_SILENT_FALLBACK", stage_input.language, stage_input.segment_index)
-                await self._generate_silent_audio(stage_input.output_path)
-                return TTSOutput(
-                    job_id=stage_input.job_id,
-                    chunk_index=stage_input.chunk_index,
-                    segment_index=stage_input.segment_index,
-                    audio_path=stage_input.output_path,
-                    audio_check_mode="silent_fallback",
-                    trimmed=False,
-                    tts_duration_ms=500.0,
-                    language=stage_input.language,
-                )
             raise RuntimeError(f"TTS generation failed for segment {stage_input.segment_index}")
 
         audio_check_mode = "validated"
         trimmed = False
+        self._preserve_raw_audio(stage_input.output_path)
         valid, reason = await self._audio_qc_service.validate_audio(stage_input.output_path)
         if not valid:
-            raise RuntimeError(f"TTS audio validation failed: {reason}")
+            raise AudioQualityError(f"TTS audio validation failed: {reason}", error_code=reason, audio_path=stage_input.output_path)
 
-        start_silence, end_silence = await self._audio_qc_service.detect_silence(stage_input.output_path)
-        if start_silence + end_silence > 0.15:
-            trimmed_path = stage_input.output_path.replace(".mp3", "_trimmed.mp3")
-            trim_success = await self._audio_qc_service.trim_silence(
-                stage_input.output_path,
-                trimmed_path,
-                start_silence,
-                end_silence,
-            )
-            if trim_success and Path(trimmed_path).exists():
-                shutil.move(trimmed_path, stage_input.output_path)
-                valid, reason = await self._audio_qc_service.validate_audio(stage_input.output_path)
-                if not valid:
-                    raise RuntimeError(f"TTS audio validation failed after trim: {reason}")
-                audio_check_mode = "trim_silence"
-                trimmed = True
-
+        # Preserve provider bytes before any processing; RMS cannot prove silence.
         # Gộp hệ số tốc độ về một nguồn duy nhất (final_concat), không chồng tốc độ tại TTS
         await self._apply_audio_speed(stage_input.output_path, speed=1.0)
 
         return TTSOutput(
+            fingerprint=self.content_fingerprint(stage_input),
             job_id=stage_input.job_id,
             chunk_index=stage_input.chunk_index,
             segment_index=stage_input.segment_index,
@@ -454,11 +512,17 @@ class TTSWorker(StageWorkerBase):
             output.chunk_index,
             output.segment_index,
             {
+                (f"tts_fingerprint:{lang}" if lang != "vi" else "tts_fingerprint"): output.fingerprint,
+                (f"tts_file_hash:{lang}" if lang != "vi" else "tts_file_hash"): hashlib.sha256(Path(output.audio_path).read_bytes()).hexdigest(),
                 tts_state_field: StageState.DONE.value,
                 audio_path_field: output.audio_path,
                 check_mode_field: output.audio_check_mode,
                 trimmed_field: str(output.trimmed).lower(),
                 duration_field: str(output.tts_duration_ms),
+                (f"tts_quality:{lang}" if lang != "vi" else "tts_quality"): (
+                    Path(output.audio_path).with_suffix(".provenance.json").read_text(encoding="utf-8")
+                    if Path(output.audio_path).with_suffix(".provenance.json").exists() else "{}"
+                ),
             },
         )
         logger.info("tts_worker: segment %d:%d audio generated (%.1fms) lang=%s",
@@ -482,70 +546,16 @@ class TTSWorker(StageWorkerBase):
         segment_data = await self._blackboard.get_segment_fields(job_id, chunk_index, segment_index)
         retry_count = int(segment_data.get("retry_count", 0))
 
+        if getattr(error, "quality_state", None) in {"needs_review", "failed_quality"}:
+            await super().handle_controlled_error(item, error)
+            return
+
         # 2. Exponential backoff: wait 2^retry_count seconds (cap 60s)
         backoff = min(2 ** retry_count, 60)
         if backoff > 1:
             logger.info("tts_worker: backing off %ds for %s segment %d:%d (retry=%d)", backoff, job_id, chunk_index, segment_index, retry_count)
             await asyncio.sleep(backoff)
 
-        # 3. If retries exceeded and silent fallback explicitly enabled, fallback to silent audio
-        from sever.config.static import get_allow_tts_silent_fallback
-        if retry_count >= 5 and get_allow_tts_silent_fallback():
-            logger.warning(
-                "tts_worker: retry limit (5) exceeded for %s segment %d:%d. Falling back to silent audio.",
-                job_id, chunk_index, segment_index,
-            )
-
-            # Wrap whole fallback so a bad output_dir (stale path in Redis) or
-            # missing parent does NOT crash the worker — just fall through to
-            # the base retry logic below.
-            try:
-                job_data = await self._blackboard.get_job_fields(job_id)
-                output_dir = job_data.get("output_dir", "")
-                tts_dir = Path(output_dir) / "tts" / f"chunk_{chunk_index}"
-                # Safety: if output_dir points to a path whose root parent does
-                # not exist (e.g. stale path from a renamed data volume), use
-                # /tmp so the silent fallback still succeeds instead of
-                # PermissionError-crashing the worker.
-                try:
-                    tts_dir.mkdir(parents=True, exist_ok=True)
-                except OSError:
-                    logger.warning(
-                        "tts_worker: output_dir %s not usable — falling back to /tmp for silent audio",
-                        output_dir,
-                    )
-                    tts_dir = Path("/tmp/sever_fallback") / job_id / "tts" / f"chunk_{chunk_index}"
-                    tts_dir.mkdir(parents=True, exist_ok=True)
-                fallback_path = str(tts_dir / f"seg_{segment_index}_silent.mp3")
-
-                await self._generate_silent_audio(fallback_path)
-
-                output = TTSOutput(
-                    job_id=job_id,
-                    chunk_index=chunk_index,
-                    segment_index=segment_index,
-                    audio_path=fallback_path,
-                    audio_check_mode="fallback_silent",
-                    tts_duration_ms=500.0,
-                    language=item.get("language", "vi"),
-                )
-                await self.persist_done(output)
-                await self._mark_stage_done(item)
-                await self.emit_next(output)
-
-                item_id = item.get("item_id", "unknown")
-                await self._inflight.release(self.stage, item_id)
-                await self._heartbeat.mark_idle(processed=True)
-                return
-            except Exception as silent_error:
-                logger.exception(
-                    "tts_worker: silent audio fallback failed for %s segment %d:%d — "
-                    "falling through to base retry logic: %s",
-                    job_id, chunk_index, segment_index, silent_error,
-                )
-                # Fall through to base handle_controlled_error retry
-
-        # 3. Otherwise use base retry logic
         await super().handle_controlled_error(item, error)
 
     async def emit_next(self, output: TTSOutput) -> None:
@@ -609,15 +619,18 @@ class TTSWorker(StageWorkerBase):
             logger.debug("tts_worker: error batch-draining from %s: %s", source_queue, exc)
         return items
 
-    async def _renew_batch_inflight_until_done(self, item_ids: list[str]) -> None:
+    async def _renew_batch_inflight_until_done(self, leases: dict[str, str]) -> None:
         interval = max(self._inflight_ttl // 3, 5)
         while True:
             await asyncio.sleep(interval)
-            for it_id in item_ids:
+            for it_id, token in leases.items():
+                lease = lease_context.set((inflight_key(self.stage, it_id), token))
                 try:
                     await self._inflight.renew(self.stage, it_id, self._inflight_ttl)
                 except Exception:
                     pass
+                finally:
+                    lease_context.reset(lease)
 
     async def _complete_single_item(
         self,
@@ -669,12 +682,14 @@ class TTSWorker(StageWorkerBase):
     async def _process_batch(self, items: list[dict]) -> None:
         from sever.config.runtime_settings import resolve_job_workflow_mode
         claimed_items: list[dict] = []
+        leases: dict[str, str] = {}
         for it in items:
             if await resolve_job_workflow_mode(self._blackboard, it["job_id"]) == "original_vocals":
                 continue
             it_id = it.get("item_id", "unknown")
             job_id = it.get("job_id", "unknown")
             claimed_at = datetime.now(tz=timezone.utc).isoformat()
+            lease_token = uuid4().hex
             claimed = await self._inflight.claim(
                 stage=self.stage,
                 item_id=it_id,
@@ -686,10 +701,12 @@ class TTSWorker(StageWorkerBase):
                     "segment_index": str(it.get("segment_index", "")),
                     "claimed_at": claimed_at,
                     "heartbeat_at": claimed_at,
+                    "lease_token": lease_token,
                 },
             )
             if claimed:
                 claimed_items.append(it)
+                leases[it_id] = lease_token
             else:
                 logger.warning(
                     "inflight claim rejected — dropping duplicate queue item: stage=%s item_id=%s worker=%s",
@@ -707,9 +724,27 @@ class TTSWorker(StageWorkerBase):
             claimed_at=datetime.now(tz=timezone.utc).isoformat(),
         )
 
-        claimed_ids = [it.get("item_id", "unknown") for it in claimed_items]
-        renewal_task = asyncio.create_task(self._renew_batch_inflight_until_done(claimed_ids))
+        renewal_task = asyncio.create_task(self._renew_batch_inflight_until_done(leases))
         finished_item_ids: set[str] = set()
+
+        from sever.core.revisions import revision_context, ObsoleteRevision
+        original_revision_token = revision_context.set(None)
+        original_lease = lease_context.set(None)
+
+        def bind_lease(it_id):
+            lease_context.set((inflight_key(self.stage, it_id), leases[it_id]))
+
+        async def bind_revision(it):
+            it_id = it.get("item_id", "unknown")
+            bind_lease(it_id)
+            if not await self._inflight.renew(self.stage, it_id, self._inflight_ttl):
+                raise ObsoleteRevision("TTS batch item lost lease ownership")
+            job_id = it["job_id"]
+            expected = str(it.get("revision", "0"))
+            revision_context.set((job_id, self.stage, expected))
+            job = await self._blackboard.get_job_fields(job_id)
+            if str(job.get("revision:" + self.stage, "0")) != expected:
+                raise ObsoleteRevision("queued TTS revision obsolete")
 
         try:
             valid_items: list[tuple[dict, TTSInput]] = []
@@ -719,10 +754,17 @@ class TTSWorker(StageWorkerBase):
                 try:
                     validate_queue_item(self.stage, it)
                 except Exception:
+                    bind_lease(it_id)
                     await self._inflight.release(self.stage, it_id)
                     finished_item_ids.add(it_id)
                     continue
 
+                try:
+                    await bind_revision(it)
+                except ObsoleteRevision:
+                    await self._inflight.release(self.stage, it_id)
+                    finished_item_ids.add(it_id)
+                    continue
                 if await self._job_is_terminal(job_id):
                     await self._inflight.release(self.stage, it_id)
                     finished_item_ids.add(it_id)
@@ -746,26 +788,21 @@ class TTSWorker(StageWorkerBase):
             if not valid_items:
                 return
 
-            synthesis_items: list[tuple[dict, TTSInput]] = []
+            synthesis_items = []
             for it, inp in valid_items:
-                if not inp.text.strip() or self._is_effect_text(inp.text):
-                    logger.info(
-                        "tts_worker: empty/effect text for segment %d:%d, generating silence",
-                        inp.chunk_index, inp.segment_index,
-                    )
-                    await self._generate_silent_audio(inp.output_path)
-                    out = TTSOutput(
-                        job_id=inp.job_id,
-                        chunk_index=inp.chunk_index,
-                        segment_index=inp.segment_index,
-                        audio_path=inp.output_path,
-                        audio_check_mode="silent_empty_text",
-                        tts_duration_ms=500.0,
-                        language=inp.language,
-                    )
-                    it_id = it.get("item_id", "unknown")
-                    finished_item_ids.add(it_id)
-                    await self._complete_single_item(it, out, start_ts)
+                try:
+                    await bind_revision(it)
+                except ObsoleteRevision:
+                    await self._inflight.release(self.stage, it.get("item_id", "unknown"))
+                    finished_item_ids.add(it.get("item_id", "unknown"))
+                    continue
+                cached = await self._cached_output(inp)
+                if cached is not None:
+                    await self._complete_single_item(it, cached, start_ts)
+                    finished_item_ids.add(it.get("item_id", "unknown"))
+                elif self._intentional_not_speech(inp):
+                    await self._complete_single_item(it, await self._intentional_output(inp), start_ts)
+                    finished_item_ids.add(it.get("item_id", "unknown"))
                 else:
                     synthesis_items.append((it, inp))
 
@@ -803,65 +840,36 @@ class TTSWorker(StageWorkerBase):
                     except Exception:
                         results.append(False)
 
-            from sever.config.static import get_allow_tts_silent_fallback
-            allow_silent = get_allow_tts_silent_fallback()
-
             for (it, inp), success in zip(synthesis_items, results):
+                try:
+                    await bind_revision(it)
+                except ObsoleteRevision:
+                    await self._inflight.release(self.stage, it.get("item_id", "unknown"))
+                    finished_item_ids.add(it.get("item_id", "unknown"))
+                    continue
                 it_id = it.get("item_id", "unknown")
                 finished_item_ids.add(it_id)
                 if not success:
-                    if allow_silent:
-                        logger.warning(
-                            "tts_worker: TTS failed for lang=%s seg=%d — generating silent fallback",
-                            inp.language, inp.segment_index,
-                        )
-                        await self._generate_silent_audio(inp.output_path)
-                        out = TTSOutput(
-                            job_id=inp.job_id,
-                            chunk_index=inp.chunk_index,
-                            segment_index=inp.segment_index,
-                            audio_path=inp.output_path,
-                            audio_check_mode="silent_fallback",
-                            trimmed=False,
-                            tts_duration_ms=500.0,
-                            language=inp.language,
-                        )
-                        await self._complete_single_item(it, out, start_ts)
-                    else:
-                        await self.handle_controlled_error(
-                            it, RuntimeError(f"TTS generation failed for segment {inp.segment_index}")
-                        )
+                    await self.handle_controlled_error(
+                        it, RuntimeError(f"TTS generation failed for segment {inp.segment_index}")
+                    )
                     continue
 
                 try:
                     audio_check_mode = "validated"
                     trimmed = False
+                    self._preserve_raw_audio(inp.output_path)
                     valid, reason = await self._audio_qc_service.validate_audio(inp.output_path)
                     if not valid:
-                        raise RuntimeError(f"TTS audio validation failed: {reason}")
+                        raise AudioQualityError(f"TTS audio validation failed: {reason}", error_code=reason, audio_path=inp.output_path)
 
-                    start_silence, end_silence = await self._audio_qc_service.detect_silence(inp.output_path)
-                    if start_silence + end_silence > 0.15:
-                        trimmed_path = inp.output_path.replace(".mp3", "_trimmed.mp3")
-                        trim_success = await self._audio_qc_service.trim_silence(
-                            inp.output_path,
-                            trimmed_path,
-                            start_silence,
-                            end_silence,
-                        )
-                        if trim_success and Path(trimmed_path).exists():
-                            shutil.move(trimmed_path, inp.output_path)
-                            valid, reason = await self._audio_qc_service.validate_audio(inp.output_path)
-                            if not valid:
-                                raise RuntimeError(f"TTS audio validation failed after trim: {reason}")
-                            audio_check_mode = "trim_silence"
-                            trimmed = True
-
+                    # Preserve provider bytes before any processing; RMS cannot prove silence.
                     # Gộp hệ số tốc độ về một nguồn duy nhất (final_concat), không chồng tốc độ tại TTS
                     await self._apply_audio_speed(inp.output_path, speed=1.0)
                     duration_ms = await self._measure_audio_duration_ms(inp.output_path, text=inp.text)
 
                     out = TTSOutput(
+                        fingerprint=self.content_fingerprint(inp),
                         job_id=inp.job_id,
                         chunk_index=inp.chunk_index,
                         segment_index=inp.segment_index,
@@ -881,10 +889,16 @@ class TTSWorker(StageWorkerBase):
                 it_id = it.get("item_id", "unknown")
                 if it_id not in finished_item_ids:
                     try:
+                        await bind_revision(it)
+                        if isinstance(batch_exc, ObsoleteRevision):
+                            await self._inflight.release(self.stage, it_id)
+                            continue
                         await self.handle_controlled_error(it, batch_exc)
                     except Exception:
                         await self._inflight.release(self.stage, it_id)
         finally:
+            revision_context.reset(original_revision_token)
+            lease_context.reset(original_lease)
             renewal_task.cancel()
             try:
                 await renewal_task

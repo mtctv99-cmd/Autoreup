@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import hashlib
+import asyncio
 import json
 import logging
 import os
@@ -15,7 +15,8 @@ from sever.config.static import get_subtitle_sample_cap
 from sever.core.ffmpeg import FFmpegRunner
 from sever.core.stage_readiness import check_stage_readiness
 from sever.core.stage_worker_base import StageWorkerBase
-from sever.services.overlay_render_service import OverlayRenderService
+from sever.core.quality import QualityReviewError
+from sever.services.overlay_render_service import OverlayRenderError, OverlayRenderService
 from sever.services.watermark_vision_service import WatermarkVisionService
 
 logger = logging.getLogger(__name__)
@@ -115,7 +116,7 @@ class OverlayChunkWorker(StageWorkerBase):
             total_segments = len(json.loads(chunk_data.get("segments") or "[]"))
 
         fallback_segments_map: dict[int, dict[str, Any]] = {}
-        raw_ts = chunk_data.get(f"translated_segments:{language}") or chunk_data.get("translated_segments")
+        raw_ts = chunk_data.get("translated_segments" if language == "vi" else f"translated_segments:{language}")
         if raw_ts:
             try:
                 for s_item in json.loads(raw_ts):
@@ -131,20 +132,10 @@ class OverlayChunkWorker(StageWorkerBase):
             fb_seg = fallback_segments_map.get(segment_index) or {}
 
             tts_path = segment_data.get(audio_path_field, "")
-            if not tts_path:
-                candidate_audio = Path(output_dir) / "tts" / f"chunk_{chunk_index}" / f"seg_{segment_index}_{language}.mp3"
-                if candidate_audio.exists() and candidate_audio.stat().st_size > 0:
-                    tts_path = str(candidate_audio)
-
             if tts_path and not Path(tts_path).exists():
                 tts_path = ""
 
             tts_duration_ms = float(segment_data.get(duration_field, 0.0))
-            if tts_duration_ms <= 0 and tts_path:
-                raw_s_fb = float(fb_seg.get("start_ms") if "start_ms" in fb_seg else float(fb_seg.get("start", 0.0)) * 1000.0)
-                raw_e_fb = float(fb_seg.get("end_ms") if "end_ms" in fb_seg else float(fb_seg.get("end", 0.0)) * 1000.0)
-                tts_duration_ms = max(500.0, raw_e_fb - raw_s_fb)
-
             raw_s = float(segment_data.get("start_ms") or (float(segment_data.get("start", 0.0)) * 1000.0) or (float(fb_seg.get("start", 0.0)) * 1000.0))
             raw_e = float(segment_data.get("end_ms") or (float(segment_data.get("end", 0.0)) * 1000.0) or (float(fb_seg.get("end", 0.0)) * 1000.0))
             # STT/translate timestamps are ALWAYS chunk-relative: each audio
@@ -159,42 +150,31 @@ class OverlayChunkWorker(StageWorkerBase):
 
             trans_text = str(
                 segment_data.get(translated_field)
-                or segment_data.get("translated")
+                or (segment_data.get("translated") if language == "vi" else "")
                 or fb_seg.get(translated_field)
-                or fb_seg.get("translated")
+                or (fb_seg.get("translated") if language == "vi" else "")
                 or ""
             ).strip()
 
             if not trans_text:
-                # Translate persists every translated segment, but a provider can
-                # return an empty string for a line (noise/music). Failing the
-                # whole chunk burned 1.977 retries in two days and blocked every
-                # other line in the chunk. Skip only this line, loudly.
-                logger.error(
-                    "overlay_chunk: missing translation for job %s chunk %d segment %d lang=%s — skipping line",
-                    job_id, chunk_index, segment_index, language,
-                )
-                continue
-            if language != "zh" and re.search(r"[\u4e00-\u9fff]", trans_text):
-                raise ValueError(
+                verified = str(segment_data.get("source_verified", "")).lower() == "true"
+                if (segment_data.get("source_quality_kind") == "intentional_not_speech" and verified
+                    and segment_data.get("source_quality_reason") in {"music_only", "environment_only", "verified_no_speech"}
+                    and chunk_data.get("stt_fingerprint")
+                    and segment_data.get("source_quality_fingerprint") == chunk_data.get("stt_fingerprint")):
+                    continue
+                raise QualityReviewError("render coverage: missing translation", [segment_index])
+            if language not in {"zh", "ja"} and re.search(r"[\u4e00-\u9fff]", trans_text):
+                raise QualityReviewError(
                     f"Còn chữ Hán: segment {segment_index} chunk {chunk_index} lang={language} ({trans_text[:50]})"
                 )
             if workflow_mode == "original_vocals":
                 tts_path = ""
                 tts_duration_ms = max(1.0, abs_end_ms - abs_start_ms)
             if not tts_path and workflow_mode != "original_vocals":
-                logger.warning(
-                    "overlay_chunk: missing TTS audio for job %s chunk %d segment %d lang=%s; "
-                    "rendering remaining segments without voice",
-                    job_id, chunk_index, segment_index, language,
-                )
-                detection_segments.append({
-                    "abs_start_ms": abs_start_ms,
-                    "abs_end_ms": abs_end_ms,
-                })
-                continue
+                raise QualityReviewError("render coverage: missing TTS", [segment_index])
             if tts_duration_ms <= 0:
-                raise ValueError(
+                raise QualityReviewError(
                     f"Thiếu voice: segment {segment_index} chunk {chunk_index} lang={language} có audio nhưng duration không hợp lệ"
                 )
 
@@ -317,8 +297,21 @@ class OverlayChunkWorker(StageWorkerBase):
             render_config = {**render_config, "_workflow_mode": workflow_mode,
                              "_original_vocals_path": stem,
                              "background_audio": {"enabled": False}}
+        policy = job_data.get("subtitle_policy")
+        if policy in {"boxblur", "keep"}:
+            render_config["remove_sub"] = policy == "boxblur"
+            render_config["_once_subtitle_erase"] = False
+            render_config["inpaint_engine"] = "boxblur"
+            render_config["subtitle_policy"] = policy
+            render_config["subtitle"] = {"enabled": False}
         render_config = self._merge_detected_blur_regions(render_config, job_data)
-        output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}.mp4")
+        render_config = self._apply_subtitle_policy(render_config, policy)
+        from sever.core.revisions import lease_context, revision_context
+        context = revision_context.get()
+        suffix = f"_r{context[2]}" if context else ""
+        if lease := lease_context.get():
+            suffix += f"_{lease[1][:12]}"
+        output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}{suffix}.mp4")
         no_vocals_path = str(Path(output_dir) / f"audio_chunk_{chunk_index}_no_vocals.wav")
 
         return OverlayChunkInput(
@@ -353,6 +346,14 @@ class OverlayChunkWorker(StageWorkerBase):
                 stage_input.job_id, stage_input.chunk_index,
             )
         render_config = await self._prepare_dynamic_subtitle_regions(stage_input)
+        render_config = self._apply_subtitle_policy(render_config, render_config.get("subtitle_policy"))
+        if render_config.get("subtitle_policy") == "boxblur":
+            logo_labels = {"logo", "ad_text", "watermark_logo"}
+            regions = render_config.get("blur_regions") or []
+            if not any(isinstance(r, dict) and str(r.get("label", "")).lower() not in logo_labels
+                       and int(r.get("w", r.get("width", 0))) >= 4
+                       and int(r.get("h", r.get("height", 0))) >= 4 for r in regions):
+                raise RuntimeError("YouTube boxblur requires a detected or configured subtitle region")
         bg_cfg = render_config.get("background_audio")
         if isinstance(bg_cfg, dict) and bg_cfg.get("_youtube_demucs"):
             no_vocals_target = stage_input.no_vocals_path or str(
@@ -379,10 +380,21 @@ class OverlayChunkWorker(StageWorkerBase):
         src_path = Path(source_video)
         fingerprint = None
         if src_path.exists():
-            src_stat = src_path.stat()
-            cfg_repr = json.dumps(render_config, sort_keys=True, default=str)
-            raw_fp = f"{source_video}:{src_stat.st_mtime_ns}:{src_stat.st_size}:{len(stage_input.segments)}:{cfg_repr}"
-            fingerprint = hashlib.sha256(raw_fp.encode("utf-8")).hexdigest()
+            from sever.core.content_identity import content_fingerprint
+            media_inputs = [src_path]
+            media_inputs.extend(
+                Path(segment["tts_path"]) for segment in stage_input.segments
+                if segment.get("tts_path")
+            )
+            background = render_config.get("_background_audio_path")
+            if background:
+                media_inputs.append(Path(background))
+            fingerprint = await asyncio.to_thread(
+                content_fingerprint, "overlay_chunk",
+                inputs={"segments": stage_input.segments, "duration_ms": stage_input.duration_ms,
+                        "language": stage_input.language}, config=render_config,
+                files=media_inputs,
+            )
 
         fingerprint_file = output_path.with_name(f"{output_path.name}.fp")
         if (
@@ -418,15 +430,21 @@ class OverlayChunkWorker(StageWorkerBase):
             )
 
         try:
-            success = await self._service._render_single_pass(
-                source_video,
-                stage_input.segments,
-                temp_output_path,
-                render_config,
-                stage_input.duration_ms,
-            )
+            try:
+                success = await self._service._render_single_pass(
+                    source_video,
+                    stage_input.segments,
+                    temp_output_path,
+                    render_config,
+                    stage_input.duration_ms,
+                )
+            except OverlayRenderError as exc:
+                raise RuntimeError(
+                    f"Overlay chunk render failed category={exc.category} "
+                    f"for job {stage_input.job_id} chunk {stage_input.chunk_index}: {exc}"
+                ) from exc
             if not success:
-                raise RuntimeError(f"Overlay chunk render failed for job {stage_input.job_id} chunk {stage_input.chunk_index}")
+                raise RuntimeError(f"Overlay chunk render failed category=render_failed for job {stage_input.job_id} chunk {stage_input.chunk_index}")
             os.replace(temp_output_path, stage_input.output_path)
             if fingerprint:
                 try:
@@ -565,6 +583,27 @@ class OverlayChunkWorker(StageWorkerBase):
             "queue:final_concat",
             {"job_id": output.job_id, "item_id": f"{output.job_id}:{lang}", "language": lang},
         )
+
+    @staticmethod
+    def _apply_subtitle_policy(config: dict[str, Any], policy: str | None) -> dict[str, Any]:
+        if policy not in {"boxblur", "keep"}:
+            return config
+        config = dict(config)
+        regions = config.get("blur_regions") or []
+        logos = {"logo", "ad_text", "watermark_logo"}
+        if policy == "keep":
+            config["blur_regions"] = [r for r in regions if isinstance(r, dict)
+                                      and str(r.get("label", "")).lower() in logos]
+            config.pop("_subtitle_auto_box", None)
+            # Source subtitles are kept, so no zoom/crop is needed to make room.
+            config["zoom"] = 1.0
+            for key in ("crop_w", "crop_h", "crop_x", "crop_y"):
+                config.pop(key, None)
+        else:
+            config["blur_regions"] = [dict(r, mode="boxblur", inpaint_mode="boxblur") if isinstance(r, dict)
+                                      and str(r.get("label", "")).lower() not in logos else r
+                                      for r in regions]
+        return config
 
     def _merge_detected_blur_regions(self, render_config: dict[str, Any], job_data: dict[str, str]) -> dict[str, Any]:
         config = dict(render_config)

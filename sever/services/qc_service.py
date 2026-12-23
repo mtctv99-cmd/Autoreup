@@ -17,6 +17,29 @@ ensure_tools_on_path()
 logger = logging.getLogger(__name__)
 
 
+class AudioQualityError(ValueError, RuntimeError):
+    """Machine-readable quality stop, retaining raw capture provenance."""
+    quality_state = "failed_quality"
+
+    def __init__(self, message, *, error_code="audio_quality", audio_path=None):
+        super().__init__(message)
+        self.error_code = error_code
+        self.raw_path = ""
+        self.raw_sha256 = ""
+        if audio_path:
+            import json
+            from pathlib import Path
+            try:
+                provenance = json.loads(Path(audio_path).with_suffix(".provenance.json").read_text(encoding="utf-8"))
+                self.raw_path = provenance.get("raw_path", "")
+                self.raw_sha256 = provenance.get("raw_sha256", "")
+                if self.raw_path:
+                    from sever.services.raw_audio_store import retain_failed_audio
+                    retain_failed_audio(self.raw_path, error_code)
+            except (OSError, ValueError):
+                pass
+
+
 class QCService:
     """Quality Control service for TTS audio validation and post-processing."""
 

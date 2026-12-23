@@ -13,7 +13,7 @@ function Badge({ status, size = "sm", className }: BadgeProps) {
       className={cn(
         "inline-flex items-center rounded border px-2 py-0.5",
         size === "sm"
-          ? "text-[10px] font-semibold uppercase tracking-wider"
+          ? "text-[10px] font-semibold uppercase "
           : "text-xs font-medium",
         statusClassName(status),
         className,

@@ -127,7 +127,7 @@ function ToastContainer() {
             transition={{ type: "spring", stiffness: 400, damping: 28 }}
             onMouseEnter={() => pauseDismiss(t.id)}
             onMouseLeave={() => resumeDismiss(t.id)}
-            className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm shadow-lg ${TYPE_STYLES[t.type]}`}
+            className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm ${TYPE_STYLES[t.type]}`}
           >
             <span className="flex-1 leading-5">{t.message}</span>
             <button

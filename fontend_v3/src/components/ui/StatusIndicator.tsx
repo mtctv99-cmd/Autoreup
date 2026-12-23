@@ -25,7 +25,7 @@ const StatusIndicator = memo(function StatusIndicator({
   const dot = (
     <span
       className={cn(
-        "inline-block rounded-full shadow-lg",
+        "inline-block rounded-full",
         toneStyles[tone],
         className,
       )}

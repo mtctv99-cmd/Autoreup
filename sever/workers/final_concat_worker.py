@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -14,10 +15,9 @@ from pathlib import Path
 from typing import Any
 
 from sever.config.static import get_scratch_dir, get_series_dir
-from sever.core.contracts import all_target_languages_final_concat_done
-from sever.core.enums import StageState
 from sever.core.ffmpeg import FFmpegRunner
-from sever.core.keys import lang_field, pipeline_active_jobs_key, playlist_source_queue_key
+from sever.core.keys import lang_field, playlist_source_queue_key
+from sever.core.revisions import lease_context
 from sever.data.db import get_db
 from sever.core.stage_worker_base import StageWorkerBase
 
@@ -94,7 +94,9 @@ class FinalConcatWorker(StageWorkerBase):
             logger.warning("final_concat: missing output_dir for job %s, using /tmp fallback", job_id)
             output_dir = str(Path("/tmp/sever_concat") / job_id)
             Path(output_dir).mkdir(parents=True, exist_ok=True)
-        output_path = str(Path(output_dir) / self._final_filename(job_data, language))
+        output_path = Path(output_dir) / self._final_filename(job_data, language)
+        if lease := lease_context.get():
+            output_path = output_path.with_name(f"{output_path.stem}.{lease[1][:12]}{output_path.suffix}")
 
         content_type = self._content_type(job_data)
         series_key = job_data.get("series_key") or job_data.get("source_id") or ""
@@ -103,7 +105,7 @@ class FinalConcatWorker(StageWorkerBase):
         return FinalConcatInput(
             job_id=job_id,
             chunk_paths=chunk_paths,
-            output_path=output_path,
+            output_path=str(output_path),
             content_type=content_type,
             series_key=series_key,
             episode_number=episode_number,
@@ -114,42 +116,71 @@ class FinalConcatWorker(StageWorkerBase):
         if not stage_input.chunk_paths:
             raise ValueError(f"No overlay chunks for job {stage_input.job_id}")
 
+    def _concat_checkpoint_field(self, language: str) -> str:
+        return lang_field("final_concat_checkpoint_path", language)
+
     async def execute_stage(self, stage_input: FinalConcatInput) -> FinalConcatOutput:
         Path(stage_input.output_path).parent.mkdir(parents=True, exist_ok=True)
-        # FFmpeg -movflags +faststart re-opens the output file at the end to shift
-        # the moov atom.  Paths containing non-ASCII characters (Vietnamese, CJK)
-        # can trigger "Unable to re-open ... output file for shifting data" with
-        # static FFmpeg builds.  Encode to a temp path, then rename.
-        tmp_concat: str | None = str(Path(get_scratch_dir()) / f"sever-concat-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
-        tmp_speed: str | None = None
-        target_src: str | None = tmp_concat
-        try:
-            success = await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_concat, reencode=False)
-            if not success:
-                raise RuntimeError(f"Final concat failed for job {stage_input.job_id} lang={stage_input.language}")
+        job_id, language = stage_input.job_id, stage_input.language
+        desired_speed = await self._resolve_final_speed(job_id, language=language)
+        baseline = await self._resolve_download_speed(job_id)
+        if not math.isfinite(desired_speed) or desired_speed <= 0:
+            raise ValueError(f"Invalid final_speed: {desired_speed}")
+        final_speed = desired_speed / baseline
+        fields = await self._blackboard.get_job_fields(job_id)
+        paths = [(path, Path(path).stat()) for path in stage_input.chunk_paths]
+        # ponytail: file metadata avoids rehashing every large chunk on retry;
+        # use content hashes if components ever preserve size and mtime on overwrite.
+        identity = (fields.get("revision:final_concat", "0"),
+                    [(path, stat.st_size, stat.st_mtime_ns) for path, stat in paths])
+        fingerprint = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+        concat_field = self._concat_checkpoint_field(language)
+        speed_field = lang_field("final_speed_checkpoint_path", language)
+        concat_identity = lang_field("final_concat_checkpoint_fingerprint", language)
+        speed_identity = lang_field("final_speed_checkpoint_fingerprint", language)
+        speed_fingerprint = f"{fingerprint}:{final_speed}"
 
-            # Ap dung final_speed cau hinh tren channel dich neu khac 1.0
-            desired_speed = await self._resolve_final_speed(stage_input.job_id, language=stage_input.language)
-            baseline = await self._resolve_download_speed(stage_input.job_id)
-            if not math.isfinite(desired_speed) or desired_speed <= 0:
-                raise ValueError(f"Invalid final_speed: {desired_speed}")
-            final_speed = desired_speed / baseline
-            if abs(final_speed - 1.0) > 0.001:
-                tmp_speed = str(Path(get_scratch_dir()) / f"sever-finalspeed-{stage_input.job_id}-{uuid.uuid4().hex[:8]}.mp4")
-                try:
-                    speed_ok = await self._ffmpeg.apply_speed(tmp_concat, final_speed, tmp_speed)
-                    if speed_ok and Path(tmp_speed).exists():
-                        try:
-                            Path(tmp_concat).unlink(missing_ok=True)
-                        except Exception:
-                            pass
-                        tmp_concat = None
-                        target_src = tmp_speed
-                    else:
-                        raise RuntimeError(f"final_concat speed adjustment failed: {final_speed}")
-                except Exception:
-                    Path(tmp_speed).unlink(missing_ok=True)
-                    raise
+        async def reusable(path, field, expected, *, probe=False):
+            if fields.get(field) != expected or not path or not Path(path).is_file():
+                return False
+            if Path(path).stat().st_size <= 0:
+                return False
+            return not probe or (
+                await self._ffmpeg.has_video_stream(path)
+                and await self._ffmpeg.has_audio_stream(path)
+                and await self._ffmpeg.get_duration(path) > 0
+            )
+
+        scratch = Path(get_scratch_dir())
+        attempt = uuid.uuid4().hex
+        tmp_concat = fields.get(concat_field) if await reusable(fields.get(concat_field), concat_identity, fingerprint) else None
+        tmp_speed = fields.get(speed_field) if await reusable(fields.get(speed_field), speed_identity, speed_fingerprint, probe=True) else None
+        target_src = tmp_speed
+        try:
+            if not target_src:
+                if not tmp_concat:
+                    tmp_concat = str(scratch / f"sever-concat-{job_id}-{attempt}.mp4")
+                    if not await self._ffmpeg.concat_videos(stage_input.chunk_paths, tmp_concat, reencode=False):
+                        raise RuntimeError(f"Final concat failed for job {job_id} lang={language}")
+                    await self._blackboard.set_job_fields(job_id, {concat_field: tmp_concat, concat_identity: fingerprint})
+                target_src = tmp_concat
+                if abs(final_speed - 1.0) > 0.001:
+                    part = scratch / f"sever-finalspeed-{job_id}-{attempt}.part.mp4"
+                    speed_path = part.with_name(part.name.replace(".part.mp4", ".mp4"))
+                    try:
+                        if not await self._ffmpeg.apply_speed(tmp_concat, final_speed, str(part)) or not part.is_file():
+                            raise RuntimeError(f"final_concat speed adjustment failed: {final_speed}")
+                        if (not await self._ffmpeg.has_video_stream(str(part))
+                                or not await self._ffmpeg.has_audio_stream(str(part))
+                                or not await self._ffmpeg.get_duration(str(part)) > 0):
+                            raise RuntimeError("final_concat invalid speed checkpoint")
+                        part.replace(speed_path)
+                        await self._blackboard.set_job_fields(job_id, {
+                            speed_field: str(speed_path), speed_identity: speed_fingerprint,
+                        })
+                        tmp_speed = target_src = str(speed_path)
+                    finally:
+                        part.unlink(missing_ok=True)
 
             if target_src and Path(target_src).exists():
                 sticker = await self._resolve_sticker_config(stage_input.job_id)
@@ -223,14 +254,6 @@ class FinalConcatWorker(StageWorkerBase):
                             margin=sticker["margin"],
                         )
                     if ok and Path(tmp_sticker).is_file() and Path(tmp_sticker).stat().st_size > 0:
-                        try:
-                            Path(target_src).unlink(missing_ok=True)
-                        except OSError:
-                            pass
-                        if target_src == tmp_concat:
-                            tmp_concat = None
-                        elif target_src == tmp_speed:
-                            tmp_speed = None
                         target_src = tmp_sticker
                     else:
                         try:
@@ -257,14 +280,8 @@ class FinalConcatWorker(StageWorkerBase):
                         font_path=ai_badge.get("font_path", ""),
                     )
                     if ok_ai and Path(tmp_ai).is_file() and Path(tmp_ai).stat().st_size > 0:
-                        try:
+                        if target_src not in {tmp_concat, tmp_speed}:
                             Path(target_src).unlink(missing_ok=True)
-                        except OSError:
-                            pass
-                        if target_src == tmp_concat:
-                            tmp_concat = None
-                        elif target_src == tmp_speed:
-                            tmp_speed = None
                         target_src = tmp_ai
                     else:
                         try:
@@ -275,23 +292,25 @@ class FinalConcatWorker(StageWorkerBase):
 
             if target_src and Path(target_src).exists():
                 # move trước khi tắt tên tạm: final output có thể trùng tên scratch
-                shutil.move(target_src, stage_input.output_path)
-                if target_src == tmp_speed:
-                    tmp_speed = None
-                if target_src == tmp_concat:
-                    tmp_concat = None
+                if target_src in {tmp_concat, tmp_speed}:
+                    shutil.copyfile(target_src, stage_input.output_path)
+                else:
+                    shutil.move(target_src, stage_input.output_path)
+                await self._blackboard.set_job_fields(job_id, {
+                    concat_field: "", concat_identity: "", speed_field: "", speed_identity: "",
+                })
+                for checkpoint in (tmp_concat, tmp_speed):
+                    if checkpoint:
+                        Path(checkpoint).unlink(missing_ok=True)
             else:
                 raise RuntimeError(
                     f"Final concat produced no output file for job {stage_input.job_id} "
                     f"lang={stage_input.language} (target={target_src})"
                 )
-        finally:
-            for p in (tmp_concat, tmp_speed):
-                if p:
-                    try:
-                        Path(p).unlink(missing_ok=True)
-                    except OSError:
-                        pass
+        except Exception:
+            if target_src and target_src not in {tmp_concat, tmp_speed}:
+                Path(target_src).unlink(missing_ok=True)
+            raise
 
         return FinalConcatOutput(
             job_id=stage_input.job_id,
@@ -325,7 +344,7 @@ class FinalConcatWorker(StageWorkerBase):
     async def _resolve_final_speed(self, job_id: str, language: str = "vi") -> float:
         """Lấy final_speed từ cấu hình channel đích theo ngôn ngữ hoặc fallback render profile."""
         if not job_id:
-            return 1.15
+            return 1.0
         try:
             job_data = await self._blackboard.get_job_fields(job_id)
             raw_targets = job_data.get("target_channels", "")
@@ -346,8 +365,11 @@ class FinalConcatWorker(StageWorkerBase):
                             if target.get("final_speed") is not None:
                                 from sever.config.runtime_settings import normalize_speed_config
                                 return float(normalize_speed_config(target)["final_speed"])
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logger.warning(
+                        "final_concat: channel final_speed lookup failed for job %s (%s); using render profile",
+                        job_id, type(exc).__name__,
+                    )
 
             profile_id = job_data.get("render_profile_id") or job_data.get("profile_id", "0")
             from sever.config.runtime_settings import get_render_config
@@ -356,7 +378,7 @@ class FinalConcatWorker(StageWorkerBase):
                 return float(profile["final_speed"])
         except Exception as e:
             logger.error("final_concat: failed to resolve final_speed for job %s: %s", job_id, e)
-        return 1.15
+        return 1.0
 
     async def _resolve_sticker_config(self, job_id: str) -> dict[str, Any] | None:
         """GIF sticker cuối video: bật/tắt qua render profile, path tương đối repo."""
@@ -625,16 +647,6 @@ class FinalConcatWorker(StageWorkerBase):
                 field = lang_field("full_series_video_path", lang)
                 await self._blackboard.set_job_fields(output.job_id, {field: full_path})
                 await self._persist_short_film_full_series(output.job_id, full_path, lang)
-
-        # persist_done runs before _mark_stage_done, so treat this language as
-        # DONE for the completion check.  Keep the release limited to the
-        # pipeline slot; jobs:active is owned by the job status state machine.
-        job_data = await self._blackboard.get_job_fields(output.job_id)
-        completion_view = dict(job_data)
-        completion_view[lang_field("final_concat_state", lang)] = StageState.DONE.value
-        if all_target_languages_final_concat_done(completion_view, require_files=False):
-            await self._blackboard.redis_client.srem(pipeline_active_jobs_key(), output.job_id)
-            logger.info("final_concat: job %s finished pipeline rendering — released pipeline active slot", output.job_id)
 
     async def emit_next(self, output: FinalConcatOutput) -> None:
         await self._queue_consumer.enqueue(

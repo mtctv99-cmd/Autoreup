@@ -99,6 +99,9 @@ class ClassifierInput:
     waiting_for_reason: Optional[str] = None
     waiting_for_job_id: Optional[str] = None
     dependency_target_status: Optional[str] = None
+    translation_retry_waiting: bool = False
+    stage_retry_waiting: bool = False
+    translation_revision: str | None = None
 
 
 @dataclass
@@ -118,6 +121,7 @@ class ClassifierDecision:
     stage: str
     reason: str
     rollback_target: Optional[str] = None
+    translation_revision: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -294,6 +298,23 @@ def _classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
             f"job status {input.job_status!r} is terminal — skipping",
         )
 
+    if _base_stage(input.stage) == "translate" and input.translation_retry_waiting:
+        return ClassifierDecision(ClassifierDecisionType.SKIP, input.stage, "translation provider retry not due")
+
+    if _base_stage(input.stage) == "translate":
+        if input.error_code == "TranslationProviderReview":
+            return ClassifierDecision(ClassifierDecisionType.SKIP, input.stage, "translation provider requires review")
+        if input.error_code in {"TranslationProviderWait", "TranslationProviderProbeQueued"} and input.stage_state in {
+            StageState.RETRY_SCHEDULED.value, StageState.RUNNING.value,
+        }:
+            if input.queue_contains_item or input.inflight_valid or not input.readiness_ready:
+                return ClassifierDecision(ClassifierDecisionType.SKIP, input.stage, "provider retry already owned or inputs unavailable")
+            return ClassifierDecision(ClassifierDecisionType.REQUEUE_SAME_STAGE, input.stage, "translation provider probe due",
+                                      translation_revision=input.translation_revision)
+
+    if input.stage_retry_waiting:
+        return ClassifierDecision(ClassifierDecisionType.SKIP, input.stage, f"{input.stage} cooldown retry not due")
+
     # ── Artifact reconciliation ────────────────────────────────────────
     if input.error_code == "ArtifactMissing":
         # Retry budget: if recovery keeps requeueing this item and the
@@ -303,6 +324,17 @@ def _classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
         # circuit-breaker, escalate to terminal failure when the
         # stage-specific budget is exhausted.
         if input.retry_count >= get_stage_retry_budget(input.stage):
+            if input.job_status == JobStatus.UPLOADING:
+                # The upload lane may already own a platform-side result; a
+                # missing local artifact cannot prove failure. Failing the job
+                # (or touching DONE stage state) only re-audits every scan, so
+                # park it for manual reconciliation instead.
+                return ClassifierDecision(
+                    ClassifierDecisionType.SKIP,
+                    input.stage,
+                    f"artifact still missing ({input.error_message}) while job is uploading "
+                    "— manual reconciliation required",
+                )
             return ClassifierDecision(
                 ClassifierDecisionType.TERMINAL_FAILURE,
                 input.stage,
@@ -351,8 +383,8 @@ def _classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
         )
 
     # Exhausted translation failures must not bypass the budget through stale
-    # queue flags or deferred-ready recovery.
-    # Ready STT input cannot be repaired by replaying source-media stages.
+    # queue flags or deferred-ready recovery. Ready STT input cannot be
+    # repaired by replaying source-media stages, so park for manual action.
     if (
         _base_stage(input.stage) == "translate"
         and input.stage_state in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value}
@@ -360,6 +392,20 @@ def _classify(input: ClassifierInput) -> ClassifierDecision:  # noqa: A002
         and input.retry_count >= get_stage_retry_budget(input.stage)
     ):
         return _classify_failed_ready(input)
+
+    # A worker may hold a translation lease before its running state is visible,
+    # and a useful queued retry may outlive its queue-state flag. Preserve that
+    # work before considering the remaining retry paths.
+    if (
+        _base_stage(input.stage) == "translate"
+        and input.stage_state in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value}
+        and (input.inflight_valid or input.queue_contains_item)
+    ):
+        return ClassifierDecision(
+            ClassifierDecisionType.SKIP,
+            input.stage,
+            f"stage {input.stage} has valid inflight or an existing queue item — skipping",
+        )
 
     # ── retry_scheduled with queue item present ────────────────────────
     if input.stage_state == StageState.RETRY_SCHEDULED.value and input.queue_contains_item:

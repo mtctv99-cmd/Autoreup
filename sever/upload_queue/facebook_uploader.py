@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import calendar
 import hashlib
 import json
 import logging
@@ -30,6 +31,58 @@ FB_MAX_DURATION_SECONDS = 14460
 
 BUSINESS_REELS_COMPOSER_URL = "https://business.facebook.com/latest/reels_composer/"
 BUSINESS_HOME_URL = "https://business.facebook.com/latest/home"
+
+
+FACEBOOK_SCHEDULE_VERIFY_FAILED = "FACEBOOK_SCHEDULE_VERIFY_FAILED"
+_DATE_INPUT = (
+    'input[type="date"], input[placeholder*="dd/mm" i], input[placeholder*="mm/dd" i], '
+    'input[aria-label="date" i], input[aria-label="ngày" i], input[value*="tháng" i]'
+)
+_HOUR_INPUT = 'input[aria-label="hour" i], input[aria-label*="giờ" i]'
+_MINUTE_INPUT = 'input[aria-label="minute" i], input[aria-label*="phút" i]'
+
+
+class FacebookScheduleError(RuntimeError):
+    pass
+
+
+def _schedule_datetime(value: str) -> datetime:
+    dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
+
+
+def _calendar_month(text: str) -> tuple[int, int] | None:
+    value = " ".join(text.casefold().split())
+    if match := re.fullmatch(r"tháng\s+(\d{1,2})[,\s]+(\d{4})", value):
+        month, year = map(int, match.groups())
+        return (year, month) if 1 <= month <= 12 else None
+    if match := re.fullmatch(r"([a-z]+)[,\s]+(\d{4})", value):
+        name, year = match.groups()
+        for month in range(1, 13):
+            if name in {calendar.month_name[month].casefold(), calendar.month_abbr[month].casefold()}:
+                return int(year), month
+    return None
+
+
+def _calendar_date(text: str, *, month_first: bool = False):
+    value = " ".join(text.casefold().split())
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            return datetime.fromisoformat(value).date()
+        if match := re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", value):
+            first, second, year = map(int, match.groups())
+            day, month = (second, first) if month_first else (first, second)
+            return datetime(year, month, day).date()
+        if match := re.search(r"(?:^|[ ,])(\d{1,2}) (tháng\s+\d{1,2}[,\s]+\d{4})$", value):
+            ym = _calendar_month(match[2])
+            return datetime(*ym, int(match[1])).date() if ym else None
+        if match := re.search(r"(?:^|[ ,])([a-z]+) (\d{1,2})[,\s]+(\d{4})$", value):
+            month, day, year = match.groups()
+            ym = _calendar_month(f"{month} {year}")
+            return datetime(*ym, int(day)).date() if ym else None
+    except ValueError:
+        return None
+    return None
 
 
 def _normalize_fb_name(name: str) -> str:
@@ -276,9 +329,10 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         except Exception as exc:
             self.logger.error("Facebook upload failed: %s", exc, exc_info=True)
             last_failed_step = self.step_history[-1]["name"] if self.step_history else "unknown"
+            error_code = FACEBOOK_SCHEDULE_VERIFY_FAILED if isinstance(exc, FacebookScheduleError) else "UPLOAD_STEP_FAILED"
             self.write_failure_report(
                 failed_step=last_failed_step,
-                error_code="UPLOAD_STEP_FAILED",
+                error_code=error_code,
                 ui_error_text=str(exc),
                 suggested_fix="Check Facebook failure screenshot and step timeline in upload_logs.",
             )
@@ -287,6 +341,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 "platform": "facebook",
                 "status": "failed",
                 "error": str(exc),
+                "error_code": error_code,
                 "no_auto_retry": bool(getattr(self, "_publish_clicked_for_current_upload", False)),
                 "timestamp": datetime.now().isoformat(),
             }
@@ -331,218 +386,143 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
         self._ensure_share_to_feed_enabled()
         if privacy == "schedule" or scheduled_time:
             if not self._set_schedule(scheduled_time):
-                raise RuntimeError(f"Failed to configure Facebook schedule: {scheduled_time}")
+                raise FacebookScheduleError(f"Failed to configure Facebook schedule: {scheduled_time}")
+
+    def _schedule_inputs(self):
+        return tuple(self._page.locator(f":is({selector}):visible") for selector in (_DATE_INPUT, _HOUR_INPUT, _MINUTE_INPUT))
+
+    def _schedule_matches(self, target: datetime) -> bool:
+        try:
+            date_input, hour, minute = self._schedule_inputs()
+            counts = (date_input.count(), hour.count(), minute.count())
+            if any(n != 1 for n in counts):
+                self.logger.warning("facebook_uploader: schedule input counts=%s expected=(1,1,1)", counts)
+                return False
+            placeholder = (date_input.get_attribute("placeholder", timeout=1500) or "").lower()
+            raw_date = date_input.input_value(timeout=1500)
+            parsed_date = _calendar_date(raw_date, month_first=placeholder.startswith("mm/dd"))
+            raw_hour = (hour.input_value(timeout=1500) or hour.get_attribute("aria-valuenow") or "").strip()
+            raw_minute = (minute.input_value(timeout=1500) or minute.get_attribute("aria-valuenow") or "").strip()
+            ok = (
+                parsed_date == target.date()
+                and raw_hour.isdigit() and raw_minute.isdigit()
+                and int(raw_hour) == target.hour and int(raw_minute) == target.minute
+            )
+            if not ok:
+                self.logger.warning("facebook_uploader: schedule mismatch raw_date=%r parsed=%s raw_time=%r:%r target=%s", raw_date, parsed_date, raw_hour, raw_minute, target.isoformat())
+            return ok
+        except Exception as exc:
+            self.logger.warning("facebook_uploader: schedule verify error: %s", exc)
+            return False
+
+    def _pick_calendar_date(self, date_input, target: datetime) -> bool:
+        date_input.click(timeout=2000)
+        grids = self._page.locator('[role="grid"]:visible')
+        grids.first.wait_for(timeout=3000)
+        candidates = []
+        for idx in range(grids.count()):
+            g = grids.nth(idx)
+            pop = g.locator('xpath=ancestor::*[.//*[self::h2 or @role="heading"]][1]')
+            hd = pop.locator('h2:visible, [role="heading"]:visible')
+            if hd.count() == 1 and _calendar_month(hd.inner_text(timeout=1500)) is not None:
+                candidates.append((g, pop, hd))
+        if len(candidates) != 1:
+            self.logger.warning("facebook_uploader: calendar grid count=%d matching_month=%d", grids.count(), len(candidates))
+            return False
+        grid, popover, heading = candidates[0]
+        target_month = (target.year, target.month)
+        for _ in range(13):
+            label = heading.inner_text(timeout=1500)
+            shown = _calendar_month(label)
+            if shown is None:
+                self.logger.warning("facebook_uploader: unparsed calendar heading=%r", label)
+                return False
+            if shown == target_month:
+                break
+            distance = (target.year - shown[0]) * 12 + target.month - shown[1]
+            if abs(distance) > 12:
+                self.logger.warning("facebook_uploader: calendar month distance=%d shown=%s target=%s", distance, shown, target_month)
+                return False
+            pattern = r"\b(?:tháng (?:tới|sau)|next(?: month)?)\b" if distance > 0 else r"\b(?:tháng trước|previous(?: month)?)\b"
+            nav_re = re.compile(pattern, re.I)
+            search_root = popover
+            nav = search_root.get_by_role("button", name=nav_re)
+            for _ in range(4):
+                if nav.count() != 0:
+                    break
+                parent = search_root.locator("xpath=..")
+                if parent.count() != 1:
+                    break
+                search_root = parent
+                nav = search_root.get_by_role("button", name=nav_re)
+            if nav.count() != 1:
+                labels = [
+                    lbl for b in search_root.locator(':is(button, [role="button"]):visible').all()
+                    if (lbl := ((b.get_attribute("aria-label") or b.inner_text() or "").strip())[:40])
+                    and _calendar_date(lbl) is None
+                ][:15]
+                self.logger.warning("facebook_uploader: calendar nav count=%d pattern=%s non_date_labels=%s", nav.count(), pattern, labels)
+                return False
+            nav.click(timeout=1500)
+            heading.filter(has_not_text=re.compile(r"^" + re.escape(label.strip()) + r"$", re.I)).wait_for(timeout=2000)
+        else:
+            self.logger.warning("facebook_uploader: calendar did not reach target_month=%s", target_month)
+            return False
+
+        days = grid.locator(':is(button, [role="button"]):visible:not([disabled]):not([aria-disabled="true"])')
+        exact, unlabelled = [], []
+        for day in days.all():
+            value = day.get_attribute("data-date") or day.get_attribute("datetime") or day.get_attribute("aria-label") or ""
+            parsed = _calendar_date(value)
+            if parsed == target.date():
+                exact.append(day)
+            elif parsed is None and day.inner_text().strip() == str(target.day):
+                if day.get_attribute("data-outside-month") not in {"true", ""} and day.get_attribute("data-current-month") != "false":
+                    unlabelled.append(day)
+        if len(exact) == 1:
+            exact[0].click(timeout=1500)
+            return True
+        if not exact and len(unlabelled) == 1:
+            unlabelled[0].click(timeout=1500)
+            return True
+        self.logger.warning("facebook_uploader: calendar day ambiguous target=%s exact=%d unlabelled=%d", target.date(), len(exact), len(unlabelled))
+        return False
 
     def _set_schedule(self, scheduled_time: str | None = None) -> bool:
         assert self._page is not None
-        page = self._page
         if not scheduled_time:
-            self.logger.info("facebook_uploader: no scheduled_time provided — publishing immediately via Share now")
-            return True
-        try:
-            dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            min_future = datetime.now(tz=timezone.utc) + timedelta(minutes=25)
-            if dt <= min_future:
-                self.logger.warning(
-                    "facebook_uploader: scheduled_time %s is past or < 25m from now — refusing immediate publish for scheduled upload",
-                    scheduled_time,
-                )
-                return False
-        except Exception as exc:
-            self.logger.warning("facebook_uploader: invalid scheduled_time %s: %s", scheduled_time, exc)
             return False
-
         try:
-            # 1. Click Schedule option button on Share tab
-            clicked = page.evaluate("""() => {
-                const btns = Array.from(document.querySelectorAll('div[role="button"], button, div[role="radio"], label'));
-                for (const b of btns) {
-                    const t = (b.innerText || '').trim();
-                    if ((t === 'Lên lịch' || t === 'Schedule') && b.getAttribute('aria-pressed') !== null) {
-                        b.click();
-                        return true;
-                    }
-                }
-                for (const b of btns) {
-                    const t = (b.innerText || '').trim();
-                    if ((t === 'Lên lịch' || t === 'Schedule') && b.children.length > 0) {
-                        b.click();
-                        return true;
-                    }
-                }
-                return false;
-            }""")
-
-            if not clicked:
-                for sel in [
-                    'div[role="button"]:has-text("Lên lịch")',
-                    'div[role="radio"]:has-text("Lên lịch")',
-                    'div[role="radio"]:has-text("Schedule")',
-                    'input[type="radio"][value*="schedule" i]',
-                    'label:has-text("Lên lịch")',
-                    'label:has-text("Schedule")',
-                ]:
-                    try:
-                        loc = page.locator(sel).first
-                        if loc.is_visible(timeout=800):
-                            loc.click()
-                            clicked = True
-                            break
-                    except Exception:
-                        continue
-
-            if clicked:
-                self.logger.info("facebook_uploader: selected Schedule option on Share tab")
-            else:
-                self.logger.warning("facebook_uploader: could not find Schedule option")
+            target = _schedule_datetime(scheduled_time)
+            if target <= datetime.now(tz=timezone.utc) + timedelta(minutes=25):
+                self.logger.warning("facebook_uploader: schedule target too near=%s", target.isoformat())
                 return False
-
-            time.sleep(2)
-
-            if scheduled_time:
-                dt = datetime.fromisoformat(str(scheduled_time).replace("Z", "+00:00"))
-                if dt.tzinfo is not None:
-                    from zoneinfo import ZoneInfo
-                    dt = dt.astimezone(ZoneInfo("Asia/Ho_Chi_Minh"))
-                time_hour = f"{dt.hour:02d}"
-                time_min = f"{dt.minute:02d}"
-                day = f"{dt.day:02d}"
-                month = f"{dt.month:02d}"
-                year = str(dt.year)
-                date_str = f"{day}/{month}/{year}"
-
-                # 2. Set date input by interacting with the calendar popup grid
-                date_set = False
-                try:
-                    # Open calendar popup via Playwright locator click
-                    date_inp_loc = page.locator('input').filter(has_text="Tháng").or_(page.locator('xpath=//input[contains(@placeholder, "dd/mm") or contains(@value, "Tháng") or contains(@value, "tháng")]')).first
-                    if date_inp_loc.is_visible(timeout=2000):
-                        date_inp_loc.click()
-                        try:
-                            page.wait_for_selector('[role="grid"]', timeout=3000)
-                        except Exception:
-                            pass
-
-                    date_res = page.evaluate("""(args) => {
-                        const { target_day, target_month, target_year } = args;
-                        let grid = Array.from(document.querySelectorAll('[role="grid"]')).find(g => (g.innerText || '').includes('CN') && (g.innerText || '').includes('T2'));
-                        if (!grid) {
-                            const inputs = Array.from(document.querySelectorAll('input'));
-                            const dateInp = inputs.find(i => (i.placeholder || '').includes('dd/mm') || (i.value || '').includes('Tháng') || (i.value || '').includes('tháng'));
-                            if (dateInp) dateInp.click();
-                            grid = Array.from(document.querySelectorAll('[role="grid"]')).find(g => (g.innerText || '').includes('CN') && (g.innerText || '').includes('T2'));
-                        }
-                        if (!grid) return { ok: false, error: 'calendar grid not opened' };
-
-                        // Month navigation if needed
-                        let cur = grid;
-                        let container = null;
-                        while (cur && cur !== document.body) {
-                            if (cur.querySelectorAll('[role="button"], button').length >= 30) {
-                                container = cur;
-                                break;
-                            }
-                            cur = cur.parentElement;
-                        }
-
-                        if (container) {
-                            const parseMonthYear = () => {
-                                const h2 = container.querySelector('h2');
-                                if (!h2) return null;
-                                const m = h2.innerText.match(/(\\d+).*?(\\d{4})/);
-                                if (m) return { month: parseInt(m[1]), year: parseInt(m[2]) };
-                                return null;
-                            };
-                            const nextBtn = Array.from(container.querySelectorAll('[role="button"], button')).find(b => (b.innerText || '').includes('Tháng tới') || (b.getAttribute('aria-label') || '').includes('Next'));
-                            const prevBtn = Array.from(container.querySelectorAll('[role="button"], button')).find(b => (b.innerText || '').includes('Tháng trước') || (b.getAttribute('aria-label') || '').includes('Previous'));
-                            let attempts = 0;
-                            while (attempts < 12) {
-                                const my = parseMonthYear();
-                                if (!my) break;
-                                if (my.year === target_year && my.month === target_month) break;
-                                if (my.year < target_year || (my.year === target_year && my.month < target_month)) {
-                                    if (nextBtn) nextBtn.click(); else break;
-                                } else {
-                                    if (prevBtn) prevBtn.click(); else break;
-                                }
-                                attempts++;
-                            }
-                        }
-
-                        // Click target day in calendar grid
-                        const dayButtons = Array.from(grid.querySelectorAll('[role="button"]'));
-                        const targetBtn = dayButtons.find(b => (b.innerText || '').trim() === String(target_day) && b.getAttribute('aria-disabled') !== 'true');
-                        if (!targetBtn) return { ok: false, error: 'target day button ' + target_day + ' not clickable' };
-                        targetBtn.click();
-                        return { ok: true };
-                    }""", {"target_day": dt.day, "target_month": dt.month, "target_year": dt.year})
-                    if date_res and date_res.get("ok"):
-                        date_set = True
-                    else:
-                        self.logger.warning("facebook_uploader: calendar grid date pick failed: %s", date_res)
-                except Exception as exc:
-                    self.logger.warning("facebook_uploader: calendar date pick error: %s", exc)
-
-                time.sleep(0.5)
-
-                # Fallback: type date if calendar pick didn't verify
-                if not date_set:
-                    try:
-                        date_inp = page.locator('input').filter(has_text="Tháng").or_(page.locator('input[placeholder*="dd"]')).first
-                        if date_inp.is_visible(timeout=1000):
-                            date_inp.click()
-                            page.keyboard.press("Control+A")
-                            page.keyboard.press("Backspace")
-                            page.keyboard.type(f"{dt.day:02d}/{dt.month:02d}/{dt.year}")
-                            page.keyboard.press("Enter")
-                            date_set = True
-                    except Exception as exc:
-                        self.logger.warning("facebook_uploader: fallback type date failed: %s", exc)
-
-                # 3. Set hour & minute via spinbutton inputs
-                try:
-                    hour_loc = page.locator('input[aria-label="giờ"], input[aria-label="hour"], input[aria-label*="giờ"]').first
-                    if hour_loc.is_visible(timeout=1000):
-                        hour_loc.click()
-                        page.keyboard.press("Control+A")
-                        page.keyboard.press("Backspace")
-                        page.keyboard.type(f"{dt.hour:02d}")
-                except Exception as exc:
-                    self.logger.warning("facebook_uploader: failed to set hour: %s", exc)
-
-                try:
-                    min_loc = page.locator('input[aria-label="phút"], input[aria-label="minute"], input[aria-label*="phút"]').first
-                    if min_loc.is_visible(timeout=1000):
-                        min_loc.click()
-                        page.keyboard.press("Control+A")
-                        page.keyboard.press("Backspace")
-                        page.keyboard.type(f"{dt.minute:02d}")
-                except Exception as exc:
-                    self.logger.warning("facebook_uploader: failed to set minute: %s", exc)
-
-                time.sleep(0.5)
-
-                # 4. Strict verification of configured date
-                current_date_val = page.evaluate("""() => {
-                    const inputs = Array.from(document.querySelectorAll('input'));
-                    const inp = inputs.find(i => (i.placeholder || '').includes('dd/mm') || (i.value || '').includes('Tháng') || (i.value || '').includes('tháng'));
-                    return inp ? inp.value : '';
-                }""")
-                day_matched = bool(re.search(r'(?:^|[^\d])' + re.escape(str(dt.day)) + r'(?:[/\s]|\s*Tháng)', current_date_val))
-                year_matched = str(dt.year) in current_date_val
-                if not (day_matched and year_matched):
-                    self.logger.error(
-                        "facebook_uploader: schedule date verification failed! Current value='%s', expected day=%s year=%s",
-                        current_date_val, dt.day, dt.year
-                    )
-                    return False
-
-                self.logger.info("facebook_uploader: configured and verified schedule for %s at %s:%s", current_date_val, time_hour, time_min)
-            return True
+            controls = self._page.get_by_text(re.compile(r"^(?:Lên lịch|Schedule)$", re.I))
+            controls.first.wait_for(timeout=2500)
+            visible = [control for control in controls.all() if control.is_visible()]
+            if len(visible) != 1:
+                self.logger.warning("facebook_uploader: schedule control visible=%d", len(visible))
+                return False
+            visible[0].click(timeout=2500)
+            date_input, hour, minute = self._schedule_inputs()
+            date_input.first.wait_for(timeout=3000)
+            counts = (date_input.count(), hour.count(), minute.count())
+            if any(n != 1 for n in counts):
+                self.logger.warning("facebook_uploader: schedule fields after click counts=%s", counts)
+                return False
+            if date_input.get_attribute("type") == "date":
+                date_input.fill(target.date().isoformat(), timeout=1500)
+            elif not self._pick_calendar_date(date_input, target):
+                return False
+            for field, text in ((hour, f"{target.hour:02d}"), (minute, f"{target.minute:02d}")):
+                field.click(timeout=1500)
+                self._page.keyboard.press("Control+A")
+                self._page.keyboard.press("Backspace")
+                self._page.keyboard.type(text)
+            minute.press("Tab", timeout=1500)
+            return self._schedule_matches(target)
         except Exception as exc:
-            self.logger.warning("facebook_uploader: _set_schedule error: %s", exc)
+            self.logger.warning("facebook_uploader: schedule not verified: %s", exc)
             return False
 
     def _step_publish_confirm(
@@ -563,17 +543,26 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
 
         if getattr(self, "_publish_clicked_for_current_upload", False):
             raise RuntimeError("Publish button already clicked; post outcome unconfirmed — reconcile manually")
-        self._publish_clicked_for_current_upload = True
-        if not self._click_blue_publish_button():
-            self._publish_clicked_for_current_upload = False
-            raise RuntimeError("Facebook share/publish button not found or not clickable")
-
         is_schedule = (
             privacy == "schedule"
             or bool(scheduled_time)
             or getattr(self, "_active_privacy", "") == "schedule"
             or bool(getattr(self, "_active_scheduled_time", None))
         )
+        if is_schedule:
+            planned = scheduled_time or getattr(self, "_active_scheduled_time", None)
+            try:
+                target = _schedule_datetime(planned)
+            except (ValueError, TypeError):
+                raise FacebookScheduleError(f"Failed to configure Facebook schedule: {planned}") from None
+            if target <= datetime.now(tz=timezone.utc) + timedelta(minutes=25) or not self._schedule_matches(target):
+                raise FacebookScheduleError(f"Failed to configure Facebook schedule: {planned}")
+
+        self._publish_clicked_for_current_upload = True
+        if not self._click_blue_publish_button():
+            self._publish_clicked_for_current_upload = False
+            raise RuntimeError("Facebook share/publish button not found or not clickable")
+
 
         # For scheduled posts: Meta Business Suite scheduled_posts table is the ONLY gold standard.
         # We dismiss any composer confirmation dialogs, then strictly verify entry exists in table.
@@ -1706,6 +1695,28 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
     def _row_matches_slot(text: str, date: str, slot: str, slot_no_pad: str) -> bool:
         return bool(date and date in text and (slot in text or slot_no_pad in text))
 
+    def _load_scheduled_rows(self, page, attempts: int = 8, delay: float = 1.0) -> list[dict[str, str]]:
+        """Read Business Suite rows after lazy table render/scroll settles."""
+        rows: list[dict[str, str]] = []
+        for _ in range(max(1, attempts)):
+            try:
+                page.evaluate("""() => {
+                    window.scrollTo(0, document.documentElement.scrollHeight);
+                    for (const el of document.querySelectorAll('*')) {
+                        const st = getComputedStyle(el);
+                        if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 20) {
+                            el.scrollTop = el.scrollHeight;
+                        }
+                    }
+                }""")
+            except Exception:
+                pass
+            time.sleep(delay)
+            current = self._scheduled_rows(page)
+            if isinstance(current, list) and len(current) >= len(rows):
+                rows = current
+        return rows
+
     def _capture_scheduled_ids(self, page_target: str) -> set[str] | None:
         probe = None
         try:
@@ -1718,7 +1729,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 self._dismiss_all_popups()
             except Exception:
                 pass
-            rows = self._scheduled_rows(probe)
+            rows = self._load_scheduled_rows(probe, attempts=6)
             ids = {self._scheduled_post_id(row.get("url", "")) for row in rows} - {""}
             self._scheduled_before_snapshot = {
                 "ids": ids,
@@ -1750,7 +1761,7 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
             self._page.goto(sched_url, timeout=20000, wait_until="domcontentloaded")
             time.sleep(3)
             self._dismiss_all_popups()
-            rows = self._scheduled_rows(self._page)
+            rows = self._load_scheduled_rows(self._page)
 
             # Nhánh 1: Bảng Business Suite có link post_id -> đối chiếu chính xác theo post_id mới.
             has_any_post_id = any(self._scheduled_post_id(row.get("url", "")) for row in rows)
@@ -2437,8 +2448,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                         found.get("text"),
                     )
                     return True
-            except Exception:
-                pass
+            except Exception as exc:
+                raise RuntimeError("Publish click outcome unconfirmed — reconcile manually") from exc
 
             # Strategy 2: Playwright locator on [role="button"] divs with has_text (footer only, y > 400)
             try:
@@ -2449,12 +2460,17 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                             box = loc.bounding_box()
                             if box and box["y"] < 400:
                                 continue
-                            loc.click(timeout=5000)
+                            try:
+                                loc.click(timeout=5000)
+                            except Exception as exc:
+                                raise RuntimeError("Publish click outcome unconfirmed — reconcile manually") from exc
                             self.logger.info(
                                 "facebook_uploader: clicked blue publish button via role-div '%s'",
                                 label,
                             )
                             return True
+            except RuntimeError:
+                raise
             except Exception:
                 pass
 
@@ -2487,8 +2503,8 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                         clicked,
                     )
                     return True
-            except Exception:
-                pass
+            except Exception as exc:
+                raise RuntimeError("Publish click outcome unconfirmed — reconcile manually") from exc
 
             if attempt <= 2:
                 # Log what's visible on first attempts for debugging
@@ -2636,11 +2652,16 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                     selector = found["selector"]
                     text = found["text"]
                     loc = page.locator(selector).first
-                    loc.click(timeout=5000)
+                    try:
+                        loc.click(timeout=5000)
+                    except Exception as exc:
+                        raise RuntimeError("Publish confirmation outcome unconfirmed — reconcile manually") from exc
                     self.logger.info("facebook_uploader: clicked publish confirmation popup via Playwright '%s' (selector=%s)", text, selector[:80])
                     if text in ("xong", "done", "ok", "quản lý bài viết", "xem bài viết", "view reels", "view posts"):
                         return page.url
                     return None
+            except RuntimeError:
+                raise
             except Exception as e:
                 self.logger.debug("facebook_uploader: popup click error: %s", e)
 
@@ -2649,9 +2670,14 @@ class FacebookManifestUploader(BaseAgentUploader, FacebookUploadHelpers):
                 for label in ("Chia sẻ ngay", "Đăng", "Share", "Đăng lên", "Share now", "Chia sẻ", "Confirm", "Xác nhận"):
                     dlg_loc = page.locator('[role="dialog"]').get_by_role("button", name=label).first
                     if dlg_loc.is_visible(timeout=500):
-                        dlg_loc.click(timeout=5000)
+                        try:
+                            dlg_loc.click(timeout=5000)
+                        except Exception as exc:
+                            raise RuntimeError("Publish confirmation outcome unconfirmed — reconcile manually") from exc
                         self.logger.info("facebook_uploader: clicked publish confirmation popup via dlg locator '%s'", label)
                         return None
+            except RuntimeError:
+                raise
             except Exception:
                 pass
             time.sleep(1)

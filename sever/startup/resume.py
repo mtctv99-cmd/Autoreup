@@ -22,8 +22,12 @@ from sever.core.contracts import CHUNK_STAGES, JOB_STAGES, SEGMENT_STAGES
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus, StageState
 from sever.core.event_emitter import EventEmitter
 from sever.core.events import AuditTrailRecord, PipelineEvent
-from sever.core.keys import chunk_key, inflight_key, job_key, queue_key, stage_queue_keys
-from sever.core.stage_readiness import build_queue_payload_for_stage, choose_artifact_resume_target
+from sever.core.keys import chunk_key, inflight_key, job_key, lang_field, queue_key
+from sever.core.stage_readiness import (
+    build_queue_payload_for_stage,
+    check_stage_readiness,
+    choose_artifact_resume_target,
+)
 from sever.core.transitions import InvalidTransitionError
 from sever.recovery.classifier import (
     ClassifierDecisionType,
@@ -31,6 +35,7 @@ from sever.recovery.classifier import (
     classify,
 )
 from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
+from sever.recovery.parent_hold import automatic_recovery_allowed
 from sever.recovery.snapshot import RecoverySnapshotBuilder
 
 logger = logging.getLogger(__name__)
@@ -40,6 +45,14 @@ _CHUNK_KEY_RE = re.compile(r"^job:(?P<job_id>[^:]+):chunk:(?P<chunk_index>\d+)$"
 _SEGMENT_KEY_RE = re.compile(
     r"^job:(?P<job_id>[^:]+):chunk:(?P<chunk_index>\d+):segment:(?P<segment_index>\d+)$"
 )
+
+
+_LANGUAGE_LANE_STAGES = frozenset({"tts", "overlay_chunk", "final_concat", "publish"})
+
+
+def _stage_language(stage: str, language: str | None) -> str | None:
+    """Scope state access only for stages with independently queued language lanes."""
+    return language if stage in _LANGUAGE_LANE_STAGES else None
 
 
 def _parse_int(value: str | None) -> int:
@@ -61,17 +74,22 @@ def _runtime_state_for_stage(stage_state: str | None) -> RuntimeState:
 
 
 def _state_field_for_stage(fields: dict[str, str], stage: str) -> str | None:
-    """Read a stage-state field, preferring language-suffixed variant when present.
-
-    For multi-language stages (tts, overlay_chunk, final_concat, publish), the
-    state may be stored as ``{stage}_state:{lang}``.  This returns the first
-    non-empty suffixed value, falling back to the base field.
-    """
+    """Choose the active language-scoped state before the shared/base state."""
     base = f"{stage}_state"
+    if stage not in _LANGUAGE_LANE_STAGES:
+        return fields.get(base)
+    prefix = f"{base}:"
+    active = {
+        StageState.RUNNING.value,
+        StageState.RETRY_SCHEDULED.value,
+        StageState.FAILED.value,
+    }
+    for key, val in fields.items():
+        if key.startswith(prefix) and val in active:
+            return val
     val = fields.get(base)
     if val:
         return val
-    prefix = f"{base}:"
     for key, val in fields.items():
         if key.startswith(prefix) and val:
             return val
@@ -85,6 +103,7 @@ async def _build_startup_classifier_input(
     item_id: str,
     stage: str,
     fields: dict[str, str],
+    language: str = "vi",
     chunk_index: int | None = None,
     segment_index: int | None = None,
     queue_cache: dict[str, set[str]] | None = None,
@@ -103,6 +122,7 @@ async def _build_startup_classifier_input(
         segment_index=segment_index,
         error_code=fields.get("error_code"),
         error_message=fields.get("error_message"),
+        language=language,
     )
     snapshot = await RecoverySnapshotBuilder(redis, blackboard, queue_cache=queue_cache).build_for_candidate(candidate)
     return snapshot.to_classifier_input()
@@ -140,10 +160,16 @@ async def _build_queue_cache(redis: aioredis.Redis) -> dict[str, set[str]]:
 
 async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
     blackboard = BlackboardClient(redis)
-    current_status = await blackboard.get_job_status(job_id)
-    if current_status is None or current_status in TERMINAL_JOB_STATUSES:
+    fields = await blackboard.get_job_fields(job_id)
+    if fields.get("audio_replay_source_dir") and fields.get("audio_chunk_state") in {
+        "pending", "running", "retry_scheduled",
+    }:
+        return  # admitted audio replay must remain running while its delivery is claimable
+    try:
+        current_status = JobStatus(fields.get("status"))
+    except ValueError:
         return
-    if current_status == JobStatus.INTERRUPTED:
+    if current_status in TERMINAL_JOB_STATUSES or current_status == JobStatus.INTERRUPTED:
         return
     if current_status != JobStatus.RUNNING:
         logger.debug(
@@ -164,6 +190,7 @@ async def _mark_job_interrupted(redis: aioredis.Redis, job_id: str) -> None:
 
 async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str, language: str | None = None) -> None:
     blackboard = BlackboardClient(redis)
+    language = _stage_language(stage, language)
     current_state = await blackboard.get_stage_state(job_id, stage, language=language)
     if current_state is None or current_state in {StageState.DONE, StageState.SKIPPED, StageState.RETRY_SCHEDULED}:
         return
@@ -172,6 +199,7 @@ async def _mark_resumed_stage(redis: aioredis.Redis, stage: str, *, job_id: str,
 
 async def _mark_resumed_chunk(redis: aioredis.Redis, stage: str, *, job_id: str, chunk_index: int, language: str | None = None) -> None:
     blackboard = BlackboardClient(redis)
+    language = _stage_language(stage, language)
     current_state = await blackboard.get_stage_state(job_id, stage, chunk_index=chunk_index, language=language)
     if current_state in {StageState.DONE, StageState.SKIPPED}:
         return
@@ -201,6 +229,7 @@ async def _mark_resumed_segment(
     language: str | None = None,
 ) -> None:
     blackboard = BlackboardClient(redis)
+    language = _stage_language(stage, language)
     current_state = await blackboard.get_stage_state(
         job_id,
         stage,
@@ -289,9 +318,11 @@ def _detect_stage_language(fields: dict[str, str], stage: str) -> str | None:
     may be ``pending``.  This helper scans for ``{stage}_state:{lang}`` whose
     value is RUNNING, RETRY_SCHEDULED, or FAILED and returns the language.
 
-    Returns ``None`` when only the base (non-suffixed) field is active, meaning
-    ``vi`` (or single-language) processing — callers fall back to their default.
+    Returns ``vi`` for an active base lane. Shared stages have no independent
+    language lane and return ``None``.
     """
+    if stage not in _LANGUAGE_LANE_STAGES:
+        return None
     prefix = f"{stage}_state:"
     active = {
         StageState.RUNNING.value,
@@ -301,6 +332,8 @@ def _detect_stage_language(fields: dict[str, str], stage: str) -> str | None:
     for key, val in fields.items():
         if key.startswith(prefix) and val in active:
             return key[len(prefix):]
+    if fields.get(f"{stage}_state") in active:
+        return "vi"
     return None
 
 
@@ -322,6 +355,29 @@ async def _get_job_language(blackboard: BlackboardClient, job_id: str, fields: d
     return "vi"
 
 
+async def _publish_admission_ready(
+    blackboard: BlackboardClient,
+    job_id: str,
+    language: str,
+) -> bool:
+    """Recheck lane readiness and parent holds before startup publish admission."""
+    readiness_stage = "publish" if language == "vi" else f"publish:{language}"
+    readiness = await check_stage_readiness(blackboard, job_id, readiness_stage)
+    if not readiness.ready:
+        logger.info(
+            "startup_resume: withholding publish for job=%s language=%s reason=%s",
+            job_id, language, readiness.reason,
+        )
+        return False
+    if not await automatic_recovery_allowed(blackboard, job_id):
+        logger.info(
+            "startup_resume: withholding publish for job=%s language=%s due to recovery hold",
+            job_id, language,
+        )
+        return False
+    return True
+
+
 async def _resume_job(
     redis: aioredis.Redis,
     key: str,
@@ -333,9 +389,31 @@ async def _resume_job(
     fields: dict[str, str] | None = None,
     queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
+    from sever.core.keys import read_stage_retry_at
+
     blackboard = BlackboardClient(redis)
+    live_fields = await blackboard.get_job_fields(job_id)
+    if stage == "audio_chunk" and live_fields.get("audio_replay_source_dir"):
+        return await blackboard.schedule_missing_audio_replay(job_id, live_fields, resume=True)
+    if live_fields.get("pipeline_slot_released") == "true":
+        return False  # Recovery re-admits parked jobs with an atomic slot claim.
+    # Recovery owns timed retries instead of replaying job_init.
+    if stage.partition(":")[0] == "translate" and (
+        live_fields.get("translation_retry_at") or live_fields.get("error_code") in {
+            "TranslationProviderWait", "TranslationProviderProbeQueued", "TranslationProviderReview",
+        }
+    ):
+        return False
+    detected = _detect_stage_language(fields, stage) if fields else None
+    lang = detected or await _get_job_language(blackboard, job_id, fields)
+    if read_stage_retry_at(fields or {}, stage, lang):
+        return False
 
     # Build classifier input for non-trivial cases (deferred, retry_scheduled, failed)
+    source_lang = _stage_language(stage, lang)
+    observed_revision = live_fields.get(f"revision:{stage.split(':', 1)[0]}", "0")
+    observed_state = await blackboard.get_stage_state(job_id, stage, language=source_lang)
+    rollback_from_stage = None
     if fields is not None:
         clf_input = await _build_startup_classifier_input(
             redis,
@@ -343,6 +421,7 @@ async def _resume_job(
             item_id=item_id,
             stage=stage,
             fields=fields,
+            language=lang,
             queue_cache=queue_cache,
         )
         decision = classify(clf_input)
@@ -350,64 +429,69 @@ async def _resume_job(
         if decision.decision_type in {
             ClassifierDecisionType.SKIP,
             ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+            ClassifierDecisionType.DEFER_WAITING_PREREQUISITE,
+            ClassifierDecisionType.TERMINAL_FAILURE,
         }:
-            if decision.decision_type == ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE:
-                # Clean every physical lane (base + priority sibling).
-                for queue_name in stage_queue_keys(stage):
-                    raw_items = await redis.lrange(queue_name, 0, -1)
-                    for raw_item in raw_items:
-                        item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                        try:
-                            payload_data = json.loads(item_str)
-                            if payload_data.get("item_id") == item_id:
-                                await redis.lrem(queue_name, 0, item_str)
-                        except json.JSONDecodeError:
-                            pass
-                await blackboard.set_job_fields(job_id, {"queue_state": QueueState.NONE.value})
-            return False
-
-        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            # Remove stale queue items from every lane so no worker picks them up while deferred.
-            for queue_name in stage_queue_keys(stage):
-                raw_items = await redis.lrange(queue_name, 0, -1)
-                for raw_item in raw_items:
-                    item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                    try:
-                        payload_data = json.loads(item_str)
-                        if payload_data.get("item_id") == item_id:
-                            await redis.lrem(queue_name, 0, raw_item)
-                    except json.JSONDecodeError:
-                        pass
-            await blackboard.set_job_fields(job_id, {
-                "queue_state": QueueState.NONE.value,
-                "recovery_deferred": "true",
-                "recovery_deferred_stage": stage,
-                "recovery_deferred_reason": decision.reason,
-            })
-            return False
-
-        if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
-            updates = {
-                "queue_state": QueueState.NONE.value,
-                "runtime_state": "failed",
-                "recovery_terminal": "true",
-                "recovery_terminal_stage": stage,
-                "recovery_terminal_reason": decision.reason,
-            }
-            await blackboard.set_job_fields(job_id, updates)
+            # Startup can overlap live writers. Only periodic recovery may clean or
+            # mark a hold, using a fresh snapshot and the fenced queue mutation.
             return False
 
         if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
-            rollback = decision.rollback_target or stage
-            await blackboard.set_job_fields(job_id, {f"{stage}_state": StageState.PENDING.value})
-            stage = rollback
+            rollback_from_stage = stage
+            stage = (decision.rollback_target or stage).split(":", 1)[0]
 
-    detected = _detect_stage_language(fields, stage) if fields else None
-    await _mark_resumed_stage(redis, stage, job_id=job_id, language=detected)
-    target = await choose_artifact_resume_target(redis, job_id=job_id, current_stage=stage)
-    lang = detected or await _get_job_language(blackboard, job_id, fields)
+    target = await choose_artifact_resume_target(
+        redis,
+        job_id=job_id,
+        current_stage=stage,
+        language=lang,
+        require_final_done_for_publish=True,
+    )
+    if target.stage == "publish" and not await _publish_admission_ready(
+        blackboard, job_id, lang
+    ):
+        return False
+    if target.stage == "audio_chunk" and live_fields.get("audio_replay_source_dir"):
+        return await blackboard.schedule_missing_audio_replay(job_id, live_fields, resume=True)
     payload = build_queue_payload_for_stage(target.stage, job_id=job_id, language=lang)
-    await blackboard.enqueue_stage_item(target.stage, payload)
+    target_lang = _stage_language(target.stage, lang)
+    target_base = target.stage.split(":", 1)[0]
+    source_stage = rollback_from_stage or stage
+    source_base = source_stage.split(":", 1)[0]
+    source_field = lang_field(f"{source_base}_state", _stage_language(source_stage, lang))
+    target_expected = await blackboard.get_stage_state(job_id, target.stage, language=target_lang)
+    if target_expected in {StageState.DONE, StageState.SKIPPED} and target_base != source_base:
+        target_expected = StageState.PENDING
+    target_observed_rev = observed_revision if target_base == source_base else live_fields.get(f"revision:{target_base}", "0")
+    updates: dict[str, str] = {}
+    if target_base != source_base:
+        if observed_state is not None and observed_state not in {StageState.DONE, StageState.SKIPPED}:
+            updates[source_field] = StageState.PENDING.value if rollback_from_stage else StageState.RETRY_SCHEDULED.value
+        expected_fields = {source_field: observed_state.value} if observed_state is not None else {}
+    else:
+        target_expected = observed_state
+        expected_fields = {}
+    next_target_state = (
+        StageState.RETRY_SCHEDULED
+        if target_expected not in {StageState.DONE, StageState.SKIPPED}
+        else target_expected
+    )
+    scoped_target = (
+        f"{target_base}:{target_lang}"
+        if target_base in {"final_concat", "publish"} and target_lang and target_lang != "vi"
+        else target_base if target_base not in _LANGUAGE_LANE_STAGES else target.stage
+    )
+    if not await blackboard.schedule_stage_recovery(
+        job_id, scoped_target, target_expected,
+        next_state=next_target_state,
+        payload=payload,
+        updates=updates or None,
+        expected_fields=expected_fields or None,
+        automatic_parent=True,
+        allow_done_state=(target_base == source_base and observed_state == StageState.DONE),
+        observed_revision=target_observed_rev,
+    ):
+        return False
     await _mark_job_interrupted(redis, job_id)
     if target.stage != stage:
         logger.warning(
@@ -439,6 +523,19 @@ async def _resume_chunk(
     queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     blackboard = BlackboardClient(redis)
+    parent_fields = await blackboard.get_job_fields(job_id)
+    if parent_fields.get("pipeline_slot_released") == "true":
+        return False
+    detected = _detect_stage_language(fields, stage) if fields else None
+    lang = detected or await _get_job_language(blackboard, job_id, fields)
+    source_stage = stage
+    source_base = source_stage.split(":", 1)[0]
+    source_lang = _stage_language(source_stage, lang)
+    observed_revision = parent_fields.get(f"revision:{source_base}", "0")
+    observed_state = await blackboard.get_stage_state(
+        job_id, source_stage, chunk_index=chunk_index, language=source_lang
+    )
+    rollback_from_stage = None
 
     if fields is not None:
         clf_input = await _build_startup_classifier_input(
@@ -447,6 +544,7 @@ async def _resume_chunk(
             item_id=item_id,
             stage=stage,
             fields=fields,
+            language=lang,
             chunk_index=chunk_index,
             queue_cache=queue_cache,
         )
@@ -455,60 +553,84 @@ async def _resume_chunk(
         if decision.decision_type in {
             ClassifierDecisionType.SKIP,
             ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+            ClassifierDecisionType.DEFER_WAITING_PREREQUISITE,
+            ClassifierDecisionType.TERMINAL_FAILURE,
         }:
-            return False
-
-        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            for queue_name in stage_queue_keys(stage):
-                raw_items = await redis.lrange(queue_name, 0, -1)
-                for raw_item in raw_items:
-                    item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                    try:
-                        payload_data = json.loads(item_str)
-                        if payload_data.get("item_id") == item_id:
-                            await redis.lrem(queue_name, 0, raw_item)
-                    except json.JSONDecodeError:
-                        pass
-            await blackboard.set_chunk_fields(job_id, chunk_index, {
-                "queue_state": QueueState.NONE.value,
-                "recovery_deferred": "true",
-                "recovery_deferred_stage": stage,
-                "recovery_deferred_reason": decision.reason,
-            })
-            return False
-
-        if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
-            updates = {
-                "queue_state": QueueState.NONE.value,
-                "runtime_state": "failed",
-                "recovery_terminal": "true",
-                "recovery_terminal_stage": stage,
-                "recovery_terminal_reason": decision.reason,
-            }
-            await blackboard.set_chunk_fields(job_id, chunk_index, updates)
+            # Startup can overlap live writers. Only periodic recovery may clean or
+            # mark a hold, using a fresh snapshot and the fenced queue mutation.
             return False
 
         if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
-            rollback = decision.rollback_target or stage
-            await blackboard.set_chunk_fields(job_id, chunk_index, {f"{stage}_state": StageState.PENDING.value})
-            stage = rollback
+            rollback_from_stage = stage
+            stage = (decision.rollback_target or stage).split(":", 1)[0]
 
-    detected = _detect_stage_language(fields, stage) if fields else None
-    await _mark_resumed_chunk(redis, stage, job_id=job_id, chunk_index=chunk_index, language=detected)
     target = await choose_artifact_resume_target(
         redis,
         job_id=job_id,
         current_stage=stage,
         chunk_index=chunk_index,
+        language=lang,
+        require_final_done_for_publish=True,
     )
-    lang = detected or await _get_job_language(blackboard, job_id, fields)
+    if target.stage == "publish" and not await _publish_admission_ready(
+        blackboard, job_id, lang
+    ):
+        return False
+    if target.stage == "audio_chunk":
+        parent = await blackboard.get_job_fields(job_id)
+        if parent.get("audio_replay_source_dir"):
+            return await blackboard.schedule_missing_audio_replay(job_id, parent, resume=True)
     payload = build_queue_payload_for_stage(
         target.stage,
         job_id=job_id,
         chunk_index=chunk_index if target.scope != "job" else None,
         language=lang,
     )
-    await blackboard.enqueue_stage_item(target.stage, payload)
+    target_base = target.stage.split(":", 1)[0]
+    target_lang = _stage_language(target.stage, lang)
+    if target.scope == "chunk" and target_base == source_base:
+        scoped_target = f"{target_base}:{target_lang}" if target_base == "overlay_chunk" and target_lang and target_lang != "vi" else target_base
+        if not await blackboard.schedule_stage_recovery(
+            job_id, scoped_target, observed_state,
+            next_state=StageState.RETRY_SCHEDULED if observed_state not in {None, StageState.DONE, StageState.SKIPPED} else (observed_state or StageState.RETRY_SCHEDULED),
+            chunk_index=chunk_index,
+            payload=payload,
+            automatic_parent=True,
+            observed_revision=observed_revision,
+        ):
+            return False
+    else:
+        target_rev = parent_fields.get(f"revision:{target_base}", "0")
+        target_chunk = chunk_index if target.scope == "chunk" else None
+        target_expected = await blackboard.get_stage_state(
+            job_id, target.stage, chunk_index=target_chunk, language=target_lang
+        )
+        scoped_target = (
+            f"{target_base}:{target_lang}"
+            if target_base in {"overlay_chunk", "final_concat", "publish"} and target_lang and target_lang != "vi"
+            else target_base
+        )
+        if await blackboard.get_stage_state(job_id, source_stage, chunk_index=chunk_index, language=source_lang) != observed_state:
+            return False
+        if (await blackboard.get_job_fields(job_id)).get(f"revision:{source_base}", "0") != observed_revision:
+            return False
+        if not await blackboard.schedule_stage_recovery(
+            job_id, scoped_target, target_expected,
+            next_state=StageState.RETRY_SCHEDULED if target_expected not in {StageState.DONE, StageState.SKIPPED} else target_expected,
+            chunk_index=target_chunk,
+            payload=payload,
+            automatic_parent=True,
+            observed_revision=target_rev,
+        ):
+            return False
+        if observed_state is not None and observed_state not in {StageState.DONE, StageState.SKIPPED}:
+            next_src = StageState.PENDING if rollback_from_stage else StageState.RETRY_SCHEDULED
+            if next_src != observed_state:
+                await blackboard.set_stage_state(
+                    job_id, source_stage, observed_state, next_src,
+                    chunk_index=chunk_index, language=source_lang,
+                )
+        await blackboard.set_chunk_fields(job_id, chunk_index, {"queue_state": QueueState.QUEUED.value})
     await _mark_job_interrupted(redis, job_id)
     if target.stage != stage:
         logger.warning(
@@ -547,6 +669,19 @@ async def _resume_segment(
     queue_cache: dict[str, set[str]] | None = None,
 ) -> bool:
     blackboard = BlackboardClient(redis)
+    parent_fields = await blackboard.get_job_fields(job_id)
+    if parent_fields.get("pipeline_slot_released") == "true":
+        return False
+    detected = _detect_stage_language(fields, stage) if fields else None
+    lang = detected or await _get_job_language(blackboard, job_id, fields)
+    source_stage = stage
+    source_base = source_stage.split(":", 1)[0]
+    source_lang = _stage_language(source_stage, lang)
+    observed_revision = parent_fields.get(f"revision:{source_base}", "0")
+    observed_state = await blackboard.get_stage_state(
+        job_id, source_stage, chunk_index=chunk_index, segment_index=segment_index, language=source_lang
+    )
+    rollback_from_stage = None
 
     if fields is not None:
         clf_input = await _build_startup_classifier_input(
@@ -555,6 +690,7 @@ async def _resume_segment(
             item_id=item_id,
             stage=stage,
             fields=fields,
+            language=lang,
             chunk_index=chunk_index,
             segment_index=segment_index,
             queue_cache=queue_cache,
@@ -564,64 +700,34 @@ async def _resume_segment(
         if decision.decision_type in {
             ClassifierDecisionType.SKIP,
             ClassifierDecisionType.CLEANUP_STALE_QUEUE_STATE,
+            ClassifierDecisionType.DEFER_WAITING_PREREQUISITE,
+            ClassifierDecisionType.TERMINAL_FAILURE,
         }:
-            return False
-
-        if decision.decision_type == ClassifierDecisionType.DEFER_WAITING_PREREQUISITE:
-            for queue_name in stage_queue_keys(stage):
-                raw_items = await redis.lrange(queue_name, 0, -1)
-                for raw_item in raw_items:
-                    item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
-                    try:
-                        payload_data = json.loads(item_str)
-                        if payload_data.get("item_id") == item_id:
-                            await redis.lrem(queue_name, 0, raw_item)
-                    except json.JSONDecodeError:
-                        pass
-            await blackboard.set_segment_fields(job_id, chunk_index, segment_index, {
-                "queue_state": QueueState.NONE.value,
-                "recovery_deferred": "true",
-                "recovery_deferred_stage": stage,
-                "recovery_deferred_reason": decision.reason,
-            })
-            return False
-
-        if decision.decision_type == ClassifierDecisionType.TERMINAL_FAILURE:
-            updates = {
-                "queue_state": QueueState.NONE.value,
-                "runtime_state": "failed",
-                "recovery_terminal": "true",
-                "recovery_terminal_stage": stage,
-                "recovery_terminal_reason": decision.reason,
-            }
-            await blackboard.set_segment_fields(job_id, chunk_index, segment_index, updates)
+            # Startup can overlap live writers. Only periodic recovery may clean or
+            # mark a hold, using a fresh snapshot and the fenced queue mutation.
             return False
 
         if decision.decision_type == ClassifierDecisionType.ROLLBACK_TO_STAGE:
-            rollback = decision.rollback_target or stage
-            await blackboard.set_segment_fields(
-                job_id, chunk_index, segment_index,
-                {f"{stage}_state": StageState.PENDING.value}
-            )
-            stage = rollback
+            rollback_from_stage = stage
+            stage = (decision.rollback_target or stage).split(":", 1)[0]
 
-    detected = _detect_stage_language(fields, stage) if fields else None
-    await _mark_resumed_segment(
-        redis,
-        stage,
-        job_id=job_id,
-        chunk_index=chunk_index,
-        segment_index=segment_index,
-        language=detected,
-    )
     target = await choose_artifact_resume_target(
         redis,
         job_id=job_id,
         current_stage=stage,
         chunk_index=chunk_index,
         segment_index=segment_index,
+        language=lang,
+        require_final_done_for_publish=True,
     )
-    lang = detected or await _get_job_language(blackboard, job_id, fields)
+    if target.stage == "publish" and not await _publish_admission_ready(
+        blackboard, job_id, lang
+    ):
+        return False
+    if target.stage == "audio_chunk":
+        parent = await blackboard.get_job_fields(job_id)
+        if parent.get("audio_replay_source_dir"):
+            return await blackboard.schedule_missing_audio_replay(job_id, parent, resume=True)
     payload = build_queue_payload_for_stage(
         target.stage,
         job_id=job_id,
@@ -629,7 +735,55 @@ async def _resume_segment(
         segment_index=segment_index if target.scope == "segment" else None,
         language=lang,
     )
-    await blackboard.enqueue_stage_item(target.stage, payload)
+    target_base = target.stage.split(":", 1)[0]
+    target_lang = _stage_language(target.stage, lang)
+    if target.scope == "segment" and target_base == source_base:
+        scoped_target = f"{target_base}:{target_lang}" if target_base == "tts" and target_lang and target_lang != "vi" else target_base
+        if not await blackboard.schedule_stage_recovery(
+            job_id, scoped_target, observed_state,
+            next_state=StageState.RETRY_SCHEDULED if observed_state not in {None, StageState.DONE, StageState.SKIPPED} else (observed_state or StageState.RETRY_SCHEDULED),
+            chunk_index=chunk_index,
+            segment_index=segment_index,
+            payload=payload,
+            automatic_parent=True,
+            observed_revision=observed_revision,
+        ):
+            return False
+    else:
+        target_rev = parent_fields.get(f"revision:{target_base}", "0")
+        target_chunk = chunk_index if target.scope in {"chunk", "segment"} else None
+        target_seg = segment_index if target.scope == "segment" else None
+        target_expected = await blackboard.get_stage_state(
+            job_id, target.stage, chunk_index=target_chunk, segment_index=target_seg, language=target_lang
+        )
+        scoped_target = (
+            f"{target_base}:{target_lang}"
+            if target_base in {"tts", "overlay_chunk", "final_concat", "publish"} and target_lang and target_lang != "vi"
+            else target_base
+        )
+        if await blackboard.get_stage_state(job_id, source_stage, chunk_index=chunk_index, segment_index=segment_index, language=source_lang) != observed_state:
+            return False
+        if (await blackboard.get_job_fields(job_id)).get(f"revision:{source_base}", "0") != observed_revision:
+            return False
+        if not await blackboard.schedule_stage_recovery(
+            job_id, scoped_target, target_expected,
+            next_state=StageState.RETRY_SCHEDULED if target_expected not in {StageState.DONE, StageState.SKIPPED} else target_expected,
+            chunk_index=target_chunk,
+            segment_index=target_seg,
+            payload=payload,
+            automatic_parent=True,
+            observed_revision=target_rev,
+        ):
+            return False
+        if observed_state is not None and observed_state not in {StageState.DONE, StageState.SKIPPED}:
+            next_src = StageState.PENDING if rollback_from_stage else StageState.RETRY_SCHEDULED
+            if next_src != observed_state:
+                await blackboard.set_stage_state(
+                    job_id, source_stage, observed_state, next_src,
+                    chunk_index=chunk_index, segment_index=segment_index,
+                    language=source_lang,
+                )
+        await blackboard.set_segment_fields(job_id, chunk_index, segment_index, {"queue_state": QueueState.QUEUED.value})
     await _mark_job_interrupted(redis, job_id)
     if target.stage != stage:
         logger.warning(
@@ -657,14 +811,16 @@ async def _resume_segment(
 
 
 def _lang_state(fields: dict, base: str) -> str:
-    """Return an active state value matching `{base}:*` first, or fallback to base/first non-empty value."""
+    """Read shared state directly; prefer an active suffix for language lanes."""
+    if base.removesuffix("_state") not in _LANGUAGE_LANE_STAGES:
+        return fields.get(base, "")
     active_states = {"running", "retry_scheduled", "failed"}
-    base_val = fields.get(base, "")
-    if base_val in active_states:
-        return base_val
     for key, val in fields.items():
         if key.startswith(f"{base}:") and val in active_states:
             return val
+    base_val = fields.get(base, "")
+    if base_val in active_states:
+        return base_val
     if base_val:
         return base_val
     for key, val in fields.items():
@@ -978,6 +1134,13 @@ async def _startup_resume_locked(
                 resumable_job_ids.append(jid)
 
             for stage in JOB_STAGES:
+                if stage == 'audio_chunk' and fields.get('audio_replay_source_dir'):
+                    try:
+                        resumed_items += await BlackboardClient(redis).schedule_missing_audio_replay(jid, fields, resume=True)
+                    except Exception:
+                        logger.exception('startup_resume: cannot restore audio replay for job=%s', jid)
+                        failed_items += 1
+                    continue
                 stage_state = _lang_state(fields, f"{stage}_state")
                 if stage_state not in {
                     StageState.RUNNING.value,

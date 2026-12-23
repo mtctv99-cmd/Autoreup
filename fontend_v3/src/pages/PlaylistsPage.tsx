@@ -293,7 +293,7 @@ function PlaylistsPage() {
             </Button>
           </div>
 
-          <Card inset={false} className="divide-y divide-border/60 overflow-hidden shadow-xs">
+          <Card inset={false} className="divide-y divide-border/60 overflow-hidden">
             {filteredPlaylists.length === 0 ? (
               <div className="p-6 text-center text-xs text-content-muted">
                 No series found.
@@ -346,10 +346,10 @@ function PlaylistsPage() {
           ) : (
             <>
               {/* Selected Series Banner */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface p-3.5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border bg-surface p-3.5">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <h2 className="truncate text-sm font-bold text-content">
+                    <h2 className="truncate text-sm font-semibold text-content">
                       {selectedPlaylist.translated_title || selectedPlaylist.title || selectedPlaylist.name || selectedPlaylist.id}
                     </h2>
                     {selectedPlaylist.url && (
@@ -409,11 +409,11 @@ function PlaylistsPage() {
                   description={videos.length === 0 ? "This series currently has no videos." : "No videos match your search query."}
                 />
               ) : (
-                <div className="overflow-hidden rounded-bento border border-border bg-surface shadow-xs">
+                <div className="overflow-hidden rounded-bento border border-border bg-surface">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-border bg-surface-muted/60 text-[10px] font-bold uppercase tracking-wider text-content-muted">
+                        <tr className="border-b border-border bg-surface-muted/60 text-[10px] font-semibold uppercase text-content-muted">
                           <th className="px-3.5 py-2.5 w-12 text-center">#</th>
                           <th className="px-3.5 py-2.5">Title & Source</th>
                           <th className="px-3.5 py-2.5 w-28 text-center">Duration</th>

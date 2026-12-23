@@ -3,7 +3,7 @@ import { cn } from "../../lib/utils";
 
 /* ── Shared input class ── */
 const inputClass =
-  "w-full rounded-xl border border-border bg-surface/95 px-4 py-2.5 text-sm text-content placeholder:text-content-subtle transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
+  "w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
 
 /* ── Input sub-component ── */
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {

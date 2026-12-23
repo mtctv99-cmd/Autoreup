@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections import Counter
 import os
 import random
 import urllib.parse
@@ -11,6 +12,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+from sever.core.exceptions import BilibiliProfileExpiredError
 from sever.services.iqiyi_source_service import IqiyiSourceService, detect_source_provider
 
 logger = logging.getLogger(__name__)
@@ -23,6 +25,14 @@ except ImportError:  # pragma: no cover - exercised through _download_browser er
 _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _COOKIES_DIR = _PROJECT_ROOT / "data" / "cookies"
 _MIN_VIDEO_DURATION = 5  # minimum seconds — Bilibili short can be 5s
+
+
+def _ytdlp_category(diagnostic: str | None) -> str:
+    """Extract the fixed category from a diagnostic produced by ``_safe_ytdlp_cause``."""
+    if not diagnostic:
+        return "unknown"
+    match = re.search(r"\bcategory=([a-z_]+)", diagnostic)
+    return match.group(1) if match else "unknown"
 
 
 def _safe_ytdlp_cause(line: str) -> str:
@@ -171,6 +181,15 @@ class DownloadAdapter:
         alive_accounts.sort(
             key=lambda a: _TIER_PRIORITY.get(a.get("tier", "guest"), 0), reverse=True,
         )
+        # A job-pinned profile must be tried first: silently picking the
+        # highest-tier alive account hides that the assigned account is dead.
+        if resolved_profile:
+            try:
+                pinned_id = int(resolved_profile)
+            except (TypeError, ValueError):
+                pinned_id = None
+            if pinned_id is not None:
+                alive_accounts.sort(key=lambda a: 0 if int(a.get("id", -1)) == pinned_id else 1)
         account_failures: list[str] = []
 
         def _pick_account() -> bool:
@@ -221,11 +240,32 @@ class DownloadAdapter:
 
                 # Tier 1: BBDown (Bilibili only — provider detection, not substring guessing)
                 if provider == "bilibili":
-                    bbdown_result = await self._download_bbdown(
-                        video_url=video_url, output_dir=attempt_output,
-                        cookie_path=cookie, profile_id=profile,
-                        estimated_duration=estimated_duration, failures=failures,
-                    )
+                    try:
+                        bbdown_result = await self._download_bbdown(
+                            video_url=video_url, output_dir=attempt_output,
+                            cookie_path=cookie, profile_id=profile,
+                            estimated_duration=estimated_duration, failures=failures,
+                        )
+                    except BilibiliProfileExpiredError:
+                        # This cookie is dead: record it, switch account if one
+                        # remains, otherwise fall through to the next leg with
+                        # the typed failure preserved in account_failures.
+                        account_failures.append(f"{label} failed: BilibiliProfileExpiredError")
+                        if _pick_account():
+                            logger.warning(
+                                "download: BBDown expired profile for %s; switching to account %s",
+                                label, resolved_profile,
+                            )
+                            return await _try(f"account {resolved_profile}", resolved_cookie, resolved_profile)
+                        return None
+                    except RuntimeError as exc:
+                        category = _ytdlp_category(str(exc))
+                        account_failures.append(f"{label} failed: category={category}")
+                        logger.warning(
+                            "download: BBDown terminal category=%s for %s; not burning remaining tiers",
+                            category, label,
+                        )
+                        return None
                     if bbdown_result:
                         accepted = await _verify_and_accept(bbdown_result, "BBDown")
                         if accepted:
@@ -244,12 +284,22 @@ class DownloadAdapter:
                         return accepted
 
                 # Tier 3: yt-dlp (fallback)
-                ytdlp_result = await self._download_ytdlp(
-                    job_id=job_id, video_url=video_url, output_dir=attempt_output,
-                    download_type=download_type, cookie_path=cookie,
-                    profile_id=profile, estimated_duration=estimated_duration,
-                    failures=failures,
-                )
+                try:
+                    ytdlp_result = await self._download_ytdlp(
+                        job_id=job_id, video_url=video_url, output_dir=attempt_output,
+                        download_type=download_type, cookie_path=cookie,
+                        profile_id=profile, estimated_duration=estimated_duration,
+                        failures=failures,
+                    )
+                except RuntimeError as exc:
+                    category = _ytdlp_category(str(exc))
+                    failures.append(f"yt-dlp: {exc}")
+                    account_failures.append(f"{label} failed: category={category}")
+                    logger.warning(
+                        "download: yt-dlp terminal category=%s for %s; skipping remaining accounts",
+                        category, label,
+                    )
+                    return None
                 if ytdlp_result:
                     accepted = await _verify_and_accept(ytdlp_result, "yt-dlp")
                     if accepted:
@@ -297,6 +347,19 @@ class DownloadAdapter:
         if is_vip_paywall:
             raise RuntimeError(
                 f"Bilibili VIP required: Video yêu cầu tài khoản VIP Bilibili (thời lượng ước tính {estimated_duration:.0f}s nhưng chỉ tải được bản xem thử). Đã bỏ qua job {job_id}."
+            )
+        # Preserve the dominant yt-dlp category so recovery/worker logic can
+        # distinguish auth expiry from content being gone, instead of seeing
+        # only a generic "all accounts failed" string.
+        categories = [c for c in (_ytdlp_category(f) for f in account_failures) if c != "unknown"]
+        if "unavailable" in categories:
+            raise RuntimeError(
+                f"Bilibili content unavailable for job {job_id} [download_category=unavailable]: {detail}"
+            )
+        if categories:
+            dominant = Counter(categories).most_common(1)[0][0]
+            raise RuntimeError(
+                f"Download failed for job {job_id} [download_category={dominant}]: {detail}"
             )
         raise RuntimeError(f"Download failed for job {job_id}: {detail}")
 
@@ -423,6 +486,15 @@ class DownloadAdapter:
                 video_url, output_dir, exc, exc_info=True,
             )
             return None
+        except BilibiliProfileExpiredError as exc:
+            # Keep the typed error: recovery has a dedicated profile-swap path
+            # for it, and the caller must not keep burning tiers on this cookie.
+            logger.warning(
+                "download: BBDown expired profile %s for url=%s output_dir=%s",
+                getattr(exc, "profile_id", profile_id), video_url, output_dir,
+            )
+            failures.append(f"BBDown: BilibiliProfileExpiredError profile={getattr(exc, 'profile_id', profile_id)}")
+            raise
         except Exception as exc:
             logger.warning("download: BBDown error url=%s output_dir=%s: %s", video_url, output_dir, exc)
             failures.append(f"BBDown: {exc}")
@@ -465,10 +537,12 @@ class DownloadAdapter:
         cmd.append(video_url)
 
         last_error: Exception | None = None
+        last_diagnostic: str | None = None
         for attempt in range(2):
             if attempt > 0:
                 logger.info("download: yt-dlp retry attempt %d for job %s", attempt + 1, job_id)
 
+            self._last_ytdlp_diagnostic = None
             try:
                 video_path = await self._run_ytdlp_with_monitoring(
                     cmd, output_dir, timeout, stall_timeout
@@ -478,8 +552,17 @@ class DownloadAdapter:
                 continue
             if video_path:
                 return video_path
+            last_diagnostic = getattr(self, "_last_ytdlp_diagnostic", None)
+            if last_diagnostic:
+                last_error = RuntimeError(last_diagnostic)
         if last_error:
             failures.append(f"yt-dlp: {last_error}")
+            # Terminal content categories (gone/private/geo) will not change
+            # across accounts or tiers. Stop this tier early instead of
+            # burning every remaining account on a video that is not there;
+            # the caller still records the category in the failure detail.
+            if _ytdlp_category(str(last_error)) == "unavailable":
+                raise last_error
         return None
 
     def _playlist_flags(self) -> dict[str, str]:
@@ -710,6 +793,10 @@ class DownloadAdapter:
                     "download: method=yt-dlp provider=%s exit_code=%d %s",
                     provider, process.returncode, diagnostic,
                 )
+                # Preserve the fixed category for the caller while keeping this
+                # helper's historical contract for direct callers/tests that
+                # expect a soft None on tool failure.
+                self._last_ytdlp_diagnostic = diagnostic
                 return None
 
             return self._find_video_file(output_dir)
@@ -852,19 +939,18 @@ class DownloadAdapter:
                 f"Downloaded video too short ({duration:.1f}s < {_MIN_VIDEO_DURATION}s) "
                 f"for job {job_id} — possibly a trailer or corrupted download"
             )
-        # If the downloaded video is already substantial (>= 600s / 10 minutes),
-        # accept it as a valid full episode. Large estimated_duration (e.g. 28h)
-        # often reflects the whole playlist/series duration, whereas the user
-        # only selected a single video/part to download.
-        if duration >= 600.0:
-            return
-
-        # For shorter downloads (< 10 minutes), ensure it's at least 20% of estimated duration
-        # to avoid trailers slipping through.
-        if estimated_duration and duration > 0 and duration < max(_MIN_VIDEO_DURATION, estimated_duration * 0.2):
+        # Downloaded partial previews/parts observed at 6–43% of the metadata
+        # duration, so >=600s alone is not proof of a full episode. Require at
+        # least half of the resolved page duration at every length.
+        if (
+            estimated_duration
+            and estimated_duration > 0
+            and duration > 0
+            and duration < max(float(_MIN_VIDEO_DURATION), float(estimated_duration) * 0.5)
+        ):
             raise RuntimeError(
                 f"Downloaded video too short ({duration:.1f}s vs estimated {estimated_duration:.0f}s) "
-                f"for job {job_id} — possibly wrong page or corrupted download"
+                f"for job {job_id} — possibly preview, wrong page or corrupted download"
             )
 
     def _calculate_timeouts(self, estimated_duration: float | None) -> tuple[int, int]:

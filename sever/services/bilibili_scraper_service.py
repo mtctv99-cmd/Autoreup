@@ -41,6 +41,7 @@ class BilibiliScraperService:
         co.set_user_data_path(self.profile_dir)
         co.headless(True)
         co.auto_port()
+        co.set_timeouts(base=5, page_load=20, script=10)
         co.set_argument('--mute-audio')
         co.set_argument('--no-sandbox')
         try:
@@ -72,8 +73,8 @@ class BilibiliScraperService:
         """
         Quét danh sách video: Chỉ lấy những gì hiển thị trong khung Playlist chính.
         """
-        self._init_browser()
         try:
+            self._init_browser()
             videos = []
 
             logger.info("Scraping playlist with UI-JSON hybrid logic: %s", url)
@@ -143,7 +144,7 @@ class BilibiliScraperService:
             
             for selector in selectors:
                 try:
-                    container = self.page.ele(selector, timeout=10)
+                    container = self.page.ele(selector, timeout=2)
                     if container:
                         logger.info("Found playlist container: %s", selector)
                         break
@@ -167,7 +168,7 @@ class BilibiliScraperService:
             logger.info("UI scan confirmed %d items in playlist container", len(display_ids))
             
             if not display_ids:
-                return []
+                raise ScraperUnavailableError("Playlist items did not load or have no IDs")
 
             # 3. Bóc tách JSON window.__INITIAL_STATE__
             html = self.page.html
@@ -216,9 +217,12 @@ class BilibiliScraperService:
                 except Exception:
                     logger.debug("Fallback href extraction failed for item", exc_info=True)
                     
+            if not videos:
+                raise ScraperUnavailableError("Playlist items could not be resolved")
+        except ScraperUnavailableError:
+            raise
         except Exception as e:
-            logger.error("Scraping error: %s", e)
-            videos = []
+            raise ScraperUnavailableError(f"Browser playlist scan failed ({type(e).__name__})") from e
         finally:
             self.close()
         return videos

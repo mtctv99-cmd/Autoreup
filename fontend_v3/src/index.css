@@ -51,18 +51,9 @@
 
   body {
     @apply bg-background text-content antialiased;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-  }
-
-  body::before {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(circle at 18% 8%, rgb(var(--accent) / 0.12), transparent 28rem),
-      radial-gradient(circle at 84% 0%, rgb(var(--surface-elevated) / 0.9), transparent 30rem);
+    font-family: 'Inter', system-ui, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11', 'tnum';
+    font-variant-numeric: tabular-nums;
   }
 
   ::selection {
@@ -73,35 +64,35 @@
 @layer components {
   /* ---- Card ---- */
   .card {
-    @apply rounded-card border border-border/80 bg-surface/95 p-5 shadow-diffuse backdrop-blur;
+    @apply rounded-card border border-border bg-surface p-5;
   }
 
   .card-interactive {
-    @apply card transition-all duration-200 ease-spring
-           hover:border-border-strong hover:shadow-diffuse-lg;
+    @apply card transition-colors duration-150 ease-spring
+           hover:border-border-strong;
   }
 
   /* ---- Bento tile ---- */
   .bento-tile {
-    @apply rounded-bento border border-border/80 bg-surface/95 p-6 shadow-diffuse backdrop-blur;
+    @apply rounded-bento border border-border bg-surface p-6;
   }
 
   .bento-tile-interactive {
-    @apply bento-tile transition-all duration-200 ease-spring
-           hover:border-border-strong hover:shadow-diffuse-lg;
+    @apply bento-tile transition-colors duration-150 ease-spring
+           hover:border-border-strong;
   }
 
   /* ---- Headings ---- */
   .heading-1 {
-    @apply text-3xl font-semibold tracking-tight text-content;
+    @apply text-3xl font-medium text-content;
   }
 
   .heading-2 {
-    @apply text-xl font-semibold tracking-tight text-content;
+    @apply text-xl font-medium text-content;
   }
 
   .heading-3 {
-    @apply text-base font-semibold text-content;
+    @apply text-base font-medium text-content;
   }
 
   /* ---- Text ---- */
@@ -129,7 +120,7 @@
 
   /* ---- Input ---- */
   .input {
-    @apply w-full rounded-xl border border-border bg-surface/95 px-4 py-2.5
+    @apply w-full rounded-xl border border-border bg-surface px-4 py-2.5
            text-sm text-content placeholder:text-content-subtle
            transition-colors duration-200 ease-spring
            focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/10;
@@ -138,7 +129,7 @@
   /* ---- Button base ---- */
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5
-           text-sm font-medium transition-all duration-200 ease-spring
+           text-sm font-medium transition-colors duration-150 ease-spring
            focus:outline-none focus:ring-2 focus:ring-primary/20
            disabled:pointer-events-none disabled:opacity-50;
   }
@@ -239,13 +230,13 @@
 
   .progress-bar-fill {
     @apply absolute inset-y-0 left-0 rounded-full bg-primary
-           transition-all duration-500 ease-spring;
+           transition-[width] duration-300 ease-spring;
   }
 
   /* ---- Toast / notification ---- */
   .toast {
-    @apply flex items-start gap-3 rounded-card border border-border/80
-           bg-surface/95 px-4 py-3 shadow-diffuse-lg backdrop-blur;
+    @apply flex items-start gap-3 rounded-card border border-border
+           bg-surface px-4 py-3;
   }
 
   .toast-icon {
@@ -266,13 +257,7 @@
 }
 
 @layer utilities {
-  .bg-app-shell {
-    background-image:
-      linear-gradient(180deg, rgb(var(--surface-elevated) / 0.44), transparent 22rem),
-      linear-gradient(90deg, rgb(var(--border) / 0.28) 1px, transparent 1px),
-      linear-gradient(180deg, rgb(var(--border) / 0.22) 1px, transparent 1px);
-    background-size: auto, 56px 56px, 56px 56px;
-  }
+.bg-app-shell { background: rgb(var(--bg)); }
 
   .text-balance {
     text-wrap: balance;

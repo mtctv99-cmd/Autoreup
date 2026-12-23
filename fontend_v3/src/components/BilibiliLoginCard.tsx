@@ -303,7 +303,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
   return (
     <div
       className={cn(
-        !embedded && 'rounded-2xl border border-border bg-surface p-4 sm:p-5 shadow-xs',
+        !embedded && 'rounded-2xl border border-border bg-surface p-4 sm:p-5',
         embedded && (compact ? 'space-y-3' : 'space-y-4')
       )}
     >
@@ -401,7 +401,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
 
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${
                       p.logged_in && p.is_valid
                         ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500'
                         : 'border-rose-500/30 bg-rose-500/10 text-rose-500'
@@ -411,7 +411,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                   </span>
                   {p.tier && (
                     <span
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase ${
                         p.tier.toLowerCase() === 'vip'
                           ? 'border-amber-500/30 bg-amber-500/10 text-amber-500'
                           : 'border-border bg-surface text-content-muted'
@@ -428,11 +428,11 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
                 <div>
                   {p.has_refresh_token ? (
                     <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-500 border border-emerald-500/30" title="Hệ thống tự động gia hạn phiên không lo hết hạn">
-                      🔄 Tự gia hạn vĩnh viễn
+                      Tự gia hạn vĩnh viễn
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-500 border border-amber-500/30" title="Không có refresh_token. Quét QR để tài khoản tự duy trì không hết hạn">
-                      ⚠️ Cookie thủ công
+                      ️ Cookie thủ công
                     </span>
                   )}
                 </div>
@@ -487,7 +487,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
           disabled={qrLoading}
           onClick={() => void generateQR()}
           className={cn(
-            'inline-flex items-center justify-center gap-2 rounded-xl bg-pink-600 font-medium text-white shadow-xs transition-all hover:bg-pink-500 disabled:opacity-60 cursor-pointer',
+            'inline-flex items-center justify-center gap-2 rounded-xl bg-pink-600 font-medium text-white transition-colors hover:bg-pink-500 disabled:opacity-60 cursor-pointer',
             compact ? 'w-full px-4 py-2 text-sm sm:w-auto' : 'px-5 py-2.5 text-sm'
           )}
         >
@@ -528,7 +528,7 @@ export const BilibiliLoginCard: React.FC<BilibiliLoginCardProps> = ({
           </div>
           <div className="min-w-0 flex-1">
             <h3 className={cn('font-semibold text-content text-base')}>
-              📱 Quét mã bằng App Bilibili trên điện thoại
+              Quét mã bằng App Bilibili trên điện thoại
             </h3>
             <ol
               className={cn(

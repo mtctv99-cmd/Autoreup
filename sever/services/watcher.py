@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import re
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -20,6 +21,7 @@ from sever.core.keys import (
     playlist_source_queue_key,
     playlist_source_seen_key,
     watcher_queue,
+    watcher_source_jobs_key,
 )
 from sever.workers.watcher_worker import (
     decode_watcher_video_item,
@@ -27,8 +29,16 @@ from sever.workers.watcher_worker import (
     watcher_video_item_ids,
     watcher_video_item_job_id,
 )
+from sever.services.watcher_job_queue import enqueue_job_init_once, reserve_policy_lane_ids
 
 logger = logging.getLogger(__name__)
+
+_RELEASE_WATCHER_ACTIVATION_LOCK = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+    return redis.call('del', KEYS[1])
+end
+return 0
+"""
 
 
 class PlaylistCreateRequest(BaseModel):
@@ -38,7 +48,7 @@ class PlaylistCreateRequest(BaseModel):
     target_channels: List[str] = Field(default_factory=list)
     active: bool = True
     scan_interval: int = 1800
-    drip_interval: int = 28800
+    drip_interval: int = 86400
     options: Dict[str, Any] = Field(default_factory=dict)
     source_type: str = ""
 
@@ -229,56 +239,126 @@ class WatcherService:
         return True
 
     async def create_reup_job(self, playlist_id: str, video_id: str, target_channels: List[str]) -> bool:
+        """Serialize activation of one queued item, then reserve/enqueue its lanes."""
+        lock_key = f"job:watcher_activation_lock:{video_id}"
+        lock_token = uuid.uuid4().hex
+        claimed = await self._redis.set(lock_key, lock_token, nx=True, ex=300)
+        if not claimed:
+            raise ValueError("This queued item is already being activated; retry after it completes")
+        try:
+            return await self._create_reup_job_locked(playlist_id, video_id, target_channels)
+        finally:
+            await self._redis.eval(_RELEASE_WATCHER_ACTIVATION_LOCK, 1, lock_key, lock_token)
+
+    async def _create_reup_job_locked(self, playlist_id: str, video_id: str, target_channels: List[str]) -> bool:
+        """Activate a queued item, splitting mixed destinations before enqueue."""
         data = await self._blackboard.get_job_fields(video_id)
         if not data:
             return False
-
-        now = datetime.now(tz=timezone.utc).isoformat()
         source = await self._watcher_state.get_source_metadata(playlist_id)
         raw_options = source.get("options", "{}")
         source_options = json.loads(raw_options) if isinstance(raw_options, str) else (raw_options or {})
-        job = data
-        render_config_id = job.get("render_profile_id") or job.get("profile_id") or source.get("profile_id")
-        voice_id = job.get("voice_id") or source.get("voice_id")
-        effective_target_channels = self._effective_target_channels(job, target_channels, source)
-        updates = {
-            "status": "pending",
-            "updated_at": now,
-            "target_channels": json.dumps(effective_target_channels),
-            "source": f"watcher:{playlist_id}",
-            "series_key": playlist_id,
-            "download_type": "video",
-        }
-        if str(source.get("short_film_mode", "false")).lower() == "true" or str(source.get("source_type", "")).lower() == "short_film":
-            updates["content_type"] = "short_film"
-            updates["source_type"] = "short_film"
-            updates["series_key"] = playlist_id
-        if render_config_id:
-            updates["render_profile_id"] = str(render_config_id)
-        if voice_id:
-            updates["voice_id"] = str(voice_id)
-        if source_options.get("series_title_reuse") is True:
-            updates["series_title_reuse"] = "true"
-
-        from sever.api.services.jobs import STAGES
-        from sever.core.contracts import seed_language_stage_states
-
-        for stage in STAGES:
-            updates[f"{stage}_state"] = "pending"
-
+        stored_targets = self._parse_target_channels(data.get("policy_target_channels")) if data.get("policy_target_channels") else []
+        effective = stored_targets or self._effective_target_channels(data, target_channels, source)
+        if stored_targets and target_channels and set(stored_targets) != set(target_channels):
+            raise ValueError("This queued source already reserved a different destination group")
+        from sever.services.subtitle_policy import resolve_subtitle_policy_groups, policy_series_key
+        groups = sorted(
+            await resolve_subtitle_policy_groups(self._redis, effective),
+            key=lambda group: (0 if group[0] == "boxblur" else 1, group[0]),
+        )
+        now = datetime.now(tz=timezone.utc).isoformat()
+        render_config_id = data.get("render_profile_id") or data.get("profile_id") or source.get("profile_id")
+        voice_id = data.get("voice_id") or source.get("voice_id")
         try:
             target_languages = json.loads(data.get("target_languages") or '["vi"]')
         except (TypeError, ValueError):
             target_languages = ["vi"]
-        seed_language_stage_states(updates, target_languages)
-
-        await self._blackboard.set_job_fields(video_id, updates)
-        await self._redis.sadd("jobs:all", video_id)
-        await self._redis.sadd("jobs:active", video_id)
-        await self._blackboard.enqueue_stage_item("job_init", {"job_id": video_id, "item_id": video_id})
+        from sever.api.services.jobs import STAGES
+        from sever.core.contracts import seed_language_stage_states
+        common = {
+            "status": "pending", "updated_at": now, "source": f"watcher:{playlist_id}",
+            "source_id": playlist_id, "download_type": "video",
+        }
+        if str(source.get("short_film_mode", "false")).lower() == "true" or str(source.get("source_type", "")).lower() == "short_film":
+            common.update(content_type="short_film", source_type="short_film")
+        if render_config_id: common["render_profile_id"] = str(render_config_id)
+        if voice_id: common["voice_id"] = str(voice_id)
+        if source_options.get("series_title_reuse") is True: common["series_title_reuse"] = "true"
+        for stage in STAGES: common[f"{stage}_state"] = "pending"
+        try:
+            reserved_ids = json.loads(data.get("policy_job_ids") or "[]")
+        except (TypeError, ValueError):
+            reserved_ids = []
+        if reserved_ids:
+            ids = [str(jid) for jid in reserved_ids]
+            if len(ids) != len(groups) or ids[0] != video_id:
+                raise ValueError("Queued source has an incomplete subtitle-policy reservation")
+        else:
+            ids = [video_id] + [str(uuid.uuid4()) for _ in groups[1:]]
+        reservation_digest = hashlib.sha256(video_id.encode("utf-8")).hexdigest()[:16]
+        reservation_keys = [
+            f"job:watcher_activation_policy_group:{reservation_digest}:{policy}"
+            for policy, _ in groups
+        ]
+        alias_keys = [
+            f"job:watcher_activation_policy_alias:{reservation_digest}:{policy}"
+            for policy, _ in groups
+        ]
+        canonical_targets = [
+            json.dumps(sorted(set(map(str, channels))), separators=(",", ":"))
+            for _, channels in groups
+        ]
+        reserved_ids = await reserve_policy_lane_ids(
+            self._redis, reservation_keys, alias_keys, ids, canonical_targets,
+        )
+        if reserved_ids[0] != video_id or (data.get("policy_job_ids") and reserved_ids != ids):
+            raise ValueError("Queued source conflicts with its persisted subtitle-policy reservation")
+        ids = reserved_ids
+        enqueue_ids: list[str] = []
+        for jid, (policy, channels) in zip(ids, groups):
+            existing = await self._blackboard.get_job_fields(jid) if jid != video_id else data
+            is_resume = existing.get("watcher_policy_group_reserved") == "true"
+            if is_resume:
+                fields = dict(existing)
+                fields.update({
+                    key: value for key, value in common.items()
+                    if key not in {"status", *(f"{stage}_state" for stage in STAGES)}
+                })
+                fields.update(
+                    job_id=jid,
+                    subtitle_policy=policy,
+                    target_channels=json.dumps(channels),
+                    policy_target_channels=json.dumps(effective),
+                    policy_job_ids=json.dumps(ids),
+                    watcher_policy_group_reserved="true",
+                    series_key=policy_series_key(playlist_id, policy),
+                )
+            else:
+                fields = dict(data)
+                fields.update(common, job_id=jid, subtitle_policy=policy,
+                              target_channels=json.dumps(channels),
+                              policy_target_channels=json.dumps(effective),
+                              policy_job_ids=json.dumps(ids),
+                              watcher_policy_group_reserved="true",
+                              series_key=policy_series_key(playlist_id, policy))
+                seed_language_stage_states(fields, target_languages)
+            updates = {key: value for key, value in fields.items() if key != "status"} if is_resume else fields
+            if jid == video_id or existing:
+                await self._blackboard.set_job_fields(jid, updates)
+            else:
+                await self._blackboard.create_job_record(jid, fields, if_absent=True)
+            await self._redis.sadd("jobs:all", jid)
+            await self._redis.sadd("jobs:active", jid)
+            await self._redis.sadd(watcher_source_jobs_key(playlist_id), jid)
+            if not existing or is_resume or jid == video_id:
+                enqueue_ids.append(jid)
+        # The complete lane ID set and all lane hashes exist before the first
+        # atomic push, so a retry can fill missing queue entries by ID.
+        for jid in enqueue_ids:
+            await enqueue_job_init_once(self._redis, jid)
         await self.remove_video_from_queue(playlist_id, video_id)
-
-        logger.info("Watcher: activated reup job %s", video_id)
+        logger.info("Watcher: activated policy jobs %s for %s", ids, video_id)
         return True
 
     def _effective_target_channels(self, job: dict[str, Any], target_channels: list[str], source: dict[str, Any]) -> list[str]:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Callable
 from uuid import uuid4
@@ -123,7 +124,7 @@ def job_summary_from_payload(payload: dict[str, object]) -> dict[str, object]:
 
 
 def job_summary_response_from_payload(payload: dict[str, object], response_model: type) -> object:
-    return response_model(**job_summary_from_payload(payload))
+    return response_model(**{**job_summary_from_payload(payload), "job_ids": payload.get("job_ids", [payload["job_id"]])})
 
 
 def legacy_job_response_from_payload(payload: dict[str, object], response_model: type) -> object:
@@ -445,7 +446,7 @@ async def _resolve_render_config_for_channels(redis, target_channels: list[str] 
     return None
 
 
-async def create_job_payload(
+async def _create_single_job_payload(
     redis: aioredis.Redis,
     *,
     source_url: str,
@@ -458,32 +459,42 @@ async def create_job_payload(
     upload_immediately: bool | None = None,
     series_title_reuse: bool | None = None,
     intro_trim_seconds: float | None = None,
+    subtitle_policy: str = "keep",
+    job_id: str,
+    policy_job_ids: list[str],
+    policy_target_channels: list[str],
 ) -> dict[str, object]:
-    """Create a new job record on the Blackboard."""
-    job_id = str(uuid4())
+    """Create or recover one already-reserved manual policy lane."""
     now = datetime.now(tz=timezone.utc).isoformat()
+    blackboard = BlackboardClient(redis)
+    existing = await blackboard.get_job_fields(job_id)
+    if existing:
+        if (existing.get("source_url") or existing.get("video_url")) != source_url.strip():
+            raise ValueError("Reserved manual job ID belongs to a different source")
+        if existing.get("subtitle_policy") != subtitle_policy or set(
+            json.loads(existing.get("target_channels") or "[]")
+        ) != set(target_channels or []):
+            raise ValueError("Reserved manual job has different destinations or subtitle policy")
+        if existing.get("api_policy_group_reserved") == "true":
+            # Pair identity is metadata only; never rewrite workflow state or
+            # configuration on a record that may already have been consumed.
+            if existing.get("policy_job_ids") != json.dumps(policy_job_ids):
+                await blackboard.set_job_fields(job_id, {"policy_job_ids": json.dumps(policy_job_ids)})
+            if existing.get("policy_target_channels") != json.dumps(policy_target_channels):
+                await blackboard.set_job_fields(job_id, {
+                    "policy_target_channels": json.dumps(policy_target_channels)
+                })
+            from sever.services.watcher_job_queue import enqueue_job_init_once
+
+            await enqueue_job_init_once(redis, job_id)
+        status = existing.get("status") or JobStatus.PENDING.value
+        return build_job_summary_payload(job_id, status, now, title)
+
     target_languages = await _resolve_target_languages(redis, target_channels)
-    # Auto-resolve voice from first channel profile if not explicitly set
     if not voice_id:
         voice_id = await _resolve_voice_for_channels(redis, target_channels)
-    # Auto-resolve render_profile_id from first channel profile if not set
     if not render_profile_id:
         render_profile_id = await _resolve_render_config_for_channels(redis, target_channels)
-
-    blackboard = BlackboardClient(redis)
-
-    url_clean = (source_url or "").strip()
-    active_url_key = ""
-    if url_clean:
-        url_hash = hashlib.sha256(url_clean.encode("utf-8")).hexdigest()[:16]
-        active_url_key = f"job:active_source:{url_hash}"
-        existing_job_id = await redis.get(active_url_key)
-        if existing_job_id:
-            existing_id_str = existing_job_id.decode() if isinstance(existing_job_id, bytes) else str(existing_job_id)
-            if await blackboard.job_is_active(existing_id_str):
-                existing_job = await blackboard.get_job_fields(existing_id_str)
-                existing_status = existing_job.get("status") or JobStatus.PENDING.value
-                return build_job_summary_payload(existing_id_str, existing_status, now, title)
 
     fields = build_create_job_fields(
         source_url,
@@ -499,6 +510,12 @@ async def create_job_payload(
         target_languages=target_languages,
         intro_trim_seconds=intro_trim_seconds,
     )
+    fields.update(
+        subtitle_policy=subtitle_policy,
+        policy_job_ids=json.dumps(policy_job_ids),
+        policy_target_channels=json.dumps(policy_target_channels),
+        api_policy_group_reserved="true",
+    )
     from sever.services.iqiyi_source_service import IqiyiSourceService
 
     if IqiyiSourceService.is_iqiyi_url(source_url):
@@ -506,17 +523,32 @@ async def create_job_payload(
 
     from sever.config.runtime_settings import get_render_config, snapshot_workflow_mode
     snapshot_workflow_mode(fields, await get_render_config(str(fields.get("render_profile_id") or "0")))
-    await blackboard.create_job_record(job_id, fields)
-    try:
-        await blackboard.enqueue_stage_item("job_init", {"job_id": job_id, "item_id": job_id})
-        if active_url_key:
-            await redis.set(active_url_key, job_id, ex=86400)
-    except Exception:
-        await blackboard.delete_job_cascade(job_id)
-        raise
+    created = await blackboard.create_job_record(job_id, fields, if_absent=True)
+    if not created:
+        # Another API request won the hash creation. Read its record and leave
+        # every field intact; the next retry path fills only pair metadata.
+        return await _create_single_job_payload(
+            redis,
+            source_url=source_url,
+            title=title,
+            download_type=download_type,
+            series_mode=series_mode,
+            render_profile_id=render_profile_id,
+            voice_id=voice_id,
+            target_channels=target_channels,
+            upload_immediately=upload_immediately,
+            series_title_reuse=series_title_reuse,
+            intro_trim_seconds=intro_trim_seconds,
+            subtitle_policy=subtitle_policy,
+            job_id=job_id,
+            policy_job_ids=policy_job_ids,
+            policy_target_channels=policy_target_channels,
+        )
 
-    # Write audit trail for job creation
-    from sever.core.events import AuditTrailRecord
+    from sever.services.watcher_job_queue import enqueue_job_init_once
+
+    await enqueue_job_init_once(redis, job_id)
+
     record = AuditTrailRecord(
         job_id=job_id,
         stage="job_init",
@@ -527,8 +559,60 @@ async def create_job_payload(
         ts=now,
     )
     await blackboard.append_audit_record(record)
-
     return build_job_summary_payload(job_id, JobStatus.PENDING.value, now, title)
+
+
+async def create_job_payload(redis, *, source_url, title, target_channels=None, **kwargs):
+    from sever.services.subtitle_policy import resolve_subtitle_policy_groups
+    groups = await resolve_subtitle_policy_groups(redis, target_channels)
+    # Refuse a legacy active source before creating either member of a pair.
+    url_hash = hashlib.sha256(source_url.strip().encode("utf-8")).hexdigest()[:16]
+    legacy_id = await redis.get(f"job:active_source:{url_hash}")
+    if legacy_id:
+        legacy_id = legacy_id.decode() if isinstance(legacy_id, bytes) else str(legacy_id)
+        if await BlackboardClient(redis).job_is_active(legacy_id):
+            raise ValueError("An active legacy job already exists for this source")
+    groups = sorted(
+        ((policy, list(dict.fromkeys(map(str, channels)))) for policy, channels in groups),
+        key=lambda item: item[0],
+    )
+    all_channels = list(dict.fromkeys(map(str, target_channels or [])))
+    canonical_policy_targets = json.dumps(sorted(all_channels), separators=(",", ":"))
+    source_digest = hashlib.sha256(source_url.strip().encode("utf-8")).hexdigest()[:16]
+    reservation_keys = [
+        f"job:api_manual_policy_lane:{source_digest}:{policy}" for policy, _ in groups
+    ]
+    active_alias_keys = [
+        f"job:active_source:{source_digest}:{policy}" for policy, _ in groups
+    ]
+    from sever.services.watcher_job_queue import reserve_policy_lane_ids
+
+    candidate_ids = [str(uuid4()) for _ in groups]
+    job_ids = await reserve_policy_lane_ids(
+        redis,
+        reservation_keys,
+        active_alias_keys,
+        candidate_ids,
+        [canonical_policy_targets] * len(groups),
+        ttl_seconds=86400,
+        reservation_ttl_seconds=86400,
+    )
+    results = []
+    for (policy, channels), job_id in zip(groups, job_ids):
+        results.append(await _create_single_job_payload(
+            redis,
+            source_url=source_url,
+            title=title,
+            target_channels=channels,
+            subtitle_policy=policy,
+            job_id=job_id,
+            policy_job_ids=job_ids,
+            policy_target_channels=all_channels,
+            **kwargs,
+        ))
+    result = dict(results[0])
+    result["job_ids"] = [entry["job_id"] for entry in results]
+    return result
 
 
 async def create_legacy_job_payload(
@@ -544,24 +628,10 @@ async def create_legacy_job_payload(
     )
 
 
-async def build_job_list_payload(
-    redis: aioredis.Redis,
-    *,
-    status: list[str] | None,
-    limit: int,
-    offset: int,
-) -> dict[str, object]:
+async def _read_job_roots(redis: aioredis.Redis, *, active_only: bool = False) -> list[tuple[str, dict[str, str]]]:
     from sever.core.keys import active_jobs_key, all_jobs_key
 
-    # Select target key set based on status filter:
-    # If filtering strictly by active statuses, use jobs:active (fast path).
-    # Otherwise read from jobs:all.
-    status_filter_set = build_status_filter(status or [])
-    active_subset = {"pending", "running", "downloading", "processing"}
-    if status_filter_set and status_filter_set.issubset(active_subset):
-        raw_members = await redis.smembers(active_jobs_key())
-    else:
-        raw_members = await redis.smembers(all_jobs_key())
+    raw_members = await redis.smembers(active_jobs_key() if active_only else all_jobs_key())
 
     # Fallback to jobs:active if jobs:all is empty
     if not raw_members:
@@ -596,6 +666,27 @@ async def build_job_list_payload(
     else:
         keys_and_hashes = []
 
+    return keys_and_hashes
+
+
+async def build_job_counts_payload(redis: aioredis.Redis) -> dict[str, object]:
+    jobs = await _read_job_roots(redis)
+    by_status = Counter(data.get("status", "").lower() or "unknown" for _, data in jobs)
+    return {"total": len(jobs), "by_status": dict(by_status)}
+
+
+async def build_job_list_payload(
+    redis: aioredis.Redis,
+    *,
+    status: list[str] | None,
+    limit: int,
+    offset: int,
+) -> dict[str, object]:
+    status_filter_set = build_status_filter(status or [])
+    active_subset = {"pending", "running", "downloading", "processing"}
+    keys_and_hashes = await _read_job_roots(
+        redis, active_only=bool(status_filter_set and status_filter_set.issubset(active_subset)),
+    )
     items = list_job_summary_payloads(keys_and_hashes, status_filter_set)
     return paginate_job_summary_payloads(items, offset=offset, limit=limit)
 
@@ -883,3 +974,61 @@ async def prune_orphan_job_payload(redis: aioredis.Redis, job_id: str, *, dry_ru
         "removed_queue_payload_count": sum(removed_queue_payloads.values()),
         "removed_sets": removed_sets,
     }
+
+
+async def edit_segment_payload(redis, job_id: str, chunk_index: int, segment_index: int, body: dict) -> dict:
+    """Apply optimistic operator edit, retaining old values and all artifacts."""
+    from sever.core.blackboard import BlackboardClient
+    from sever.core.contracts import normalize_target_languages
+    bb = BlackboardClient(redis)
+    language = str(body.get("language", "vi"))
+    fields = body.get("fields")
+    revision = body.get("expected_revision")
+    if not isinstance(fields, dict) or not isinstance(revision, int) or revision < 0:
+        raise HTTPException(status_code=422, detail="fields and nonnegative expected_revision are required")
+    for name, value in fields.items():
+        if name in {"text", "src_text", "translated"} and not isinstance(value, str):
+            raise HTTPException(status_code=422, detail="text edits must be strings")
+        if name in {"start_ms", "end_ms"}:
+            import math
+            try:
+                valid = math.isfinite(float(value)) and float(value) >= 0
+            except (ValueError, TypeError):
+                valid = False
+            if not valid:
+                raise HTTPException(status_code=422, detail="timing must be finite and nonnegative")
+    job = await bb.get_job_fields(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="job not found")
+    languages = normalize_target_languages(job)
+    if language not in languages:
+        raise HTTPException(status_code=422, detail="language is not a target of this job")
+    if not await bb.get_segment_fields(job_id, chunk_index, segment_index):
+        raise HTTPException(status_code=404, detail="segment not found")
+    existing = await bb.get_segment_fields(job_id, chunk_index, segment_index)
+    if set(fields) & {"start_ms", "end_ms"}:
+        start = float(fields.get("start_ms", existing.get("start_ms", float(existing.get("start", 0)) * 1000)))
+        end = float(fields.get("end_ms", existing.get("end_ms", float(existing.get("end", 0)) * 1000)))
+        if end <= start:
+            raise HTTPException(status_code=422, detail="segment end must be after start")
+    try:
+        new_revision = await bb.edit_segment(job_id, chunk_index, segment_index, fields,
+                                             expected_revision=revision, language=language)
+    except ValueError as exc:
+        raise HTTPException(status_code=409 if "revision conflict" in str(exc) else 422, detail=str(exc)) from exc
+    # Durable pending states above also let recovery resume if admission fails.
+    source = bool(set(fields) & {"text", "src_text"})
+    if source:
+        await bb.enqueue_stage_item("translate", {"job_id": job_id, "item_id": f"{job_id}:translate", "language": "vi"})
+    else:
+        for ci in range(int(job.get("num_chunks") or 1)):
+            chunk = await bb.get_chunk_fields(job_id, ci)
+            for lang in languages:
+                if "translated" in fields:
+                    for si in range(int(chunk.get("total_segments") or 0)):
+                        await bb.enqueue_stage_item("tts", {"job_id": job_id, "chunk_index": ci, "segment_index": si,
+                            "language": lang, "item_id": f"{job_id}:chunk:{ci}:segment:{si}:{lang}"})
+                else:
+                    await bb.enqueue_stage_item("overlay_chunk", {"job_id": job_id, "chunk_index": ci,
+                        "language": lang, "item_id": f"{job_id}:chunk:{ci}:{lang}"})
+    return {"job_id": job_id, "edit_revision": new_revision}
