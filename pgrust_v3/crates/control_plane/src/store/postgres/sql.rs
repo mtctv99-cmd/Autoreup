@@ -60,7 +60,7 @@ LIMIT $2
 "#;
 
 pub const LOCK_CLAIM_JOBS_SQL: &str = r#"
-SELECT job_id, status, workflow_mode, config_version_id FROM jobs
+SELECT job_id, status, workflow_mode, config_version_id, target_channels FROM jobs
 WHERE job_id = ANY($1::text[]) AND NOT is_paused AND NOT draining
   AND status IN ('pending', 'running', 'waiting_retry', 'interrupted', 'ready_local')
 ORDER BY job_id FOR NO KEY UPDATE SKIP LOCKED

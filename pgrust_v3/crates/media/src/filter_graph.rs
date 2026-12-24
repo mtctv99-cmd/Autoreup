@@ -152,6 +152,8 @@ pub struct OverlayChunkPlan {
     pub threads: u8,
     pub duck_db: f32,
     pub speech_intervals_ms: Vec<(u64, u64)>,
+    pub zoom: f32,
+    pub flip: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,6 +232,18 @@ pub fn build_overlay_chunk_args(plan: &OverlayChunkPlan) -> Vec<String> {
         }
     }
 
+    if plan.flip {
+        vfilters.push("hflip".into());
+    }
+    if plan.zoom.is_finite() && plan.zoom > 1.001 {
+        let z = plan.zoom.clamp(1.0, 3.0);
+        let cw = ((plan.video_width as f32 / z) as u32 / 2 * 2).max(2);
+        let ch = ((plan.video_height as f32 / z) as u32 / 2 * 2).max(2);
+        vfilters.push(format!(
+            "crop={cw}:{ch}:(iw-{cw})/2:(ih-{ch})/2,scale={}:{}:flags=lanczos,setsar=1",
+            plan.video_width, plan.video_height
+        ));
+    }
     if let Some(ref ass) = plan.ass_path {
         let escaped = ass.replace('\\', "/").replace(':', "\\:");
         vfilters.push(format!("subtitles='{escaped}'"));
@@ -282,6 +296,202 @@ pub fn build_overlay_chunk_args(plan: &OverlayChunkPlan) -> Vec<String> {
         "48000".into(),
         "-ac".into(),
         "2".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        "-y".into(),
+        plan.output_path.clone(),
+    ]);
+    args
+}
+
+#[derive(Debug, Clone)]
+pub struct FinalOverlayPlan {
+    pub input_video: String,
+    pub output_path: String,
+    pub video_width: u32,
+    pub video_height: u32,
+    pub video_encoder: String,
+    pub threads: u8,
+    pub logo_path: Option<String>,
+    pub logo_size_px: u32,
+    pub logo_opacity: f32,
+    pub logo_margin_h: u32,
+    pub logo_margin_v: u32,
+    pub truck_sprite_path: Option<String>,
+    pub truck_count: u32,
+    pub truck_spacing_secs: f32,
+    pub truck_travel_secs: f32,
+    pub truck_height_px: u32,
+    pub ai_badge_enabled: bool,
+    pub ai_badge_text: String,
+    pub ai_badge_label: String,
+    pub ai_badge_color: String,
+    pub ai_badge_bar_height: u32,
+    pub ai_badge_margin_x: u32,
+    pub ai_badge_margin_y: u32,
+    pub font_file: Option<String>,
+    pub final_speed: f32,
+}
+
+fn escape_drawtext(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace(':', "\\:")
+        .replace('\'', "\\'")
+        .replace('%', "\\%")
+}
+
+/// Builds single-pass FFmpeg argv applying legacy final_concat overlays:
+/// corner logo, scrolling garbage-truck sprites, bottom-left AI badge, and optional speed.
+pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
+    let mut args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-xerror".into(),
+        "-i".into(),
+        plan.input_video.clone(),
+    ];
+
+    let mut next_input = 1usize;
+    let logo_idx = plan.logo_path.as_ref().map(|p| {
+        args.extend(["-i".into(), p.clone()]);
+        let idx = next_input;
+        next_input += 1;
+        idx
+    });
+    let truck_idx = if plan.truck_count > 0 {
+        plan.truck_sprite_path.as_ref().map(|p| {
+            args.extend(["-i".into(), p.clone()]);
+            let idx = next_input;
+            next_input += 1;
+            idx
+        })
+    } else {
+        None
+    };
+
+    let mut fc_parts: Vec<String> = Vec::new();
+    let mut vlabel = "0:v:0".to_string();
+
+    if let Some(idx) = logo_idx {
+        let logo_size = plan.logo_size_px.max(2) / 2 * 2;
+        let alpha = plan.logo_opacity.clamp(0.05, 1.0);
+        fc_parts.push(format!(
+            "[{idx}:v]format=rgba,colorchannelmixer=aa={alpha:.2},scale={logo_size}:{logo_size}:force_original_aspect_ratio=decrease[logo]"
+        ));
+        fc_parts.push(format!(
+            "[{vlabel}][logo]overlay={}:{}:eof_action=repeat[vlogo]",
+            plan.logo_margin_h, plan.logo_margin_v
+        ));
+        vlabel = "vlogo".to_string();
+    }
+
+    if let Some(idx) = truck_idx {
+        let count = plan.truck_count.clamp(1, 8);
+        let spacing = plan.truck_spacing_secs.clamp(0.1, 30.0);
+        let travel = plan.truck_travel_secs.clamp(0.5, 30.0);
+        let truck_h = (plan.truck_height_px.max(18) / 2 * 2).max(18);
+        let split_labels: Vec<String> = (0..count).map(|i| format!("[tk{i}]")).collect();
+        fc_parts.push(format!(
+            "[{idx}:v]scale=-2:{truck_h}:flags=lanczos,format=rgba,split={count}{}",
+            split_labels.join("")
+        ));
+        for i in 0..count {
+            let start = i as f32 * spacing;
+            let next_lbl = format!("vtk{i}");
+            fc_parts.push(format!(
+                "[{vlabel}][tk{i}]overlay=x='if(lt(t,{start:.3}),-w,-w+(W+w)*(t-{start:.3})/{travel:.3})':y='H-h':enable='gte(t,{start:.3})':eof_action=repeat:eval=frame[{next_lbl}]"
+            ));
+            vlabel = next_lbl;
+        }
+    }
+
+    let mut tail_filters: Vec<String> = Vec::new();
+    if plan.ai_badge_enabled {
+        let bh = plan.ai_badge_bar_height.clamp(22, 64);
+        let fs = ((bh as f32 * 0.52).round() as u32).max(13);
+        let legacy_pad_x = ((bh as f32 * 0.28).round() as u32).max(7);
+        let bw = (fs + 4 + legacy_pad_x * 2).max(40);
+        let gap = ((bh as f32 * 0.26).round() as u32).max(8);
+        let mx = plan.ai_badge_margin_x;
+        let my = plan.ai_badge_margin_y;
+        let color = plan.ai_badge_color.trim();
+        let color = if color.starts_with('#') && color.len() == 7 {
+            color
+        } else {
+            "#0066FF"
+        };
+        let font_opt = plan
+            .font_file
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(|f| format!("fontfile='{}':", f.replace('\\', "/").replace(':', "\\:")))
+            .unwrap_or_default();
+        let label_esc = escape_drawtext(if plan.ai_badge_label.trim().is_empty() {
+            "AI"
+        } else {
+            plan.ai_badge_label.trim()
+        });
+        let text_esc = escape_drawtext(if plan.ai_badge_text.trim().is_empty() {
+            "Nội dung được tạo bởi AI"
+        } else {
+            plan.ai_badge_text.trim()
+        });
+        tail_filters.push(format!(
+            "drawbox=x={mx}:y=ih-{my}-{bh}:w={bw}:h={bh}:color={color}@0.95:t=fill"
+        ));
+        tail_filters.push(format!(
+            "drawtext={font_opt}text='{label_esc}':fontcolor=white:fontsize={fs}:x={mx}+({bw}-text_w)/2:y=h-{my}-{bh}+({bh}-text_h)/2"
+        ));
+        tail_filters.push(format!(
+            "drawtext={font_opt}text='{text_esc}':fontcolor=white:fontsize={fs}:borderw=2:bordercolor=black@0.88:x={}:y=h-{my}-{bh}+({bh}-text_h)/2",
+            mx + bw + gap
+        ));
+    }
+
+    let speed_changed = plan.final_speed.is_finite() && (plan.final_speed - 1.0).abs() > 0.01;
+    let speed = plan.final_speed.clamp(0.5, 2.0);
+    if speed_changed {
+        tail_filters.push(format!("setpts=PTS/{speed:.4}"));
+    }
+    tail_filters.push("format=yuv420p".into());
+    fc_parts.push(format!("[{vlabel}]{}[vout]", tail_filters.join(",")));
+
+    args.extend([
+        "-filter_complex".into(),
+        fc_parts.join(";"),
+        "-map".into(),
+        "[vout]".into(),
+        "-map".into(),
+        "0:a:0?".into(),
+        "-dn".into(),
+        "-map_metadata".into(),
+        "-1".into(),
+        "-map_chapters".into(),
+        "-1".into(),
+        "-c:v".into(),
+        plan.video_encoder.clone(),
+        "-threads:v".into(),
+        plan.threads.max(1).to_string(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+    ]);
+    if speed_changed {
+        args.extend([
+            "-filter:a".into(),
+            format!("atempo={speed:.4}"),
+            "-c:a".into(),
+            "aac".into(),
+            "-ar".into(),
+            "48000".into(),
+            "-ac".into(),
+            "2".into(),
+        ]);
+    } else {
+        args.extend(["-c:a".into(), "copy".into()]);
+    }
+    args.extend([
         "-movflags".into(),
         "+faststart".into(),
         "-y".into(),

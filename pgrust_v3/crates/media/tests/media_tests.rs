@@ -109,9 +109,56 @@ fn ass_and_ffmpeg_argv_preserve_native_geometry_and_unicode() {
         threads: 2,
         duck_db: -20.0,
         speech_intervals_ms: vec![(1000, 3500)],
+        zoom: 1.35,
+        flip: true,
     });
-    assert!(args.contains(&"-filter_complex".to_string()));
-    assert!(!args.iter().any(|a| a.contains("scale=1080:1920")));
+    let fc = args
+        .windows(2)
+        .find(|w| w[0] == "-filter_complex")
+        .map(|w| w[1].clone())
+        .unwrap();
+    assert!(fc.contains("hflip"));
+    assert!(fc.contains("crop=800:1422"));
+    assert!(fc.contains("scale=1080:1920:flags=lanczos,setsar=1"));
+    assert!(fc.find("hflip").unwrap() < fc.find("subtitles=").unwrap());
+
+    let ov = media::build_final_overlays_args(&media::FinalOverlayPlan {
+        input_video: "in.mp4".into(),
+        output_path: "out.mp4".into(),
+        video_width: 1920,
+        video_height: 1080,
+        video_encoder: "h264_nvenc".into(),
+        threads: 2,
+        logo_path: Some("logo.png".into()),
+        logo_size_px: 278,
+        logo_opacity: 0.85,
+        logo_margin_h: 22,
+        logo_margin_v: 20,
+        truck_sprite_path: Some("truck_sprite.png".into()),
+        truck_count: 4,
+        truck_spacing_secs: 4.0,
+        truck_travel_secs: 6.0,
+        truck_height_px: 60,
+        ai_badge_enabled: true,
+        ai_badge_text: "Nội dung được tạo bởi AI".into(),
+        ai_badge_label: "AI".into(),
+        ai_badge_color: "#0066FF".into(),
+        ai_badge_bar_height: 34,
+        ai_badge_margin_x: 18,
+        ai_badge_margin_y: 18,
+        font_file: None,
+        final_speed: 1.0,
+    });
+    let ov_fc = ov
+        .windows(2)
+        .find(|w| w[0] == "-filter_complex")
+        .map(|w| w[1].clone())
+        .unwrap();
+    assert!(ov_fc.contains("[logo]"));
+    assert!(ov_fc.contains("split=4"));
+    assert!(ov_fc.contains("drawbox="));
+    assert!(ov_fc.contains("Nội dung được tạo bởi AI"));
+    assert!(ov.windows(2).any(|w| w == ["-c:a", "copy"]));
 
     let concat_args = build_final_concat_args("concat.txt", "final.mp4", true, 2);
     assert!(concat_args.windows(2).any(|w| w == ["-c:v", "copy"]));
@@ -298,6 +345,8 @@ fn t08_t09_t10_t15_render_three_modes_stream_copy_fallback_and_thumbnail() {
                 threads: 2,
                 duck_db: -20.0,
                 speech_intervals_ms: vec![(100, 900)],
+                zoom: 1.0,
+                flip: false,
             };
             let res = render_chunk_with_nvenc_fallback("ffmpeg", &plan).unwrap();
             assert_eq!(res.used_encoder, "libx264");
@@ -370,6 +419,8 @@ fn t08_t09_t10_t15_render_three_modes_stream_copy_fallback_and_thumbnail() {
             threads: 2,
             duck_db: -20.0,
             speech_intervals_ms: vec![],
+            zoom: 1.0,
+            flip: false,
         },
     )
     .unwrap();

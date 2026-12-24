@@ -9,9 +9,10 @@ use worker_sdk::{SdkError, TaskContext};
 
 use super::{extract_pcm16_data, write_pcm16_wav, MediaWorkerExecutor, Segment, WorkerExecError};
 use crate::{
-    build_ass_subtitles, build_overlay_chunk_args, build_thumbnail_frame_args,
-    concat_chunks_with_verified_fallback, probe_media_sync, validate_full_decode_sync,
-    AssStyleConfig, OverlayChunkPlan, SubtitleCue, WatermarkEngine,
+    build_ass_subtitles, build_final_overlays_args, build_overlay_chunk_args,
+    build_thumbnail_frame_args, concat_chunks_with_verified_fallback, probe_media_sync,
+    validate_full_decode_sync, AssStyleConfig, FinalOverlayPlan, OverlayChunkPlan, SubtitleCue,
+    WatermarkEngine,
 };
 
 #[derive(Debug, Clone)]
@@ -195,8 +196,76 @@ impl MediaWorkerExecutor {
                     .collect();
                 if !cues.is_empty() {
                     let ass_file = staging.join("subs.ass");
-                    let ass_text =
-                        build_ass_subtitles(&cues, width, height, &AssStyleConfig::default());
+                    let mut style = AssStyleConfig::default();
+                    let scale_v = height as f64 / 1080.0;
+                    let rc = ctx.task.payload.get("render_config");
+                    let sub = rc.and_then(|r| r.get("subtitle"));
+                    let raw_font_size = sub
+                        .and_then(|s| s.get("font_size"))
+                        .and_then(Value::as_u64)
+                        .unwrap_or(32);
+                    style.font_size = (((raw_font_size as f64) * scale_v).round() as u32).max(16);
+                    let plain = sub
+                        .and_then(|s| s.get("plain"))
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true);
+                    if let Some(f) = sub.and_then(|s| s.get("font_family")).and_then(Value::as_str) {
+                        if !f.trim().is_empty() {
+                            style.font_family = f.trim().to_string();
+                        }
+                    }
+                    if plain {
+                        style.primary_color = "#FFFFFF".into();
+                        style.outline_width = 0;
+                        style.shadow = 0;
+                    } else {
+                        if let Some(c) = sub
+                            .and_then(|s| s.get("primary_color").or_else(|| s.get("font_color")))
+                            .and_then(Value::as_str)
+                        {
+                            if c.starts_with('#') && c.len() == 7 {
+                                style.primary_color = c.to_string();
+                            }
+                        }
+                        if let Some(c) = sub.and_then(|s| s.get("outline_color")).and_then(Value::as_str) {
+                            if c.starts_with('#') && c.len() == 7 {
+                                style.outline_color = c.to_string();
+                            }
+                        }
+                        let raw_outline = sub
+                            .and_then(|s| s.get("outline_width"))
+                            .and_then(Value::as_f64)
+                            .unwrap_or(2.0);
+                        style.outline_width = if raw_outline > 2.0 {
+                            ((raw_outline * scale_v).round() as u32).max(2)
+                        } else {
+                            ((style.font_size as f64 * 0.28).round() as u32).max(3)
+                        };
+                        style.shadow = 0;
+                    }
+                    let raw_margin_v = sub
+                        .and_then(|s| s.get("margin_v"))
+                        .and_then(Value::as_u64)
+                        .unwrap_or(50);
+                    let mut margin_v = (((raw_margin_v as f64) * scale_v).round() as u32).max(35);
+                    if let Some(ai) = rc.and_then(|r| r.get("ai_badge")) {
+                        if ai.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
+                            let bar_h = ai
+                                .get("bar_height")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(34);
+                            let margin_y = ai
+                                .get("margin_y")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(18);
+                            margin_v = margin_v.max((bar_h + margin_y + 10) as u32);
+                        }
+                    }
+                    style.margin_v = margin_v;
+                    if let Some(b) = sub.and_then(|s| s.get("bold")).and_then(Value::as_bool) {
+                        style.bold = b;
+                    }
+                    let ass_text = build_ass_subtitles(&cues, width, height, &style);
                     fs::write(&ass_file, ass_text).map_err(|e| WorkerExecError::Permanent {
                         code: "io_error",
                         msg: e.to_string(),
@@ -223,22 +292,39 @@ impl MediaWorkerExecutor {
             "libx264".to_string()
         };
 
-        let blur_regions: Vec<crate::WatermarkRegion> = ctx
-            .task
-            .payload
-            .get("blur_regions")
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-            .unwrap_or_default();
-        let watermark_engine: WatermarkEngine = ctx
-            .task
-            .payload
-            .get("watermark_engine")
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-            .unwrap_or(if blur_regions.is_empty() {
-                WatermarkEngine::Skip
-            } else {
-                WatermarkEngine::Boxblur
-            });
+        let rc = ctx.task.payload.get("render_config");
+        let remove_watermark = rc
+            .and_then(|v| v.get("remove_watermark"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let zoom = rc
+            .and_then(|v| v.get("zoom"))
+            .and_then(Value::as_f64)
+            .filter(|z| z.is_finite())
+            .map(|z| z.clamp(1.0, 3.0) as f32)
+            .unwrap_or(1.0);
+        let flip = rc
+            .and_then(|v| v.get("flip"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let blur_regions: Vec<crate::WatermarkRegion> = if remove_watermark {
+            ctx.task
+                .payload
+                .get("blur_regions")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default()
+        } else {
+            vec![]
+        };
+        let watermark_engine: WatermarkEngine = if !remove_watermark || blur_regions.is_empty() {
+            WatermarkEngine::Skip
+        } else {
+            ctx.task
+                .payload
+                .get("watermark_engine")
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or(WatermarkEngine::Boxblur)
+        };
         let plan = OverlayChunkPlan {
             source_video: src_path.to_string_lossy().into_owned(),
             output_path: pending.to_string_lossy().into_owned(),
@@ -256,6 +342,8 @@ impl MediaWorkerExecutor {
             threads: self.cfg.threads,
             duck_db: -20.0,
             speech_intervals_ms: vec![],
+            zoom,
+            flip,
         };
 
         let args = build_overlay_chunk_args(&plan);
@@ -373,6 +461,10 @@ impl MediaWorkerExecutor {
 
         if ctx.task.payload["workflow_mode"].as_str() == Some("tts_dubbed") {
             self.mux_dubbed_audio(ctx, &staging, &concat_only, &pending)
+                .await?;
+        }
+        if let Some(rc) = ctx.task.payload.get("render_config") {
+            self.apply_final_overlays(ctx, &staging, &pending, rc)
                 .await?;
         }
 
@@ -640,6 +732,11 @@ impl MediaWorkerExecutor {
             "0:v:0".into(),
             "-map".into(),
             "[aout]".into(),
+            "-dn".into(),
+            "-map_metadata".into(),
+            "-1".into(),
+            "-map_chapters".into(),
+            "-1".into(),
             "-c:v".into(),
             "copy".into(),
             "-c:a".into(),
@@ -656,6 +753,249 @@ impl MediaWorkerExecutor {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &refs, staging, 16 * 1024)
             .await?;
+        Ok(())
+    }
+
+    fn resolve_asset_file(&self, rel: &str) -> Option<String> {
+        let rel = rel.trim();
+        if rel.is_empty() || rel.contains("..") {
+            return None;
+        }
+        let deploy_root = self.cfg.workspace_root.parent().unwrap_or(&self.cfg.workspace_root);
+        let p = deploy_root.join(rel);
+        p.is_file().then(|| p.to_string_lossy().into_owned())
+    }
+
+    async fn apply_final_overlays(
+        &self,
+        ctx: &TaskContext,
+        staging: &Path,
+        pending: &Path,
+        rc: &Value,
+    ) -> Result<(), WorkerExecError> {
+        let logo_cfg = rc.get("logo");
+        let logo_path = if logo_cfg
+            .and_then(|v| v.get("enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            self.resolve_asset_file(
+                logo_cfg
+                    .and_then(|v| v.get("path"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("data/assets/logo.png"),
+            )
+        } else {
+            None
+        };
+
+        let sticker_cfg = rc.get("sticker");
+        let sticker_enabled = sticker_cfg
+            .and_then(|v| v.get("enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            && sticker_cfg
+                .and_then(|v| v.get("mode"))
+                .and_then(Value::as_str)
+                .unwrap_or("sprite_trucks")
+                == "sprite_trucks";
+        let truck_sprite_path = if sticker_enabled {
+            self.resolve_asset_file(
+                sticker_cfg
+                    .and_then(|v| v.get("path"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("data/assets/truck_sprite.png"),
+            )
+        } else {
+            None
+        };
+
+        let ai_cfg = rc.get("ai_badge");
+        let ai_badge_enabled = ai_cfg
+            .and_then(|v| v.get("enabled"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let final_speed = rc
+            .get("final_speed")
+            .and_then(Value::as_f64)
+            .filter(|s| s.is_finite())
+            .map(|s| s.clamp(0.5, 2.0) as f32)
+            .unwrap_or(1.0);
+        let speed_changed = (final_speed - 1.0).abs() > 0.01;
+        if logo_path.is_none() && truck_sprite_path.is_none() && !ai_badge_enabled && !speed_changed
+        {
+            return Ok(());
+        }
+
+        let ffprobe = self.cfg.ffprobe_bin.clone();
+        let in_c = pending.to_path_buf();
+        let probe = tokio::task::spawn_blocking(move || probe_media_sync(&ffprobe, &in_c))
+            .await
+            .map_err(|e| WorkerExecError::Transient {
+                code: "join_error",
+                msg: e.to_string(),
+            })?
+            .map_err(|e| WorkerExecError::Permanent {
+                code: "ffprobe_failed",
+                msg: e.to_string(),
+            })?;
+        let (width, height) = probe
+            .video
+            .map(|v| (v.width.unwrap_or(1280), v.height.unwrap_or(720)))
+            .unwrap_or((1280, 720));
+        let sub_font_size = rc
+            .get("subtitle")
+            .and_then(|s| s.get("font_size"))
+            .and_then(Value::as_f64)
+            .unwrap_or(32.0);
+        let scaled_sticker_font = ((sub_font_size * height as f64 / 1080.0).round() as u32).max(16);
+        let sprite_ratio = sticker_cfg
+            .and_then(|v| v.get("sprite_height_font_ratio"))
+            .and_then(Value::as_f64)
+            .unwrap_or(1.88);
+        let truck_height_px =
+            ((scaled_sticker_font as f64 * sprite_ratio).round() as u32).max(18);
+        let logo_size_px = logo_cfg
+            .and_then(|v| v.get("size"))
+            .and_then(Value::as_u64)
+            .filter(|s| *s >= 2)
+            .map(|s| s as u32)
+            .unwrap_or_else(|| {
+                ((width as f64 * 0.145).round() as u32).clamp(210, 300)
+            });
+        let font_file = [
+            "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        ]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())
+        .map(str::to_string);
+
+        let mut acquired_gpu = false;
+        let encoder = if self.cfg.video_encoder == "h264_nvenc" {
+            match ctx
+                .acquire_gpu("nvenc", None, Some(ctx.task.lease_ttl_secs))
+                .await
+            {
+                Ok(_) => {
+                    acquired_gpu = true;
+                    "h264_nvenc".to_string()
+                }
+                Err(SdkError::GpuBusy(_)) => "libx264".to_string(),
+                Err(e) => return Err(e.into()),
+            }
+        } else {
+            "libx264".to_string()
+        };
+
+        let out_tmp = staging.join("output_overlay.mp4");
+        let plan = FinalOverlayPlan {
+            input_video: pending.to_string_lossy().into_owned(),
+            output_path: out_tmp.to_string_lossy().into_owned(),
+            video_width: width,
+            video_height: height,
+            video_encoder: encoder,
+            threads: self.cfg.threads,
+            logo_path,
+            logo_size_px,
+            logo_opacity: logo_cfg
+                .and_then(|v| v.get("opacity"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.85) as f32,
+            logo_margin_h: logo_cfg
+                .and_then(|v| v.get("margin_h"))
+                .and_then(Value::as_u64)
+                .unwrap_or(22) as u32,
+            logo_margin_v: logo_cfg
+                .and_then(|v| v.get("margin_v"))
+                .and_then(Value::as_u64)
+                .unwrap_or(20) as u32,
+            truck_sprite_path,
+            truck_count: sticker_cfg
+                .and_then(|v| v.get("sprite_count").or_else(|| v.get("count")))
+                .and_then(Value::as_u64)
+                .unwrap_or(4) as u32,
+            truck_spacing_secs: sticker_cfg
+                .and_then(|v| {
+                    v.get("sprite_spacing_seconds")
+                        .or_else(|| v.get("spacing_seconds"))
+                })
+                .and_then(Value::as_f64)
+                .unwrap_or(4.0) as f32,
+            truck_travel_secs: sticker_cfg
+                .and_then(|v| {
+                    v.get("sprite_travel_seconds")
+                        .or_else(|| v.get("travel_seconds"))
+                })
+                .and_then(Value::as_f64)
+                .unwrap_or(6.0) as f32,
+            truck_height_px,
+            ai_badge_enabled,
+            ai_badge_text: ai_cfg
+                .and_then(|v| v.get("text"))
+                .and_then(Value::as_str)
+                .unwrap_or("Nội dung được tạo bởi AI")
+                .to_string(),
+            ai_badge_label: ai_cfg
+                .and_then(|v| v.get("badge_text"))
+                .and_then(Value::as_str)
+                .unwrap_or("AI")
+                .to_string(),
+            ai_badge_color: ai_cfg
+                .and_then(|v| v.get("badge_color"))
+                .and_then(Value::as_str)
+                .unwrap_or("#0066FF")
+                .to_string(),
+            ai_badge_bar_height: ai_cfg
+                .and_then(|v| v.get("bar_height"))
+                .and_then(Value::as_u64)
+                .unwrap_or(34) as u32,
+            ai_badge_margin_x: ai_cfg
+                .and_then(|v| v.get("margin_x"))
+                .and_then(Value::as_u64)
+                .unwrap_or(18) as u32,
+            ai_badge_margin_y: ai_cfg
+                .and_then(|v| v.get("margin_y"))
+                .and_then(Value::as_u64)
+                .unwrap_or(18) as u32,
+            font_file,
+            final_speed,
+        };
+        let args = build_final_overlays_args(&plan);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let res = ctx
+            .run_with_heartbeat(
+                Duration::from_secs(5),
+                ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &refs, staging, 16 * 1024),
+            )
+            .await;
+        let final_res: Result<(), WorkerExecError> = match res {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(_)) if plan.video_encoder == "h264_nvenc" => {
+                let mut cpu = plan;
+                cpu.video_encoder = "libx264".into();
+                let cpu_args = build_final_overlays_args(&cpu);
+                let cpu_refs: Vec<&str> = cpu_args.iter().map(String::as_str).collect();
+                ctx.run_with_heartbeat(
+                    Duration::from_secs(5),
+                    ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &cpu_refs, staging, 16 * 1024),
+                )
+                .await?
+                .map(|_| ())
+                .map_err(WorkerExecError::from)
+            }
+            Ok(Err(e)) => Err(WorkerExecError::from(e)),
+            Err(e) => Err(WorkerExecError::from(e)),
+        };
+        if acquired_gpu {
+            let _ = ctx.release_gpu().await;
+        }
+        final_res?;
+        fs::rename(&out_tmp, pending).map_err(|e| WorkerExecError::Permanent {
+            code: "io_error",
+            msg: format!("replace final overlay output: {e}"),
+        })?;
         Ok(())
     }
 

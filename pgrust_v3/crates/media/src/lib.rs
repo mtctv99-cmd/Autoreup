@@ -11,10 +11,10 @@ pub use ffprobe::{
     MediaStreamInfo, ProbeError,
 };
 pub use filter_graph::{
-    build_ass_subtitles, build_final_concat_args, build_overlay_chunk_args,
-    build_thumbnail_frame_args, concat_chunks_with_verified_fallback,
-    render_chunk_with_nvenc_fallback, AssStyleConfig, ConcatOutcome, OverlayChunkPlan,
-    RenderOutcome, SubtitleCue,
+    build_ass_subtitles, build_final_concat_args, build_final_overlays_args,
+    build_overlay_chunk_args, build_thumbnail_frame_args, concat_chunks_with_verified_fallback,
+    render_chunk_with_nvenc_fallback, AssStyleConfig, ConcatOutcome, FinalOverlayPlan,
+    OverlayChunkPlan, RenderOutcome, SubtitleCue,
 };
 pub use stt_timeline::{merge_overlap_segments, SttSegment};
 pub use watermark::{coalesce_blur_regions, WatermarkEngine, WatermarkPlan, WatermarkRegion};

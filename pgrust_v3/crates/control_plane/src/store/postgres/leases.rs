@@ -21,7 +21,188 @@ pub(super) struct LeaseInfo {
     pub(super) job_revision: Option<i64>,
 }
 
+fn legacy_default_render_config() -> Value {
+    json!({
+        "zoom": 1.0,
+        "platform_zoom": {
+            "youtube": 1.35,
+            "tiktok": 1.0,
+            "facebook": 1.0
+        },
+        "flip": false,
+        "remove_sub": false,
+        "remove_watermark": true,
+        "final_speed": 1.0,
+        "logo": {
+            "enabled": true,
+            "path": "data/assets/logo.png",
+            "scale": 0.28,
+            "opacity": 0.85,
+            "margin_h": 22,
+            "margin_v": 20
+        },
+        "sticker": {
+            "enabled": true,
+            "mode": "sprite_trucks",
+            "path": "data/assets/truck_sprite.png",
+            "sprite_count": 4,
+            "sprite_spacing_seconds": 4.0,
+            "sprite_travel_seconds": 6.0,
+            "sprite_height_font_ratio": 1.88,
+            "margin": 0
+        },
+        "ai_badge": {
+            "enabled": true,
+            "text": "Nội dung được tạo bởi AI",
+            "badge_text": "AI",
+            "badge_color": "#0066FF",
+            "bar_height": 34,
+            "margin_x": 18,
+            "margin_y": 18
+        },
+        "subtitle": {
+            "font_family": "Arial",
+            "font_size": 32,
+            "plain": true,
+            "primary_color": "#FFFFFF",
+            "outline_color": "#000000",
+            "outline_width": 2,
+            "shadow": 2,
+            "margin_v": 50,
+            "bold": true
+        }
+    })
+}
+
+fn deep_merge_json(base: &mut Value, overlay: &Value) {
+    if let (Some(b), Some(o)) = (base.as_object_mut(), overlay.as_object()) {
+        for (k, v) in o {
+            if v.is_object() {
+                if let Some(existing) = b.get_mut(k).filter(|e| e.is_object()) {
+                    deep_merge_json(existing, v);
+                    continue;
+                }
+            }
+            b.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+fn parse_opt_f64(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::Number(n) => n.as_f64().filter(|f| f.is_finite()),
+        Value::String(s) => s.trim().parse::<f64>().ok().filter(|f| f.is_finite()),
+        _ => None,
+    }
+}
+
+fn parse_opt_bool(v: Option<&Value>) -> Option<bool> {
+    match v? {
+        Value::Bool(b) => Some(*b),
+        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "true" | "1" | "yes" => Some(true),
+            "false" | "0" | "no" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn resolve_render_config_for_channel(
+    defaults: Option<&Value>,
+    platform: Option<&str>,
+    channel_cfg: Option<&Value>,
+) -> Value {
+    let mut out = legacy_default_render_config();
+    if let Some(user_rc) = defaults {
+        deep_merge_json(&mut out, user_rc);
+    }
+    if let Some(plat) = platform.map(|s| s.trim().to_ascii_lowercase()) {
+        if let Some(pz) = out
+            .get("platform_zoom")
+            .and_then(|m| m.get(&plat))
+            .and_then(Value::as_f64)
+            .filter(|z| z.is_finite() && (1.0..=3.0).contains(z))
+        {
+            out["zoom"] = json!(pz);
+        }
+    }
+    if let Some(cfg) = channel_cfg {
+        if let Some(z) = parse_opt_f64(cfg.get("zoom")).filter(|z| (1.0..=3.0).contains(z)) {
+            out["zoom"] = json!(z);
+        }
+        if let Some(f) = parse_opt_bool(cfg.get("flip")) {
+            out["flip"] = json!(f);
+        }
+        if let Some(rs) = parse_opt_bool(cfg.get("remove_sub")) {
+            out["remove_sub"] = json!(rs);
+        }
+        if let Some(rw) = parse_opt_bool(cfg.get("remove_watermark")) {
+            out["remove_watermark"] = json!(rw);
+        }
+        if let Some(sp) = parse_opt_f64(cfg.get("final_speed")).filter(|s| (0.5..=2.0).contains(s)) {
+            out["final_speed"] = json!(sp);
+        }
+    }
+    out
+}
+
 impl PgStore {
+    async fn resolve_render_config_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        job: &sqlx::postgres::PgRow,
+        config: &Value,
+        language: &str,
+    ) -> Result<Value, StoreError> {
+        let user_rc = config
+            .get("settings")
+            .and_then(|s| s.get("defaults"))
+            .and_then(|d| d.get("render_config"));
+        let channels: Vec<String> = job
+            .try_get::<Option<Value>, _>("target_channels")
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
+        if channels.is_empty() {
+            return Ok(resolve_render_config_for_channel(user_rc, None, None));
+        }
+        let rows = sqlx::query(
+            "SELECT profile_id, platform, config FROM browser_profiles WHERE profile_id = ANY($1) ORDER BY profile_id",
+        )
+        .bind(&channels)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(map_err)?;
+        let lang_lower = language.trim().to_ascii_lowercase();
+        let chosen = rows
+            .iter()
+            .find(|r| {
+                r.try_get::<Value, _>("config")
+                    .ok()
+                    .and_then(|c| {
+                        c.get("language")
+                            .and_then(Value::as_str)
+                            .map(str::to_ascii_lowercase)
+                    })
+                    .as_deref()
+                    == Some(lang_lower.as_str())
+            })
+            .or_else(|| rows.first());
+        match chosen {
+            Some(row) => {
+                let plat: String = row.try_get("platform").map_err(map_err)?;
+                let cfg: Value = row.try_get("config").map_err(map_err)?;
+                Ok(resolve_render_config_for_channel(
+                    user_rc,
+                    Some(&plat),
+                    Some(&cfg),
+                ))
+            }
+            None => Ok(resolve_render_config_for_channel(user_rc, None, None)),
+        }
+    }
+
     pub(super) async fn verify_lease_tx(
         tx: &mut Transaction<'_, Postgres>,
         task_id: u64,
@@ -462,6 +643,11 @@ impl PgStore {
                     {
                         payload["series_concat"] = series;
                     }
+                }
+                if matches!(stage, PipelineStage::OverlayChunk | PipelineStage::FinalConcat) {
+                    payload["render_config"] =
+                        Self::resolve_render_config_tx(&mut tx, job, &payload["config"], &language)
+                            .await?;
                 }
             }
             let expires_at_ms: i64 = lease_row.try_get("expires_at_ms").map_err(map_err)?;
