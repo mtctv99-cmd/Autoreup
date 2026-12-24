@@ -14,6 +14,91 @@ use crate::{
     AssStyleConfig, OverlayChunkPlan, SubtitleCue, WatermarkEngine,
 };
 
+#[derive(Debug, Clone)]
+struct SeriesEpisodePlan {
+    path: Option<String>,
+    current: bool,
+}
+
+#[derive(Debug, Clone)]
+struct SeriesConcatPlan {
+    output_path: String,
+    episodes: Vec<SeriesEpisodePlan>,
+    series_artifacts: Value,
+}
+
+fn series_invalid(msg: impl Into<String>) -> WorkerExecError {
+    WorkerExecError::Permanent {
+        code: "series_concat_invalid",
+        msg: msg.into(),
+    }
+}
+
+fn parse_series_concat_plan(payload: &Value) -> Result<Option<SeriesConcatPlan>, WorkerExecError> {
+    let Some(value) = payload.get("series_concat") else {
+        return Ok(None);
+    };
+    if !value.is_object() {
+        return Ok(None);
+    }
+    let output_path = value
+        .get("output_path")
+        .and_then(Value::as_str)
+        .filter(|path| !path.is_empty())
+        .ok_or_else(|| series_invalid("series_concat output_path is required"))?
+        .to_owned();
+    let raw_episodes = value
+        .get("episodes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| series_invalid("series_concat episodes is required"))?;
+    if raw_episodes.is_empty() {
+        return Err(series_invalid("series_concat episodes cannot be empty"));
+    }
+    let series_artifacts = value
+        .get("series_artifacts")
+        .cloned()
+        .ok_or_else(|| series_invalid("series_concat series_artifacts is required"))?;
+    if !series_artifacts.is_array() {
+        return Err(series_invalid(
+            "series_concat series_artifacts must be an array",
+        ));
+    }
+    let mut episodes = Vec::with_capacity(raw_episodes.len());
+    let mut current_count = 0usize;
+    for raw in raw_episodes {
+        let episode_obj = raw
+            .as_object()
+            .ok_or_else(|| series_invalid("series_concat episode must be an object"))?;
+        let current = episode_obj
+            .get("current")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let path = match episode_obj.get("path") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(path)) if !path.is_empty() => Some(path.clone()),
+            Some(Value::String(_)) if current => None,
+            Some(Value::String(_)) => return Err(series_invalid("episode path cannot be empty")),
+            Some(_) => return Err(series_invalid("episode path must be a string")),
+        };
+        if current {
+            current_count += 1;
+        } else if path.is_none() {
+            return Err(series_invalid("non-current episode is missing path"));
+        }
+        episodes.push(SeriesEpisodePlan { path, current });
+    }
+    if current_count != 1 {
+        return Err(series_invalid(
+            "series_concat requires exactly one current episode",
+        ));
+    }
+    Ok(Some(SeriesConcatPlan {
+        output_path,
+        episodes,
+        series_artifacts,
+    }))
+}
+
 impl MediaWorkerExecutor {
     pub(super) async fn run_overlay_chunk(
         &self,
@@ -304,7 +389,123 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             })?;
         Self::finalize_file(ctx, &pending, &final_path, &staging)?;
+        if let Some(plan) = parse_series_concat_plan(&ctx.task.payload)? {
+            let full_series_path = self.run_series_concat(ctx, plan, &final_path).await?;
+            return Ok(json!({
+                "kind": "finalized",
+                "path": rel,
+                "full_series_path": full_series_path,
+            }));
+        }
         Ok(json!({ "kind": "finalized", "path": rel }))
+    }
+
+    async fn run_series_concat(
+        &self,
+        ctx: &TaskContext,
+        plan: SeriesConcatPlan,
+        final_path: &Path,
+    ) -> Result<String, WorkerExecError> {
+        let mut inputs = Vec::with_capacity(plan.episodes.len());
+        for episode in &plan.episodes {
+            if episode.current {
+                inputs.push(final_path.to_path_buf());
+            } else {
+                let path = episode
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| series_invalid("segment episode path missing"))?;
+                inputs.push(self.verify_artifact(path, Some(&plan.series_artifacts))?);
+            }
+        }
+        if inputs.is_empty() {
+            return Err(series_invalid("series_concat has no inputs"));
+        }
+        let target = self.safe_rel(&self.cfg.workspace_root, &plan.output_path, true)?;
+        let filename = target
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| series_invalid("invalid series output filename"))?;
+        let temp = target.with_file_name(format!(
+            ".{filename}.{}.{}.tmp.mp4",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        let manifest = self.cfg.workspace_root.join(format!(
+            ".concat_series_{}_{}.ffconcat",
+            ctx.task.task_id,
+            uuid::Uuid::new_v4().simple()
+        ));
+
+        let ffmpeg = self.cfg.ffmpeg_bin.clone();
+        let ffprobe = self.cfg.ffprobe_bin.clone();
+        let threads = self.cfg.threads;
+        let temp_c = temp.clone();
+        let manifest_c = manifest.clone();
+        let concat_res = ctx
+            .run_with_heartbeat(Duration::from_secs(5), async move {
+                tokio::task::spawn_blocking(move || -> Result<(), String> {
+                    if inputs.len() == 1 {
+                        fs::copy(&inputs[0], &temp_c).map_err(|e| format!("copy episode: {e}"))?;
+                        validate_full_decode_sync(&ffmpeg, &temp_c).map_err(|e| e.to_string())
+                    } else {
+                        let refs: Vec<&Path> = inputs.iter().map(PathBuf::as_path).collect();
+                        concat_chunks_with_verified_fallback(
+                            &ffmpeg,
+                            &ffprobe,
+                            &refs,
+                            &manifest_c,
+                            &temp_c,
+                            threads,
+                        )
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                    }
+                })
+                .await
+                .map_err(|e| format!("join error: {e}"))?
+            })
+            .await;
+        let _ = fs::remove_file(&manifest);
+        match concat_res {
+            Ok(Ok(())) => {}
+            Ok(Err(msg)) => {
+                let _ = fs::remove_file(&temp);
+                return Err(WorkerExecError::Transient {
+                    code: "series_concat_failed",
+                    msg,
+                });
+            }
+            Err(err) => {
+                let _ = fs::remove_file(&temp);
+                return Err(err.into());
+            }
+        }
+        let size = match fs::metadata(&temp) {
+            Ok(meta) => meta.len(),
+            Err(err) => {
+                let _ = fs::remove_file(&temp);
+                return Err(WorkerExecError::Transient {
+                    code: "series_concat_failed",
+                    msg: format!("series output missing: {err}"),
+                });
+            }
+        };
+        if size == 0 {
+            let _ = fs::remove_file(&temp);
+            return Err(WorkerExecError::Transient {
+                code: "series_concat_failed",
+                msg: "series concat produced an empty file".into(),
+            });
+        }
+        if let Err(err) = fs::rename(&temp, &target) {
+            let _ = fs::remove_file(&temp);
+            return Err(WorkerExecError::Transient {
+                code: "series_concat_failed",
+                msg: format!("rename series output: {err}"),
+            });
+        }
+        Ok(plan.output_path)
     }
 
     async fn mux_dubbed_audio(
@@ -483,5 +684,81 @@ impl MediaWorkerExecutor {
             .await?;
         Self::finalize_file(ctx, &pending, &final_path, &staging)?;
         Ok(json!({ "kind": "thumbnail", "path": rel }))
+    }
+}
+
+#[cfg(test)]
+mod series_concat_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn parses_series_concat_plan_in_episode_order() {
+        let plan = parse_series_concat_plan(&json!({
+            "series_concat": {
+                "output_path": "series/sf-abc/sf-abc_full_series.mp4",
+                "episodes": [
+                    {"episode_number": 1, "path": "attempts/1/0/opaque/output.mp4", "current": false},
+                    {"episode_number": 2, "path": null, "current": true}
+                ],
+                "series_artifacts": [{
+                    "path": "attempts/1/0/opaque/output.mp4",
+                    "size_bytes": 12,
+                    "sha256": "abc"
+                }]
+            }
+        }))
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            plan.output_path,
+            "series/sf-abc/sf-abc_full_series.mp4"
+        );
+        assert_eq!(plan.episodes.len(), 2);
+        assert_eq!(
+            plan.episodes[0].path.as_deref(),
+            Some("attempts/1/0/opaque/output.mp4")
+        );
+        assert!(!plan.episodes[0].current);
+        assert!(plan.episodes[1].current);
+        assert_eq!(plan.series_artifacts.as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn ignores_absent_or_non_object_series_concat() {
+        assert!(parse_series_concat_plan(&json!({})).unwrap().is_none());
+        assert!(parse_series_concat_plan(&json!({"series_concat": null}))
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn rejects_malformed_series_concat() {
+        let invalid = [
+            json!({"series_concat": {"episodes": [], "series_artifacts": []}}),
+            json!({"series_concat": {
+                "output_path": "series/a/a.mp4",
+                "episodes": [{"path": "ep.mp4", "current": false}],
+                "series_artifacts": []
+            }}),
+            json!({"series_concat": {
+                "output_path": "series/a/a.mp4",
+                "episodes": [
+                    {"path": "a.mp4", "current": true},
+                    {"path": "b.mp4", "current": true}
+                ],
+                "series_artifacts": []
+            }}),
+            json!({"series_concat": {
+                "output_path": "series/a/a.mp4",
+                "episodes": [{"path": "a.mp4", "current": false}],
+                "series_artifacts": "not-array"
+            }}),
+        ];
+        for payload in invalid {
+            let err = parse_series_concat_plan(&payload).unwrap_err();
+            assert_eq!(err.code_str(), "series_concat_invalid");
+        }
     }
 }

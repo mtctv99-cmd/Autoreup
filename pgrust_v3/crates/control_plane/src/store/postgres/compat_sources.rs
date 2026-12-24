@@ -114,9 +114,28 @@ impl PgStore {
             } else {
                 title
             };
-            let full_paths = full_series
-                .map(|p| json!({ "vi": p }))
-                .unwrap_or_else(|| json!({}));
+            let mut full_paths = serde_json::Map::new();
+            let language_paths = sqlx::query(
+                "SELECT DISTINCT l.language, l.full_series_rel_path FROM job_language_states l 
+                 JOIN jobs j USING (job_id) WHERE j.series_key = $1 
+                   AND l.full_series_rel_path IS NOT NULL AND l.full_series_rel_path <> ''",
+            )
+            .bind(&id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_err)?;
+            for row in language_paths {
+                let language: String = row.try_get("language").map_err(map_err)?;
+                let path: String = row.try_get("full_series_rel_path").map_err(map_err)?;
+                full_paths.insert(language, Value::String(path));
+            }
+            let full_paths = if full_paths.is_empty() {
+                full_series
+                    .map(|p| json!({ "vi": p }))
+                    .unwrap_or_else(|| json!({}))
+            } else {
+                Value::Object(full_paths)
+            };
             out.push(json!({
                 "id": id,
                 "url": url,
@@ -466,6 +485,7 @@ impl PgStore {
             "target_channels": target_channels,
             "voice_id": voice_id,
             "excluded_episodes": excluded_episodes,
+            "intro_trim_seconds": intro_trim_seconds,
             "name": name,
         });
         let mut tx = self.pool.begin().await.map_err(map_err)?;

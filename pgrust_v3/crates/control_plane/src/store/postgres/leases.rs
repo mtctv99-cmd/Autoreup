@@ -325,6 +325,9 @@ impl PgStore {
             {
                 continue;
             }
+            if !Self::series_final_concat_gate_tx(&mut tx, id, &job_id, stage, &language).await? {
+                continue;
+            }
             let mode = GraphJob::mode_from_row(job)?;
             let config_id: Option<i64> = job.try_get("config_version_id").map_err(map_err)?;
             let config = match config_id {
@@ -452,6 +455,13 @@ impl PgStore {
                     local_graph::output_path(stage, id as u64, task_revision as u64, lease_id, mode)
                 {
                     payload["output_path"] = Value::String(path);
+                }
+                if stage == PipelineStage::FinalConcat && self.artifact_root.is_some() {
+                    if let Some(series) =
+                        self.series_concat_payload_tx(&mut tx, &job_id, &language).await?
+                    {
+                        payload["series_concat"] = series;
+                    }
                 }
             }
             let expires_at_ms: i64 = lease_row.try_get("expires_at_ms").map_err(map_err)?;

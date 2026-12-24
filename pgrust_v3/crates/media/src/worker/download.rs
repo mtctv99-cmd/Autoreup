@@ -191,6 +191,17 @@ pub(super) fn validate_download_url(
     Ok(())
 }
 
+pub(super) fn payload_intro_trim_seconds(payload: &Value) -> f64 {
+    payload
+        .get("intro_trim_seconds")
+        .and_then(|v| {
+            v.as_f64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+        })
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(0.0)
+}
+
 fn find_downloaded_media(staging: &Path, pending: &Path) -> Option<std::path::PathBuf> {
     if pending.is_file() {
         return Some(pending.to_path_buf());
@@ -394,6 +405,96 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             })?;
         }
+        let intro_trim = payload_intro_trim_seconds(&ctx.task.payload);
+        if intro_trim > 0.0 {
+            let trimmed = staging.join("trimmed.mp4");
+            let trimmed_s = trimmed.to_string_lossy().into_owned();
+            let trim_s = format!("{intro_trim:.3}");
+            let threads_s = self.cfg.threads.max(1).to_string();
+            let args = [
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-xerror",
+                "-ss",
+                trim_s.as_str(),
+                "-i",
+                pending_s.as_str(),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-threads:v",
+                threads_s.as_str(),
+                "-c:a",
+                "aac",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-movflags",
+                "+faststart",
+                "-y",
+                trimmed_s.as_str(),
+            ];
+            let run = ctx
+                .run_with_heartbeat(
+                    std::time::Duration::from_secs(5),
+                    ctx.run_command_guarded(
+                        &self.cfg.ffmpeg_bin,
+                        &args,
+                        &staging,
+                        64 * 1024,
+                    ),
+                )
+                .await;
+            let trim_err = match run {
+                Ok(Ok(_)) => None,
+                Ok(Err(e)) => Some(e.to_string()),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(msg) = trim_err {
+                let _ = fs::remove_file(&trimmed);
+                return Err(WorkerExecError::Permanent {
+                    code: "intro_trim_failed",
+                    msg,
+                });
+            }
+            let trimmed_len = match fs::metadata(&trimmed) {
+                Ok(meta) => meta.len(),
+                Err(e) => {
+                    let _ = fs::remove_file(&trimmed);
+                    return Err(WorkerExecError::Permanent {
+                        code: "intro_trim_failed",
+                        msg: format!("trimmed output missing: {e}"),
+                    });
+                }
+            };
+            if trimmed_len == 0 {
+                let _ = fs::remove_file(&trimmed);
+                return Err(WorkerExecError::Permanent {
+                    code: "intro_trim_failed",
+                    msg: "ffmpeg produced empty trimmed output".into(),
+                });
+            }
+            if pending.exists() {
+                fs::remove_file(&pending).map_err(|e| WorkerExecError::Permanent {
+                    code: "intro_trim_failed",
+                    msg: format!("replace pending output: {e}"),
+                })?;
+            }
+            fs::rename(&trimmed, &pending).map_err(|e| WorkerExecError::Permanent {
+                code: "intro_trim_failed",
+                msg: format!("install trimmed output: {e}"),
+            })?;
+        }
         let size = fs::metadata(&pending)
             .map_err(|e| WorkerExecError::Permanent {
                 code: "missing_output",
@@ -455,5 +556,34 @@ async fn spawn_tool(
     {
         Ok(_) => Ok(()),
         Err(e) => Err(WorkerExecError::from(e)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn payload_intro_trim_seconds_parses_supported_values() {
+        assert_eq!(payload_intro_trim_seconds(&json!({})), 0.0);
+        assert_eq!(
+            payload_intro_trim_seconds(&json!({ "intro_trim_seconds": 0 })),
+            0.0
+        );
+        assert_eq!(
+            payload_intro_trim_seconds(&json!({ "intro_trim_seconds": 12.5 })),
+            12.5
+        );
+        assert_eq!(
+            payload_intro_trim_seconds(&json!({ "intro_trim_seconds": " 7.25 " })),
+            7.25
+        );
+        for bad in [json!(-1), json!("NaN"), json!("inf"), json!("abc"), json!(null)] {
+            assert_eq!(
+                payload_intro_trim_seconds(&json!({ "intro_trim_seconds": bad })),
+                0.0
+            );
+        }
     }
 }

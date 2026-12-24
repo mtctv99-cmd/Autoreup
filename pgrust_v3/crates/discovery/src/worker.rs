@@ -151,6 +151,16 @@ fn configured_string(config: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn configured_intro_trim_seconds(config: &Value) -> f64 {
+    let raw = config.get("intro_trim_seconds").and_then(|v| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+    });
+    raw.filter(|v| v.is_finite() && *v >= 0.0)
+        .map(|v| v.min(86_400.0))
+        .unwrap_or(0.0)
+}
+
 fn configured_series_title_reuse(config: &Value) -> bool {
     config
         .get("series_title_reuse")
@@ -196,6 +206,7 @@ pub fn build_create_job_body(
         "source_id": cursor.source_id,
         "episode_number": item.episode_number,
         "subtitle_policy": subtitle_policy,
+        "intro_trim_seconds": configured_intro_trim_seconds(&cursor.config),
     })
 }
 
@@ -519,6 +530,29 @@ mod tests {
         assert_eq!(body["source_id"], "src_abc");
         assert!(body["episode_number"].is_null());
         assert_eq!(body["subtitle_policy"], "keep");
+        assert_eq!(body["intro_trim_seconds"], 0.0);
+    }
+
+    #[test]
+    fn build_create_job_body_sends_intro_trim_seconds() {
+        let cursor = test_cursor(json!({ "intro_trim_seconds": 12.5 }));
+        let item = test_item("keep", Some(1));
+        let body = build_create_job_body(&test_cfg(), &cursor, &item, "disc_trim", 1);
+        assert_eq!(body["intro_trim_seconds"], 12.5);
+
+        let string_cursor = test_cursor(json!({ "intro_trim_seconds": " 7.25 " }));
+        let body = build_create_job_body(&test_cfg(), &string_cursor, &item, "disc_trim2", 1);
+        assert_eq!(body["intro_trim_seconds"], 7.25);
+
+        for bad in [json!(-1.0), json!("nope"), json!(null), json!(true)] {
+            let bad_cursor = test_cursor(json!({ "intro_trim_seconds": bad }));
+            let body = build_create_job_body(&test_cfg(), &bad_cursor, &item, "disc_trim3", 1);
+            assert_eq!(body["intro_trim_seconds"], 0.0);
+        }
+
+        let default_cursor = test_cursor(json!({}));
+        let body = build_create_job_body(&test_cfg(), &default_cursor, &item, "disc_trim4", 1);
+        assert_eq!(body["intro_trim_seconds"], 0.0);
     }
 
     #[test]

@@ -119,6 +119,29 @@ impl PgStore {
         .await
         .map_err(map_err)?;
 
+        if info.stage == PipelineStage::FinalConcat {
+            if let Some(full_path) = artifacts
+                .get("full_series_path")
+                .and_then(Value::as_str)
+                .filter(|path| !path.is_empty())
+            {
+                domain::validate_relative_storage_key(full_path)
+                    .map_err(|err| StoreError::InvalidInput(err.to_string()))?;
+                if let Some(root) = self.artifact_root.clone() {
+                    let storage_key = full_path.to_owned();
+                    tokio::task::spawn_blocking(move || artifacts::inspect(&root, &storage_key))
+                        .await
+                        .map_err(|_| {
+                            StoreError::Unavailable(
+                                "series artifact verification interrupted".into(),
+                            )
+                        })??;
+                }
+                Self::persist_full_series_tx(&mut tx, &info.job_id, &info.language, full_path)
+                    .await?;
+            }
+        }
+
         sqlx::query(
             "UPDATE task_dependencies SET satisfied = true \
              WHERE depends_on_task_id = $1 AND NOT satisfied",

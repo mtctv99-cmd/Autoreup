@@ -77,8 +77,8 @@ impl PgStore {
 
         let intake_request = graph_v1.then(|| json!(&req));
         let inserted = sqlx::query(
-            "INSERT INTO jobs (job_id, source_url, title, target_languages, num_chunks, remaining_chunks, priority_boost, graph_v1, workflow_mode, intake_request, config_version_id, source_id, voice_id, target_channels, render_profile_id, series_key, episode_number, subtitle_policy, series_title_reuse) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT version_id FROM active_config WHERE $8 AND singleton), $11, $12, $13, $14, $15, $16, $17, $18) \
+            "INSERT INTO jobs (job_id, source_url, title, target_languages, num_chunks, remaining_chunks, priority_boost, graph_v1, workflow_mode, intake_request, config_version_id, source_id, voice_id, target_channels, render_profile_id, series_key, episode_number, subtitle_policy, series_title_reuse, intro_trim_seconds) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT version_id FROM active_config WHERE $8 AND singleton), $11, $12, $13, $14, $15, $16, $17, $18, $19) \
              ON CONFLICT (job_id) DO NOTHING",
         )
         .bind(&req.job_id)
@@ -99,6 +99,7 @@ impl PgStore {
         .bind(req.episode_number)
         .bind(subtitle_policy)
         .bind(req.series_title_reuse)
+        .bind(req.intro_trim_seconds)
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
@@ -139,6 +140,7 @@ impl PgStore {
                 lanes: &langs,
                 mode: req.workflow_mode,
                 voice_id: voice_id.as_deref(),
+                intro_trim_seconds: req.intro_trim_seconds,
             }
             .root();
             Self::insert_task_tx(&mut tx, &root).await?;
@@ -297,7 +299,7 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         job: &str,
     ) -> Result<sqlx::postgres::PgRow, StoreError> {
-        sqlx::query("SELECT job_id, source_url, title, source_language, target_languages, num_chunks, graph_v1, workflow_mode, voice_id FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE")
+        sqlx::query("SELECT job_id, source_url, title, source_language, target_languages, num_chunks, graph_v1, workflow_mode, voice_id, intro_trim_seconds FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE")
             .bind(job).fetch_optional(&mut **tx).await.map_err(map_err)?
             .ok_or_else(|| StoreError::NotFound(format!("job {job}")))
     }
@@ -306,7 +308,7 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         task: u64,
     ) -> Result<sqlx::postgres::PgRow, StoreError> {
-        sqlx::query("SELECT j.job_id, j.source_url, j.title, j.source_language, j.target_languages, j.num_chunks, j.graph_v1, j.workflow_mode, j.voice_id FROM jobs j JOIN stage_tasks t USING (job_id) WHERE t.id = $1 FOR NO KEY UPDATE OF j")
+        sqlx::query("SELECT j.job_id, j.source_url, j.title, j.source_language, j.target_languages, j.num_chunks, j.graph_v1, j.workflow_mode, j.voice_id, j.intro_trim_seconds FROM jobs j JOIN stage_tasks t USING (job_id) WHERE t.id = $1 FOR NO KEY UPDATE OF j")
             .bind(task as i64).fetch_optional(&mut **tx).await.map_err(map_err)?
             .ok_or_else(|| StoreError::NotFound(format!("task {task}")))
     }
@@ -366,6 +368,7 @@ pub(super) struct GraphJob {
     pub(super) lanes: Vec<String>,
     pub(super) mode: Option<WorkflowMode>,
     voice_id: Option<String>,
+    intro_trim_seconds: f64,
 }
 
 impl GraphJob {
@@ -398,6 +401,10 @@ impl GraphJob {
                 .map_err(map_err)?
                 .map(|voice| voice.trim().to_string())
                 .filter(|voice| !voice.is_empty()),
+            intro_trim_seconds: row
+                .try_get::<f64, _>("intro_trim_seconds")
+                .map_err(map_err)?
+                .max(0.0),
         })
     }
 
@@ -411,6 +418,7 @@ impl GraphJob {
             lanes: &self.lanes,
             mode: self.mode,
             voice_id: self.voice_id.as_deref(),
+            intro_trim_seconds: self.intro_trim_seconds,
         }
     }
 }

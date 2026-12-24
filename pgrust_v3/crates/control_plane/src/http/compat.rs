@@ -88,6 +88,18 @@ pub(super) struct V2CreateJobBody {
     render_profile_id: Option<String>,
     #[serde(default)]
     series_title_reuse: bool,
+    #[serde(default)]
+    intro_trim_seconds: Option<f64>,
+}
+
+fn validate_intro_trim(value: Option<f64>) -> Result<f64, StoreError> {
+    let trim = value.unwrap_or(0.0);
+    if !trim.is_finite() || !(0.0..=86_400.0).contains(&trim) {
+        return Err(StoreError::InvalidInput(
+            "invalid intro_trim_seconds (must be 0..=86400)".into(),
+        ));
+    }
+    Ok(trim)
 }
 
 fn trim_opt(
@@ -155,6 +167,7 @@ pub(super) async fn v2_create_job(
         subtitle_policy: trim_opt(body.subtitle_policy, "subtitle_policy", 64)?,
         render_profile_id: trim_opt(body.render_profile_id, "render_profile_id", 128)?,
         series_title_reuse: body.series_title_reuse,
+        intro_trim_seconds: validate_intro_trim(body.intro_trim_seconds)?,
     };
     let view = state.store.intake_local_job(req).await?;
     state.notify_work();

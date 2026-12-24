@@ -275,6 +275,7 @@ async fn t18_soak_60_jobs_concurrent_workers_complete_with_zero_stuck_leases() {
                 subtitle_policy: None,
                 render_profile_id: None,
                 series_title_reuse: false,
+                intro_trim_seconds: 0.0,
             })
             .await
             .unwrap();

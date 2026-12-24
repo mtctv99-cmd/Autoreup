@@ -34,10 +34,16 @@ pub struct CreateJobRequest {
     pub render_profile_id: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub series_title_reuse: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub intro_trim_seconds: f64,
 }
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_zero(value: &f64) -> bool {
+    *value == 0.0
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -10,6 +10,7 @@ mod queries;
 mod reaper;
 mod rollback;
 mod runtime_config;
+mod series;
 pub mod sql;
 
 use async_trait::async_trait;

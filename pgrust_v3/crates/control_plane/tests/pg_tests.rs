@@ -1256,6 +1256,7 @@ async fn pg_store_expired_lease_reaper_and_agent_controls() {
             subtitle_policy: None,
             render_profile_id: None,
             series_title_reuse: false,
+            intro_trim_seconds: 0.0,
             job_id: unique("pg-direct"),
             source_url: "https://example.com/direct".into(),
             title: "Direct".into(),
@@ -1294,6 +1295,7 @@ async fn pg_store_concurrent_claims_do_not_double_lease() {
             subtitle_policy: None,
             render_profile_id: None,
             series_title_reuse: false,
+            intro_trim_seconds: 0.0,
             job_id: job_id.clone(),
             source_url: "https://example.com/c".into(),
             title: "Concurrent".into(),
@@ -1397,6 +1399,7 @@ async fn pg_store_rollback_bumps_revisions_cancels_and_releases_gpu() {
             subtitle_policy: None,
             render_profile_id: None,
             series_title_reuse: false,
+            intro_trim_seconds: 0.0,
             job_id: job_id.clone(),
             source_url: "https://example.com/rb".into(),
             title: "PG Rollback".into(),
@@ -1673,6 +1676,7 @@ async fn pg_v2_migrations_and_contracts_roundtrip() {
             subtitle_policy: None,
             render_profile_id: None,
             series_title_reuse: false,
+            intro_trim_seconds: 0.0,
         })
         .await
         .unwrap();
@@ -1763,6 +1767,7 @@ async fn pg_concurrent_10_workers_claim_disjoint_tasks() {
                 subtitle_policy: None,
                 render_profile_id: None,
                 series_title_reuse: false,
+                intro_trim_seconds: 0.0,
             })
             .await
             .unwrap();
@@ -1831,6 +1836,7 @@ async fn pg_v2_orphan_gc_cancel_and_rate_limit_attempts() {
             subtitle_policy: None,
             render_profile_id: None,
             series_title_reuse: false,
+            intro_trim_seconds: 0.0,
         })
         .await
         .unwrap();
@@ -1988,6 +1994,7 @@ async fn doctor_diagnoses_and_heals_orphans_and_stuck_jobs() {
             subtitle_policy: None,
             render_profile_id: None,
             series_title_reuse: false,
+            intro_trim_seconds: 0.0,
         })
         .await
         .unwrap();

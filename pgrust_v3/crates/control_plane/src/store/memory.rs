@@ -340,6 +340,7 @@ impl JobRecord {
             lanes: &self.target_languages,
             mode: self.mode,
             voice_id: self.voice_id.as_deref(),
+            intro_trim_seconds: 0.0,
         }
     }
 }

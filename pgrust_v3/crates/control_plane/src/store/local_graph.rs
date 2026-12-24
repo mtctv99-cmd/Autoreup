@@ -19,6 +19,7 @@ pub(super) struct Graph<'a> {
     pub lanes: &'a [String],
     pub mode: Option<WorkflowMode>,
     pub voice_id: Option<&'a str>,
+    pub intro_trim_seconds: f64,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +82,8 @@ enum Output<'a> {
     },
     Finalized {
         path: &'a str,
+        #[serde(default)]
+        full_series_path: Option<&'a str>,
     },
     Thumbnail {
         path: &'a str,
@@ -197,8 +200,16 @@ pub(super) fn validate_output(
             }
         }
         (Thumbnail, Ok(Output::Thumbnail { path })) => real && expected.as_deref() == Some(path),
-        (OverlayChunk, Ok(Output::RenderedChunk { path }))
-        | (FinalConcat, Ok(Output::Finalized { path })) => expected.as_deref() == Some(path),
+        (OverlayChunk, Ok(Output::RenderedChunk { path })) => expected.as_deref() == Some(path),
+        (FinalConcat, Ok(Output::Finalized {
+            path,
+            full_series_path,
+        })) => {
+            expected.as_deref() == Some(path)
+                && full_series_path.is_none_or(|series| {
+                    domain::validate_relative_storage_key(series).is_ok()
+                })
+        }
         _ => false,
     };
     if !valid {
@@ -337,6 +348,7 @@ impl Graph<'_> {
                 json!({
                     "source_url": self.source,
                     "workflow_mode": self.mode,
+                    "intro_trim_seconds": self.intro_trim_seconds,
                 }),
             );
         }
@@ -816,6 +828,7 @@ mod tests {
             subtitle_policy: None,
             render_profile_id: None,
             series_title_reuse: false,
+            intro_trim_seconds: 0.0,
         }
     }
 
@@ -850,6 +863,7 @@ mod tests {
             lanes: &lanes,
             mode: Some(WorkflowMode::SubtitleOnly),
             voice_id: None,
+            intro_trim_seconds: 0.0,
         };
         let root = graph.root();
         assert_eq!(root.stage, Download);
@@ -890,6 +904,7 @@ mod tests {
             lanes: &lanes,
             mode: Some(WorkflowMode::SubtitleOnly),
             voice_id: None,
+            intro_trim_seconds: 0.0,
         };
         let probe = json!({
             "kind": "source_probed",
@@ -952,6 +967,7 @@ mod tests {
             lanes: &lanes,
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: None,
+            intro_trim_seconds: 0.0,
         };
         let tasks = vec![
             Task {
@@ -1049,6 +1065,7 @@ mod tests {
             lanes: &lanes,
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: Some("job-voice"),
+            intro_trim_seconds: 0.0,
         };
         assert_eq!(
             graph.tts("vi", 0, &tasks).unwrap().payload["voice_id"],
@@ -1071,6 +1088,7 @@ mod tests {
             lanes: &single,
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: Some("job-voice"),
+            intro_trim_seconds: 0.0,
         };
         assert_eq!(
             single_graph.tts("th", 0, &tasks).unwrap().payload["voice_id"],
