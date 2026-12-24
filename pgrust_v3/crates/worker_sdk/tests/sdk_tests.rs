@@ -97,6 +97,33 @@ async fn rust_worker_full_lifecycle_over_http() {
 }
 
 #[tokio::test]
+async fn rust_worker_runtime_config_uses_bearer_auth() {
+    async fn handler(headers: axum::http::HeaderMap) -> axum::Json<serde_json::Value> {
+        let auth = headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        axum::Json(json!({
+            "auth": auth,
+            "config_version_id": 7,
+            "translate": {"tiers": [{"model_id": "m"}]},
+        }))
+    }
+    let app = axum::Router::new().route("/internal/workers/runtime-config", axum::routing::get(handler));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+    let client =
+        ControlPlaneClient::new(format!("http://{addr}"), Some("test-token".into())).unwrap();
+    let cfg = client.runtime_config().await.unwrap();
+    assert_eq!(cfg["auth"], "Bearer test-token");
+    assert_eq!(cfg["config_version_id"], 7);
+    assert_eq!(cfg["translate"]["tiers"][0]["model_id"], "m");
+}
+
+#[tokio::test]
 async fn rust_worker_deadline_watchdog_and_gpu_busy() {
     let (base_url, store) = spawn_server().await;
     for (job_id, chunk) in [("deadline-job", 0), ("gpu-job-1", 0), ("gpu-job-2", 0)] {

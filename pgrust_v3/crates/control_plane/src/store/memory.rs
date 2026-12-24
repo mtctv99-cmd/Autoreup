@@ -114,6 +114,7 @@ impl InnerState {
                 PipelineSettings {
                     stt_profile: SttProfile::FunasrLocal,
                     render_threads: 1,
+                    extra: Default::default(),
                 },
             )],
             active_config_version_id: 1,

@@ -9,6 +9,7 @@ pub mod migrations;
 mod queries;
 mod reaper;
 mod rollback;
+mod runtime_config;
 pub mod sql;
 
 use async_trait::async_trait;
@@ -323,6 +324,9 @@ impl ControlPlaneStore for PgStore {
         target_version_id: Option<i64>,
     ) -> Result<ConfigSnapshot, StoreError> {
         self.rollback_config_pg(target_version_id).await
+    }
+    async fn runtime_config(&self) -> Result<serde_json::Value, StoreError> {
+        self.runtime_config_pg().await
     }
     async fn job_detail(&self, id: &str) -> Result<JobDetailView, StoreError> {
         self.job_detail_pg(id).await

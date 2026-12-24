@@ -181,6 +181,10 @@ impl ControlPlaneClient {
         self.get("/health").await
     }
 
+    pub async fn runtime_config(&self) -> Result<Value, SdkError> {
+        self.get("/internal/workers/runtime-config").await
+    }
+
     pub async fn claim(&self, cfg: &WorkerConfig) -> Result<Vec<ClaimedTask>, SdkError> {
         let payload = serde_json::json!({
             "worker_id": cfg.worker_id,

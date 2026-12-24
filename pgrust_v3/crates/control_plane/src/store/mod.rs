@@ -82,6 +82,12 @@ pub trait ControlPlaneStore: Send + Sync {
         ))
     }
 
+    /// Dynamic worker runtime configuration derived from active settings and
+    /// provider/voice tables. Empty object means the worker uses its CLI/env fallback.
+    async fn runtime_config(&self) -> Result<serde_json::Value, StoreError> {
+        Ok(serde_json::json!({}))
+    }
+
     async fn list_job_events(
         &self,
         _job: &str,

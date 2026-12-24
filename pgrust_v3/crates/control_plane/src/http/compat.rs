@@ -10,7 +10,11 @@ use std::collections::HashSet;
 
 use super::{ApiError, AppState};
 use crate::{
-    models::{ActivateConfigRequest, CancelJobRequest, CreateJobRequest, RollbackRequest},
+    models::{
+        ActivateConfigRequest, CancelJobRequest, ConfigSnapshot, CreateJobRequest,
+        PipelineSettings, RollbackRequest,
+    },
+    settings,
     store::StoreError,
 };
 use domain::PipelineStage;
@@ -1100,11 +1104,26 @@ fn encode_ws_text(payload: &[u8]) -> Vec<u8> {
     frame
 }
 
+async fn settings_view(
+    state: &AppState,
+    cfg: ConfigSnapshot,
+) -> Result<Value, StoreError> {
+    let providers = state.store.compat_providers_list().await?;
+    let raw = serde_json::to_value(&cfg.settings)
+        .map_err(|e| StoreError::Unavailable(format!("serialize settings: {e}")))?;
+    let hydrated = settings::hydrate_settings_view(raw, &providers);
+    Ok(json!({
+        "version_id": cfg.version_id,
+        "settings": hydrated,
+    }))
+}
+
 pub(super) async fn v2_get_settings(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, ApiError> {
     let cfg = state.store.active_config().await?;
-    Ok((StatusCode::OK, v2_ok(json!(cfg))))
+    let view = settings_view(&state, cfg).await?;
+    Ok((StatusCode::OK, v2_ok(view)))
 }
 
 pub(super) async fn v2_settings_history(
@@ -1129,12 +1148,58 @@ pub(super) async fn v2_settings_history(
     Ok((StatusCode::OK, v2_ok(json!({ "items": items }))))
 }
 
+#[derive(Deserialize)]
+pub(super) struct V2ActivateSettingsBody {
+    #[serde(default)]
+    settings: Option<Value>,
+    #[serde(default)]
+    expected_version_id: Option<Value>,
+}
+
 pub(super) async fn v2_activate_settings(
     State(state): State<AppState>,
-    Json(req): Json<ActivateConfigRequest>,
+    Json(body): Json<V2ActivateSettingsBody>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let cfg = state.store.activate_config(req).await?;
-    Ok((StatusCode::OK, v2_ok(json!(cfg))))
+    let active = state.store.active_config().await?;
+    let incoming = match body.settings {
+        None | Some(Value::Null) => serde_json::Map::new(),
+        Some(Value::Object(map)) => map,
+        Some(_) => {
+            return Err(
+                StoreError::InvalidInput("settings must be an object".into()).into(),
+            )
+        }
+    };
+    let mut merged = serde_json::to_value(&active.settings)
+        .map_err(|e| StoreError::Unavailable(format!("serialize settings: {e}")))?;
+    let Some(obj) = merged.as_object_mut() else {
+        return Err(
+            StoreError::Unavailable("active settings is not an object".into()).into(),
+        );
+    };
+    for (key, value) in incoming {
+        obj.insert(key, value);
+    }
+    settings::scrub_secrets(&mut merged);
+    let parsed = serde_json::from_value::<PipelineSettings>(merged)
+        .map_err(|e| StoreError::InvalidInput(format!("invalid settings: {e}")))?;
+    if !(1..=16).contains(&parsed.render_threads) {
+        return Err(StoreError::InvalidInput(
+            "invalid render_threads (must be 1..=16)".into(),
+        )
+        .into());
+    }
+    let expected_version_id =
+        parse_version_id(&body.expected_version_id)?.unwrap_or(active.version_id);
+    let cfg = state
+        .store
+        .activate_config(ActivateConfigRequest {
+            expected_version_id,
+            settings: parsed,
+        })
+        .await?;
+    let view = settings_view(&state, cfg).await?;
+    Ok((StatusCode::OK, v2_ok(view)))
 }
 
 #[derive(Deserialize, Default)]
@@ -1262,7 +1327,10 @@ fn voice_test_error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "success": false, "detail": message, "message": message }))).into_response()
 }
 
-pub(super) async fn v2_test_voice(Json(body): Json<VoiceTestBody>) -> Response {
+pub(super) async fn v2_test_voice(
+    State(state): State<AppState>,
+    Json(body): Json<VoiceTestBody>,
+) -> Response {
     let raw = body.voice_id.trim();
     if raw.is_empty() || raw.len() > 200 || raw.chars().any(char::is_control) {
         return voice_test_error(StatusCode::BAD_REQUEST, "invalid voice_id");
@@ -1271,7 +1339,25 @@ pub(super) async fn v2_test_voice(Json(body): Json<VoiceTestBody>) -> Response {
     if voice.is_empty() {
         return voice_test_error(StatusCode::BAD_REQUEST, "invalid voice_id");
     }
-    let Some(base) = env_nonempty("PGRUST_TTS_URL") else {
+    let runtime = state
+        .store
+        .runtime_config()
+        .await
+        .unwrap_or_else(|_| json!({}));
+    let runtime_tts = runtime.get("tts");
+    let runtime_base = runtime_tts
+        .and_then(|tts| tts.get("base_url"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|base| !base.is_empty())
+        .map(str::to_string);
+    let runtime_secret_env = runtime_tts
+        .and_then(|tts| tts.get("secret_env"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string);
+    let Some(base) = runtime_base.or_else(|| env_nonempty("PGRUST_TTS_URL")) else {
         return voice_test_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "TTS gateway is not configured",
@@ -1296,7 +1382,10 @@ pub(super) async fn v2_test_voice(Json(body): Json<VoiceTestBody>) -> Response {
         "input": "Xin chào",
         "response_format": "wav",
     }));
-    if let Some(secret) = tts_gateway_secret() {
+    if let Some(secret) = runtime_secret_env
+        .and_then(|name| env_nonempty(&name))
+        .or_else(tts_gateway_secret)
+    {
         request = request.bearer_auth(secret);
     }
     let resp = match request.send().await {
@@ -1789,9 +1878,8 @@ pub(super) async fn v2_test_tier(
     let provider_id = tier
         .get("provider_id")
         .or_else(|| tier.get("provider"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
+        .and_then(settings::value_to_id)
+        .unwrap_or_default();
     let model = tier
         .get("model")
         .or_else(|| tier.get("model_id"))
@@ -1799,7 +1887,8 @@ pub(super) async fn v2_test_tier(
         .unwrap_or("");
     let providers = state.store.compat_providers_list().await?;
     let matched = providers.iter().find(|p| {
-        p["provider_id"].as_str() == Some(provider_id) || p["name"].as_str() == Some(provider_id)
+        p["provider_id"].as_str() == Some(provider_id.as_str())
+            || p["name"].as_str() == Some(provider_id.as_str())
     });
     let Some(p) = matched else {
         return Ok((
@@ -1811,7 +1900,7 @@ pub(super) async fn v2_test_tier(
             })),
         ));
     };
-    let pid = p["provider_id"].as_str().unwrap_or(provider_id);
+    let pid = p["provider_id"].as_str().unwrap_or(provider_id.as_str());
     match state.store.compat_provider_connect(pid).await {
         Ok(res) => Ok((
             StatusCode::OK,

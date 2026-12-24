@@ -29,6 +29,16 @@ fn provider_json(row: &sqlx::postgres::PgRow) -> Result<Value, StoreError> {
     let provider_id: String = row.try_get("provider_id").map_err(map_err)?;
     let name: String = row.try_get("name").map_err(map_err)?;
     let provider_type: String = row.try_get("provider_type").map_err(map_err)?;
+    let provider_type = {
+        let lower = provider_type.to_ascii_lowercase();
+        if lower.contains("tts") {
+            "remote_tts".to_string()
+        } else if lower == "llm" {
+            "openai_compatible".to_string()
+        } else {
+            provider_type
+        }
+    };
     let role_tier: String = row.try_get("role_tier").map_err(map_err)?;
     let base_url: String = row.try_get("base_url").map_err(map_err)?;
     let model_id: String = row.try_get("model_id").map_err(map_err)?;

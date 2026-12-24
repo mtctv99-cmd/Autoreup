@@ -20,6 +20,12 @@ pub(super) async fn list_workers(
     Ok(Json(state.store.list_workers().await?))
 }
 
+pub(super) async fn worker_runtime_config(
+    State(state): State<AppState>,
+) -> Result<impl IntoResponse, ApiError> {
+    Ok(Json(state.store.runtime_config().await?))
+}
+
 #[derive(serde::Deserialize)]
 pub(super) struct ClaimBody {
     #[serde(flatten)]

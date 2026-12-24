@@ -914,6 +914,253 @@ async fn settings_rollback_restores_previous_version() {
 }
 
 #[tokio::test]
+async fn v1_settings_preserves_extra_json_fields() {
+    let store = Arc::new(InMemoryStore::new());
+    let app = build_router(AppState::new(store));
+    let body = json!({
+        "expected_version_id": 1,
+        "settings": {
+            "stt_profile": "mock",
+            "render_threads": 2,
+            "defaults": {"voice_id": "v1"},
+            "shared_tier_configs": [{"model": "m1"}]
+        }
+    });
+    let (st, activated) = send_json(&app, "POST", "/v1/settings", Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{activated}");
+    assert_eq!(activated["version_id"], 2);
+    assert_eq!(activated["settings"]["defaults"]["voice_id"], "v1");
+    assert_eq!(
+        activated["settings"]["shared_tier_configs"][0]["model"],
+        "m1"
+    );
+    let (st, current) = send_json(&app, "GET", "/v1/settings", None).await;
+    assert_eq!(st, StatusCode::OK, "{current}");
+    assert_eq!(current["settings"]["defaults"]["voice_id"], "v1");
+    assert_eq!(current["settings"]["shared_tier_configs"][0]["model"], "m1");
+}
+
+#[tokio::test]
+async fn v2_settings_api_accepts_ui_payload_preserves_extra_and_scrubs_secrets() {
+    let store = Arc::new(InMemoryStore::new());
+    let app = build_router(AppState::new(store));
+
+    let (st, initial) = send_json(&app, "GET", "/api/v2/settings", None).await;
+    assert_eq!(st, StatusCode::OK, "{initial}");
+    assert_eq!(initial["data"]["version_id"], 1);
+    let initial_settings = &initial["data"]["settings"];
+    assert_eq!(initial_settings["stt_profile"], "funasr_local");
+    assert_eq!(initial_settings["render_threads"], 1);
+    assert!(initial_settings["shared_tier_configs"].is_array());
+    assert_eq!(
+        initial_settings["translation_tiers"],
+        initial_settings["shared_tier_configs"]
+    );
+    assert_eq!(
+        initial_settings["translate_tier_configs"],
+        initial_settings["shared_tier_configs"]
+    );
+    assert_eq!(
+        initial_settings["metadata_tier_configs"],
+        initial_settings["shared_tier_configs"]
+    );
+    assert_eq!(
+        initial_settings["workers"]["SHARED_TIER_CONFIGS"],
+        initial_settings["shared_tier_configs"]
+    );
+    assert_eq!(
+        initial_settings["workers"]["TRANSLATE_TIER_CONFIGS"],
+        initial_settings["shared_tier_configs"]
+    );
+    assert_eq!(
+        initial_settings["workers"]["METADATA_TIER_CONFIGS"],
+        initial_settings["shared_tier_configs"]
+    );
+    assert!(initial_settings["ai_providers"].is_array());
+    assert_eq!(initial_settings["providers"], initial_settings["ai_providers"]);
+
+    let ui_body = json!({
+        "settings": {
+            "defaults": {
+                "voice_id": "piper:ngochuyennew",
+                "render_config": {"zoom": 1.25, "remove_sub": true}
+            },
+            "shared_tier_configs": [{
+                "provider_id": 7,
+                "provider": "proxyapi",
+                "model": "gemini-3.5-flash-lite",
+                "enabled": true,
+                "batch_size": 100,
+                "api_key": "sk-live-secret",
+                "base_url": "https://gateway.example/v1"
+            }]
+        },
+        "actor": "admin_ui",
+        "reason": "Update translation tiers"
+    });
+    let (st, activated) =
+        send_json(&app, "POST", "/api/v2/settings/activate", Some(ui_body)).await;
+    assert_eq!(st, StatusCode::OK, "{activated}");
+    assert_eq!(activated["data"]["version_id"], 2);
+    let settings = &activated["data"]["settings"];
+    assert_eq!(settings["stt_profile"], "funasr_local");
+    assert_eq!(settings["render_threads"], 1);
+    assert_eq!(settings["defaults"]["voice_id"], "piper:ngochuyennew");
+    assert_eq!(settings["defaults"]["render_config"]["zoom"], 1.25);
+    let tier = &settings["shared_tier_configs"][0];
+    assert_eq!(tier["provider_id"], "7");
+    assert_eq!(tier["model"], "gemini-3.5-flash-lite");
+    assert_eq!(tier["batch_size"], 100);
+    assert!(tier.get("api_key").is_none());
+    assert!(!activated.to_string().contains("sk-live-secret"));
+    assert_eq!(
+        settings["translation_tiers"],
+        settings["shared_tier_configs"]
+    );
+    assert_eq!(
+        settings["workers"]["SHARED_TIER_CONFIGS"],
+        settings["shared_tier_configs"]
+    );
+
+    let (st, raw_snapshot) = send_json(&app, "GET", "/v1/settings", None).await;
+    assert_eq!(st, StatusCode::OK, "{raw_snapshot}");
+    assert_eq!(raw_snapshot["version_id"], 2);
+    assert_eq!(
+        raw_snapshot["settings"]["defaults"]["voice_id"],
+        "piper:ngochuyennew"
+    );
+    assert_eq!(
+        raw_snapshot["settings"]["shared_tier_configs"][0]["model"],
+        "gemini-3.5-flash-lite"
+    );
+    assert!(raw_snapshot["settings"]["shared_tier_configs"][0]
+        .get("api_key")
+        .is_none());
+    assert!(!raw_snapshot.to_string().contains("sk-live-secret"));
+
+    let (st, stale) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/activate",
+        Some(json!({"expected_version_id": 1, "settings": {"render_threads": 3}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{stale}");
+
+    let (st, v3) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/activate",
+        Some(json!({
+            "expected_version_id": "2",
+            "settings": {"render_threads": 3},
+            "actor": "admin_ui",
+            "reason": "Adjust render threads"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v3}");
+    assert_eq!(v3["data"]["version_id"], 3);
+    assert_eq!(v3["data"]["settings"]["render_threads"], 3);
+    assert_eq!(v3["data"]["settings"]["stt_profile"], "funasr_local");
+    assert_eq!(
+        v3["data"]["settings"]["defaults"]["voice_id"],
+        "piper:ngochuyennew"
+    );
+    assert_eq!(
+        v3["data"]["settings"]["shared_tier_configs"][0]["model"],
+        "gemini-3.5-flash-lite"
+    );
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/activate",
+        Some(json!({"settings": {"render_threads": 99}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/activate",
+        Some(json!({"settings": {"stt_profile": "bogus"}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, history) = send_json(&app, "GET", "/api/v2/settings/history", None).await;
+    assert_eq!(st, StatusCode::OK, "{history}");
+    let items = history["data"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0]["version_id"], "3");
+    assert_eq!(
+        items[0]["snapshot"]["defaults"]["voice_id"],
+        "piper:ngochuyennew"
+    );
+    assert_eq!(
+        items[1]["snapshot"]["shared_tier_configs"][0]["model"],
+        "gemini-3.5-flash-lite"
+    );
+
+    let (st, rolled) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/rollback",
+        Some(json!({"target_version_id": "2"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{rolled}");
+    assert_eq!(rolled["data"]["version_id"], 2);
+    assert_eq!(rolled["data"]["settings"]["render_threads"], 1);
+    assert_eq!(
+        rolled["data"]["settings"]["defaults"]["voice_id"],
+        "piper:ngochuyennew"
+    );
+    assert_eq!(
+        rolled["data"]["settings"]["shared_tier_configs"][0]["model"],
+        "gemini-3.5-flash-lite"
+    );
+    assert!(rolled["data"]["settings"]["shared_tier_configs"][0]
+        .get("api_key")
+        .is_none());
+}
+
+#[tokio::test]
+async fn worker_runtime_config_route_requires_worker_auth_and_returns_json() {
+    use control_plane::http::ApiTokens;
+
+    let operator = "11".repeat(32);
+    let worker = "22".repeat(32);
+    let tokens = ApiTokens::new(&operator, &worker).unwrap();
+    let store = Arc::new(InMemoryStore::new());
+    let app = build_router(AppState::new(store).with_tokens(tokens));
+
+    let request = |token: Option<&str>| {
+        let mut builder = Request::builder()
+            .method("GET")
+            .uri("/internal/workers/runtime-config");
+        if let Some(token) = token {
+            builder = builder.header("x-api-key", token);
+        }
+        builder.body(Body::empty()).unwrap()
+    };
+
+    let resp = app.clone().oneshot(request(None)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    let resp = app.clone().oneshot(request(Some(&operator))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let resp = app.clone().oneshot(request(Some(&worker))).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body, json!({}));
+}
+
+#[tokio::test]
 async fn sources_preview_returns_metadata_without_enumeration() {
     let store = Arc::new(InMemoryStore::new());
     let app = build_router(AppState::new(store));

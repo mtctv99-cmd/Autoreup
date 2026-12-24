@@ -315,11 +315,30 @@ impl SttProfile {
     }
 }
 
+fn default_render_threads() -> u8 {
+    1
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct PipelineSettings {
+    #[serde(default)]
     pub stt_profile: SttProfile,
+    #[serde(default = "default_render_threads")]
     pub render_threads: u8,
+    /// Unknown settings keys (e.g. `shared_tier_configs`, `defaults`, `render_config`)
+    /// are preserved verbatim so the V2 settings API can store and roll back them.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
+}
+
+impl Default for PipelineSettings {
+    fn default() -> Self {
+        Self {
+            stt_profile: SttProfile::default(),
+            render_threads: default_render_threads(),
+            extra: serde_json::Map::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

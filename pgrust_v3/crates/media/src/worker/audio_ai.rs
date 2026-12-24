@@ -13,8 +13,8 @@ use sha2::{Digest, Sha256};
 use worker_sdk::TaskContext;
 
 use super::{
-    extract_pcm16_data, is_pcm16_wav_silent, write_pcm16_wav, MediaWorkerExecutor, Segment,
-    WorkerExecError,
+    extract_pcm16_data, is_pcm16_wav_silent, write_pcm16_wav, MediaWorkerConfig,
+    MediaWorkerExecutor, Segment, TranslateTierSpec, WorkerExecError,
 };
 use crate::{build_audio_chunk_args, probe_media_sync, AudioSegmentSpec};
 
@@ -30,6 +30,293 @@ fn string_list(value: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+#[derive(Debug, Clone)]
+struct RuntimeVoice {
+    voice_id: String,
+    language: String,
+    enabled: bool,
+}
+
+#[derive(Debug, Clone)]
+struct RuntimeTts {
+    base_url: Option<String>,
+    secret_env: Option<String>,
+    timeout_ms: u64,
+    default_voice: Option<String>,
+    voice_map: HashMap<String, String>,
+    voices: Vec<RuntimeVoice>,
+}
+
+impl Default for RuntimeTts {
+    fn default() -> Self {
+        Self {
+            base_url: None,
+            secret_env: None,
+            timeout_ms: 45_000,
+            default_voice: None,
+            voice_map: HashMap::new(),
+            voices: Vec::new(),
+        }
+    }
+}
+
+fn nonempty_json_str(value: &Value, key: &str) -> Option<String> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+impl RuntimeTts {
+    fn from_value(value: Option<&Value>) -> Self {
+        let mut out = Self::default();
+        let Some(obj) = value.filter(|v| v.is_object()) else {
+            return out;
+        };
+        out.base_url = nonempty_json_str(obj, "base_url");
+        out.secret_env = nonempty_json_str(obj, "secret_env");
+        if let Some(ms) = obj.get("timeout_ms").and_then(Value::as_u64) {
+            if ms >= 1000 {
+                out.timeout_ms = ms;
+            }
+        }
+        out.default_voice = nonempty_json_str(obj, "default_voice");
+        if let Some(map) = obj.get("voice_map").and_then(Value::as_object) {
+            for (lang, voice) in map {
+                let lang = lang.trim();
+                if let Some(voice) = voice
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                {
+                    if !lang.is_empty() {
+                        out.voice_map.insert(lang.to_string(), voice.to_string());
+                    }
+                }
+            }
+        }
+        if let Some(voices) = obj.get("voices").and_then(Value::as_array) {
+            for item in voices {
+                let Some(voice_id) = item
+                    .get("voice_id")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                else {
+                    continue;
+                };
+                let language = item
+                    .get("language")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let enabled = item
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true);
+                out.voices.push(RuntimeVoice {
+                    voice_id: voice_id.to_string(),
+                    language,
+                    enabled,
+                });
+            }
+        }
+        out
+    }
+}
+
+fn build_tier_cfgs(
+    specs: &[TranslateTierSpec],
+    default_secret_env: &str,
+    allow_loopback: bool,
+) -> Vec<TierConfig> {
+    let mut tier_cfgs = Vec::new();
+    for (idx, spec) in specs.iter().enumerate() {
+        if !spec.enabled || spec.base_url.trim().is_empty() || spec.model_id.trim().is_empty() {
+            continue;
+        }
+        tier_cfgs.push(TierConfig {
+            tier_id: format!("tier{}:{}", idx + 1, spec.model_id.trim()),
+            role_tier: RoleTier::Balanced,
+            base_url: spec.base_url.trim().trim_end_matches('/').to_string(),
+            model_id: spec.model_id.trim().to_string(),
+            secret_env: if spec.secret_env.trim().is_empty() {
+                default_secret_env.to_string()
+            } else {
+                spec.secret_env.clone()
+            },
+            inline_secret: None,
+            timeout_ms: spec.timeout_ms.max(1000),
+            priority: spec.priority,
+            enabled: true,
+            allow_loopback,
+        });
+    }
+    tier_cfgs
+}
+
+fn build_translate_tier_cfgs(
+    cfg: &MediaWorkerConfig,
+    runtime: Option<&Value>,
+) -> Result<Vec<TierConfig>, WorkerExecError> {
+    let runtime_tiers = runtime
+        .and_then(|v| v.get("translate"))
+        .and_then(|v| v.get("tiers"))
+        .and_then(Value::as_array)
+        .filter(|arr| !arr.is_empty())
+        .and_then(|arr| {
+            serde_json::from_value::<Vec<TranslateTierSpec>>(Value::Array(arr.clone())).ok()
+        })
+        .map(|specs| {
+            build_tier_cfgs(
+                &specs,
+                &cfg.translate_secret_env,
+                cfg.allow_loopback_providers,
+            )
+        })
+        .filter(|tiers| !tiers.is_empty());
+    if let Some(tiers) = runtime_tiers {
+        return Ok(tiers);
+    }
+    let mut tier_cfgs = build_tier_cfgs(
+        &cfg.translate_tiers,
+        &cfg.translate_secret_env,
+        cfg.allow_loopback_providers,
+    );
+    if tier_cfgs.is_empty() {
+        let url = cfg
+            .translate_url
+            .clone()
+            .ok_or_else(|| WorkerExecError::Permanent {
+                code: "translate_unconfigured",
+                msg: "missing --translate-url or --translate-tiers".into(),
+            })?;
+        tier_cfgs.push(TierConfig {
+            tier_id: "default".into(),
+            role_tier: RoleTier::Balanced,
+            base_url: url.trim_end_matches('/').to_string(),
+            model_id: cfg.translate_model.clone(),
+            secret_env: cfg.translate_secret_env.clone(),
+            inline_secret: None,
+            timeout_ms: 90_000,
+            priority: 1,
+            enabled: true,
+            allow_loopback: cfg.allow_loopback_providers,
+        });
+    }
+    Ok(tier_cfgs)
+}
+
+fn norm_lang(lang: &str) -> String {
+    lang.trim()
+        .to_ascii_lowercase()
+        .split(['-', '_'])
+        .next()
+        .unwrap_or("")
+        .to_string()
+}
+
+fn voice_lang_allowed(registry_lang: &str, task_lang: &str) -> bool {
+    let reg = registry_lang.trim();
+    let task = task_lang.trim();
+    if reg.is_empty() || reg.eq_ignore_ascii_case("multi") || task.is_empty() {
+        return true;
+    }
+    norm_lang(reg) == norm_lang(task)
+}
+
+fn voice_allowed(voice: &str, language: &str, registry: &[RuntimeVoice]) -> bool {
+    if registry.is_empty() {
+        return true;
+    }
+    let voice = voice.trim();
+    match registry.iter().find(|v| v.voice_id == voice) {
+        Some(entry) => entry.enabled && voice_lang_allowed(&entry.language, language),
+        None => true,
+    }
+}
+
+fn lookup_voice_map(map: &HashMap<String, String>, language: &str) -> Option<String> {
+    map.get(language.trim())
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+}
+
+fn select_voice(
+    language: &str,
+    payload_voice: Option<&str>,
+    cfg: &MediaWorkerConfig,
+    rt: &RuntimeTts,
+) -> String {
+    let mut candidates: Vec<String> = Vec::new();
+    let payload = payload_voice
+        .map(str::trim)
+        .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("auto"))
+        .map(str::to_string);
+    let static_map_voice = lookup_voice_map(&cfg.tts_voice_map, language);
+    let runtime_map_voice = lookup_voice_map(&rt.voice_map, language);
+    let static_has_lang = cfg.tts_voice_map.contains_key(language.trim());
+    let runtime_default = if norm_lang(language) == "vi" || !static_has_lang {
+        rt.default_voice.clone()
+    } else {
+        None
+    };
+    let registry_lang_voice = rt
+        .voices
+        .iter()
+        .find(|v| v.enabled && voice_lang_allowed(&v.language, language))
+        .map(|v| v.voice_id.clone());
+    let ordered = [
+        payload,
+        runtime_map_voice,
+        runtime_default.clone(),
+        static_map_voice,
+        runtime_default,
+        registry_lang_voice,
+        Some(cfg.tts_voice.clone()),
+    ];
+    for candidate in ordered.into_iter().flatten() {
+        let candidate = candidate.trim();
+        if candidate.is_empty()
+            || candidate.eq_ignore_ascii_case("auto")
+            || candidates.iter().any(|c| c == candidate)
+        {
+            continue;
+        }
+        candidates.push(candidate.to_string());
+    }
+    for candidate in &candidates {
+        if voice_allowed(candidate, language, &rt.voices) {
+            return candidate.clone();
+        }
+    }
+    let cfg_voice = cfg.tts_voice.trim();
+    if !cfg_voice.is_empty()
+        && !cfg_voice.eq_ignore_ascii_case("auto")
+        && voice_allowed(cfg_voice, language, &rt.voices)
+    {
+        return cfg_voice.to_string();
+    }
+    if let Some(entry) = rt
+        .voices
+        .iter()
+        .find(|v| voice_lang_allowed(&v.language, language))
+    {
+        return entry.voice_id.clone();
+    }
+    if let Some(voice) = lookup_voice_map(&rt.voice_map, "vi") {
+        return voice;
+    }
+    if let Some(voice) = lookup_voice_map(&cfg.tts_voice_map, "vi") {
+        return voice;
+    }
+    "piper:ngochuyennew".to_string()
 }
 
 fn translate_cache_path(root: &Path, job_id: &str, chunk: i32, lang: &str) -> PathBuf {
@@ -385,6 +672,7 @@ impl MediaWorkerExecutor {
     }
 
     pub(super) async fn run_translate(&self, ctx: &TaskContext) -> Result<Value, WorkerExecError> {
+        let runtime_config = ctx.client.runtime_config().await.ok();
         let tr = &ctx.task.payload["transcript"];
         if tr["kind"].as_str() == Some("no_speech") {
             return Ok(json!({ "kind": "no_speech" }));
@@ -395,50 +683,7 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             }
         })?;
-        let mut tier_cfgs: Vec<TierConfig> = Vec::new();
-        for (idx, spec) in self.cfg.translate_tiers.iter().enumerate() {
-            if !spec.enabled || spec.base_url.trim().is_empty() || spec.model_id.trim().is_empty() {
-                continue;
-            }
-            tier_cfgs.push(TierConfig {
-                tier_id: format!("tier{}:{}", idx + 1, spec.model_id.trim()),
-                role_tier: RoleTier::Balanced,
-                base_url: spec.base_url.trim_end_matches('/').to_string(),
-                model_id: spec.model_id.trim().to_string(),
-                secret_env: if spec.secret_env.trim().is_empty() {
-                    self.cfg.translate_secret_env.clone()
-                } else {
-                    spec.secret_env.clone()
-                },
-                inline_secret: None,
-                timeout_ms: spec.timeout_ms.max(1000),
-                priority: spec.priority,
-                enabled: true,
-                allow_loopback: self.cfg.allow_loopback_providers,
-            });
-        }
-        if tier_cfgs.is_empty() {
-            let url = self
-                .cfg
-                .translate_url
-                .clone()
-                .ok_or_else(|| WorkerExecError::Permanent {
-                    code: "translate_unconfigured",
-                    msg: "missing --translate-url or --translate-tiers".into(),
-                })?;
-            tier_cfgs.push(TierConfig {
-                tier_id: "default".into(),
-                role_tier: RoleTier::Balanced,
-                base_url: url.trim_end_matches('/').to_string(),
-                model_id: self.cfg.translate_model.clone(),
-                secret_env: self.cfg.translate_secret_env.clone(),
-                inline_secret: None,
-                timeout_ms: 90_000,
-                priority: 1,
-                enabled: true,
-                allow_loopback: self.cfg.allow_loopback_providers,
-            });
-        }
+        let tier_cfgs = build_translate_tier_cfgs(&self.cfg, runtime_config.as_ref())?;
         TierRouter::new(tier_cfgs.clone()).map_err(|e| WorkerExecError::Permanent {
             code: "translate_tier_invalid",
             msg: e.to_string(),
@@ -582,6 +827,9 @@ impl MediaWorkerExecutor {
         ctx: &TaskContext,
         out_rel: Option<&str>,
     ) -> Result<Value, WorkerExecError> {
+        let runtime_config = ctx.client.runtime_config().await.ok();
+        let rt_tts =
+            RuntimeTts::from_value(runtime_config.as_ref().and_then(|v| v.get("tts")));
         let tr = &ctx.task.payload["transcript"];
         if tr["kind"].as_str() == Some("no_speech") {
             return Ok(json!({ "kind": "no_speech" }));
@@ -600,29 +848,32 @@ impl MediaWorkerExecutor {
                 msg: "invalid tts interval".into(),
             });
         }
-        let tts_url = self
-            .cfg
-            .tts_url
+        let tts_url = rt_tts
+            .base_url
             .clone()
+            .or_else(|| self.cfg.tts_url.clone())
             .ok_or_else(|| WorkerExecError::Permanent {
                 code: "tts_unconfigured",
                 msg: "missing --tts-url".into(),
             })?;
-        let voice = ctx.task.payload["voice_id"]
-            .as_str()
-            .map(str::trim)
-            .filter(|v| !v.is_empty() && *v != "auto")
-            .map(str::to_string)
-            .or_else(|| self.cfg.tts_voice_map.get(&ctx.task.language).cloned())
-            .unwrap_or_else(|| self.cfg.tts_voice.clone());
+        let voice = select_voice(
+            &ctx.task.language,
+            ctx.task.payload["voice_id"].as_str(),
+            &self.cfg,
+            &rt_tts,
+        );
+        let secret_env = rt_tts
+            .secret_env
+            .clone()
+            .unwrap_or_else(|| self.cfg.tts_secret_env.clone());
         let tier = TierConfig {
             tier_id: "tts-primary".into(),
             role_tier: RoleTier::Speech,
             base_url: tts_url,
             model_id: voice.clone(),
-            secret_env: self.cfg.tts_secret_env.clone(),
+            secret_env,
             inline_secret: None,
-            timeout_ms: 45_000,
+            timeout_ms: rt_tts.timeout_ms,
             priority: 1,
             enabled: true,
             allow_loopback: self.cfg.allow_loopback_providers,
@@ -827,5 +1078,188 @@ mod translate_cache_tests {
         }];
         assert!(load_translate_cache(&path, &changed, &req, "model-a").is_empty());
         let _ = fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod runtime_config_tests {
+    use super::*;
+
+    fn test_cfg() -> MediaWorkerConfig {
+        let mut cfg = MediaWorkerConfig::new(PathBuf::from("."), PathBuf::from("."));
+        cfg.tts_voice = "cfg-voice".into();
+        cfg
+    }
+
+    #[test]
+    fn runtime_translate_tiers_override_and_fallback() {
+        let mut cfg = MediaWorkerConfig::new(PathBuf::from("."), PathBuf::from("."));
+        cfg.translate_secret_env = "CFG_KEY".into();
+        cfg.translate_url = Some("http://cfg.example/v1".into());
+        cfg.translate_model = "cfg-model".into();
+        cfg.translate_tiers = vec![TranslateTierSpec {
+            base_url: "http://static.example/v1/".into(),
+            model_id: "static-model".into(),
+            secret_env: "STATIC_KEY".into(),
+            timeout_ms: 5000,
+            priority: 2,
+            enabled: true,
+        }];
+        let runtime = json!({
+            "config_version_id": 1,
+            "translate": {"tiers": [{
+                "tier_id": "160118:gemini:0",
+                "base_url": "http://runtime.example/v1/",
+                "model_id": "runtime-model",
+                "secret_env": "RT_KEY",
+                "timeout_ms": 90000,
+                "priority": 1,
+                "enabled": true
+            }]}
+        });
+        let tiers = build_translate_tier_cfgs(&cfg, Some(&runtime)).unwrap();
+        assert_eq!(tiers.len(), 1);
+        assert_eq!(tiers[0].tier_id, "tier1:runtime-model");
+        assert_eq!(tiers[0].base_url, "http://runtime.example/v1");
+        assert_eq!(tiers[0].secret_env, "RT_KEY");
+        assert_eq!(tiers[0].timeout_ms, 90_000);
+        assert_eq!(tiers[0].priority, 1);
+
+        let fallbacks = [
+            None,
+            Some(json!({})),
+            Some(json!({"translate": {"tiers": []}})),
+            Some(json!({"translate": {"tiers": [{"base_url": "http://x"}]}})),
+        ];
+        for runtime in fallbacks {
+            let tiers = build_translate_tier_cfgs(&cfg, runtime.as_ref()).unwrap();
+            assert_eq!(tiers.len(), 1);
+            assert_eq!(tiers[0].model_id, "static-model");
+            assert_eq!(tiers[0].secret_env, "STATIC_KEY");
+            assert_eq!(tiers[0].tier_id, "tier1:static-model");
+        }
+
+        cfg.translate_tiers.clear();
+        let tiers = build_translate_tier_cfgs(
+            &cfg,
+            Some(&json!({"translate": {"tiers": "not-an-array"}})),
+        )
+        .unwrap();
+        assert_eq!(tiers.len(), 1);
+        assert_eq!(tiers[0].tier_id, "default");
+        assert_eq!(tiers[0].base_url, "http://cfg.example/v1");
+        assert_eq!(tiers[0].model_id, "cfg-model");
+    }
+
+    #[test]
+    fn runtime_tts_config_parses_tolerantly() {
+        let rt = RuntimeTts::from_value(Some(&json!({
+            "base_url": " http://rt.example ",
+            "secret_env": "",
+            "timeout_ms": 500,
+            "default_voice": " rt-default ",
+            "voice_map": {"vi": "rt-vi", "th": "", "empty_key ": "  "},
+            "voices": [
+                {"voice_id": "rt-vi", "language": "vi", "enabled": true},
+                {"voice_id": "rt-vi", "language": "vi", "enabled": null},
+                {"voice_id": "  ", "language": "vi"},
+                {"voice_id": "vi-off", "language": "vi-VN", "enabled": false}
+            ]
+        })));
+        assert_eq!(rt.base_url.as_deref(), Some("http://rt.example"));
+        assert_eq!(rt.secret_env, None);
+        assert_eq!(rt.timeout_ms, 45_000);
+        assert_eq!(rt.default_voice.as_deref(), Some("rt-default"));
+        assert_eq!(rt.voice_map.get("vi").map(String::as_str), Some("rt-vi"));
+        assert!(!rt.voice_map.contains_key("th"));
+        assert_eq!(rt.voices.len(), 3);
+        assert!(rt.voices[1].enabled);
+        assert!(!rt.voices[2].enabled);
+
+        let rt = RuntimeTts::from_value(Some(&json!({"timeout_ms": 12_345})));
+        assert_eq!(rt.timeout_ms, 12_345);
+        assert_eq!(RuntimeTts::from_value(None).timeout_ms, 45_000);
+    }
+
+    #[test]
+    fn voice_selection_precedence_and_registry_fallback() {
+        let mut cfg = test_cfg();
+        cfg.tts_voice_map.insert("vi".into(), "cfg-vi".into());
+        cfg.tts_voice_map.insert("th".into(), "cfg-th".into());
+        let rt = RuntimeTts::from_value(Some(&json!({
+            "default_voice": "rt-default",
+            "voice_map": {"vi": "rt-vi", "th": ""},
+            "voices": [
+                {"voice_id": "rt-vi", "language": "vi", "enabled": true},
+                {"voice_id": "rt-default", "language": "vi", "enabled": true},
+                {"voice_id": "cfg-th", "language": "th", "enabled": true},
+                {"voice_id": "cfg-voice", "language": "multi", "enabled": true}
+            ]
+        })));
+        assert_eq!(select_voice("vi", Some(" payload "), &cfg, &rt), "payload");
+        assert_eq!(select_voice("vi", Some("auto"), &cfg, &rt), "rt-vi");
+        // Non-vi language with static map entry suppresses the runtime default for that language.
+        assert_eq!(select_voice("th", None, &cfg, &rt), "cfg-th");
+
+        let mut cfg_no_map = cfg.clone();
+        cfg_no_map.tts_voice_map.clear();
+        let rt_default = RuntimeTts::from_value(Some(&json!({"default_voice": "rt-default"})));
+        assert_eq!(
+            select_voice("vi", None, &cfg_no_map, &rt_default),
+            "rt-default"
+        );
+
+        // With no payload/map/default, an enabled matching registry voice beats cfg.tts_voice.
+        let rt_registry = RuntimeTts::from_value(Some(&json!({
+            "voices": [{"voice_id": "registry-vi", "language": "vi-VN", "enabled": true}]
+        })));
+        assert_eq!(
+            select_voice("vi", None, &cfg_no_map, &rt_registry),
+            "registry-vi"
+        );
+    }
+
+    #[test]
+    fn voice_registry_rejects_disabled_and_language_mismatch() {
+        let cfg = test_cfg();
+        let rt = RuntimeTts::from_value(Some(&json!({
+            "default_voice": "bad-lang",
+            "voices": [
+                {"voice_id": "bad-disabled", "language": "vi", "enabled": false},
+                {"voice_id": "bad-lang", "language": "th", "enabled": true},
+                {"voice_id": "good-vi", "language": "vi-VN", "enabled": true},
+                {"voice_id": "cfg-voice", "language": "multi", "enabled": true}
+            ]
+        })));
+        assert_eq!(
+            select_voice("vi", Some("bad-disabled"), &cfg, &rt),
+            "good-vi"
+        );
+
+        // Legacy alias absent from the registry stays allowed.
+        let rt_legacy = RuntimeTts::from_value(Some(&json!({
+            "default_voice": "piper:ngochuyennew",
+            "voices": [{"voice_id": "other-vi", "language": "vi", "enabled": true}]
+        })));
+        assert_eq!(
+            select_voice("vi", None, &cfg, &rt_legacy),
+            "piper:ngochuyennew"
+        );
+
+        // All candidates rejected: deterministic registry-language fallback instead of failure.
+        let mut cfg_disabled = test_cfg();
+        cfg_disabled.tts_voice = "disabled-voice".into();
+        let rt_disabled = RuntimeTts::from_value(Some(&json!({
+            "default_voice": "disabled-voice",
+            "voices": [
+                {"voice_id": "disabled-voice", "language": "en", "enabled": false},
+                {"voice_id": "vi-match", "language": "vi", "enabled": false},
+                {"voice_id": "th-only", "language": "th", "enabled": true}
+            ]
+        })));
+        assert_eq!(
+            select_voice("vi", None, &cfg_disabled, &rt_disabled),
+            "vi-match"
+        );
     }
 }

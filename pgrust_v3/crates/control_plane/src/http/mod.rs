@@ -260,6 +260,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/internal/gc/artifacts", post(admin::gc_artifacts))
         .route("/internal/workers/claim", post(workers::worker_claim))
         .route(
+            "/internal/workers/runtime-config",
+            get(workers::worker_runtime_config),
+        )
+        .route(
             "/internal/workers/heartbeat",
             post(workers::worker_heartbeat),
         )
