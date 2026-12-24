@@ -26,6 +26,14 @@ async fn rust_worker_full_lifecycle_over_http() {
     store
         .create_job(CreateJobRequest {
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
             job_id: "rust-job".into(),
             source_url: "https://example.com/r".into(),
             title: "Rust Worker".into(),
@@ -95,6 +103,14 @@ async fn rust_worker_deadline_watchdog_and_gpu_busy() {
         store
             .create_job(CreateJobRequest {
                 workflow_mode: None,
+                source_id: None,
+                voice_id: None,
+                target_channels: vec![],
+                series_key: None,
+                episode_number: None,
+                subtitle_policy: None,
+                render_profile_id: None,
+                series_title_reuse: false,
                 job_id: job_id.into(),
                 source_url: "https://example.com/d".into(),
                 title: job_id.into(),
@@ -151,6 +167,14 @@ async fn rust_worker_heartbeat_extends_deadline_and_subprocess_aborts_on_expiry(
     store
         .create_job(CreateJobRequest {
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
             job_id: "hb-job".into(),
             source_url: "https://example.com/hb".into(),
             title: "Heartbeat Extend".into(),

@@ -6,9 +6,9 @@ use std::sync::{
 
 use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
 use providers::{
-    compute_tts_fit, synthesize_batch_cached, translate_batch_with_repair, OpenAiTranslateClient,
-    RemoteTtsClient, RoleTier, TierConfig, TierRouter, TranslateBatchRequest,
-    TranslateSegmentInput, TtsBatchItem, TtsFitPolicy,
+    compute_tts_fit, normalize_tts_audio, normalize_tts_voice_id, synthesize_batch_cached,
+    translate_batch_with_repair, OpenAiTranslateClient, RemoteTtsClient, RoleTier, TierConfig,
+    TierRouter, TranslateBatchRequest, TranslateSegmentInput, TtsBatchItem, TtsFitPolicy,
 };
 use serde_json::{json, Value};
 
@@ -229,6 +229,27 @@ async fn t07_tts_batch_cache_and_fit_policies() {
     let stretch = compute_tts_fit(1800, 1000, TtsFitPolicy::Stretch);
     assert!(stretch.fits);
     assert!(stretch.padded_window_ms > 1000);
+}
+
+#[tokio::test]
+async fn tts_voice_normalization_and_wav_passthrough() {
+    assert_eq!(
+        normalize_tts_voice_id("remote:160119:ngochuyennew"),
+        "ngochuyennew"
+    );
+    assert_eq!(
+        normalize_tts_voice_id("remote:160119:BV074_streaming"),
+        "BV074_streaming"
+    );
+    assert_eq!(normalize_tts_voice_id("BV074_streaming"), "BV074_streaming");
+    assert_eq!(
+        normalize_tts_voice_id("piper:ngochuyennew"),
+        "piper:ngochuyennew"
+    );
+    let wav = make_test_wav(400);
+    let (out, dur) = normalize_tts_audio(wav.clone(), "ffmpeg").await.unwrap();
+    assert_eq!(dur, 400);
+    assert_eq!(out, wav);
 }
 
 #[test]

@@ -18,6 +18,7 @@ pub(super) struct Graph<'a> {
     pub chunks: u32,
     pub lanes: &'a [String],
     pub mode: Option<WorkflowMode>,
+    pub voice_id: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -497,13 +498,14 @@ impl Graph<'_> {
             .find(|t| t.stage == Translate && t.lane == lane && t.chunk == Some(chunk))?
             .output
             .as_ref()?;
-        Some(self.task(
-            Tts,
-            lane,
-            Some(chunk),
-            json!({"transcript":transcript, "workflow_mode":self.mode,
-            "start_ms":start,"end_ms":end}),
-        ))
+        let mut payload = json!({"transcript":transcript, "workflow_mode":self.mode,
+            "start_ms":start,"end_ms":end});
+        if lane == "vi" || self.lanes.len() == 1 {
+            if let Some(voice_id) = self.voice_id.map(str::trim).filter(|v| !v.is_empty()) {
+                payload["voice_id"] = json!(voice_id);
+            }
+        }
+        Some(self.task(Tts, lane, Some(chunk), payload))
     }
 
     fn render(&self, lane: &str, chunk: i32, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
@@ -806,6 +808,14 @@ mod tests {
             num_chunks: 1,
             priority_boost: 0,
             workflow_mode: mode,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
         }
     }
 
@@ -839,6 +849,7 @@ mod tests {
             chunks: 1,
             lanes: &lanes,
             mode: Some(WorkflowMode::SubtitleOnly),
+            voice_id: None,
         };
         let root = graph.root();
         assert_eq!(root.stage, Download);
@@ -878,6 +889,7 @@ mod tests {
             chunks: 1,
             lanes: &lanes,
             mode: Some(WorkflowMode::SubtitleOnly),
+            voice_id: None,
         };
         let probe = json!({
             "kind": "source_probed",
@@ -939,6 +951,7 @@ mod tests {
             chunks: 2,
             lanes: &lanes,
             mode: Some(WorkflowMode::TtsDubbed),
+            voice_id: None,
         };
         let tasks = vec![
             Task {
@@ -988,5 +1001,80 @@ mod tests {
             json!(["Câu một", "第二", "第三"])
         );
         assert_eq!(next.payload["context_after"], json!([]));
+    }
+
+    #[test]
+    fn tts_payload_applies_job_voice_only_to_vi_or_single_lane() {
+        let tasks = vec![
+            Task {
+                stage: JobInit,
+                lane: String::new(),
+                chunk: None,
+                output: Some(json!({
+                    "kind": "source_probed",
+                    "duration_ms": 2000,
+                    "path": "attempts/1/0/a/output.mp4",
+                    "size_bytes": 100
+                })),
+                failed: false,
+            },
+            Task {
+                stage: Translate,
+                lane: "vi".into(),
+                chunk: Some(0),
+                output: Some(json!({
+                    "kind": "translated",
+                    "segments": [{"start_ms": 0, "end_ms": 1000, "text": "Câu một"}]
+                })),
+                failed: false,
+            },
+            Task {
+                stage: Translate,
+                lane: "th".into(),
+                chunk: Some(0),
+                output: Some(json!({
+                    "kind": "translated",
+                    "segments": [{"start_ms": 0, "end_ms": 1000, "text": "ประโยคหนึ่ง"}]
+                })),
+                failed: false,
+            },
+        ];
+        let lanes = vec!["vi".to_string(), "th".to_string()];
+        let graph = Graph {
+            job: "voice_multi",
+            source: "local.mp4",
+            title: "Voice",
+            source_language: "zh",
+            chunks: 1,
+            lanes: &lanes,
+            mode: Some(WorkflowMode::TtsDubbed),
+            voice_id: Some("job-voice"),
+        };
+        assert_eq!(
+            graph.tts("vi", 0, &tasks).unwrap().payload["voice_id"],
+            "job-voice"
+        );
+        assert!(graph
+            .tts("th", 0, &tasks)
+            .unwrap()
+            .payload
+            .get("voice_id")
+            .is_none());
+
+        let single = vec!["th".to_string()];
+        let single_graph = Graph {
+            job: "voice_single",
+            source: "local.mp4",
+            title: "Voice",
+            source_language: "zh",
+            chunks: 1,
+            lanes: &single,
+            mode: Some(WorkflowMode::TtsDubbed),
+            voice_id: Some("job-voice"),
+        };
+        assert_eq!(
+            single_graph.tts("th", 0, &tasks).unwrap().payload["voice_id"],
+            "job-voice"
+        );
     }
 }

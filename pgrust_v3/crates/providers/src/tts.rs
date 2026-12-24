@@ -1,10 +1,140 @@
 use std::collections::HashMap;
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
 
 use crate::router::{ProviderErrorClass, TierConfig};
+
+/// Converts legacy remote voice ids (`remote:<provider>:<voice>`) to the gateway's raw voice id.
+pub fn normalize_tts_voice_id(voice: &str) -> String {
+    let trimmed = voice.trim();
+    if let Some(rest) = trimmed.strip_prefix("remote:") {
+        if let Some((_, voice)) = rest.split_once(':') {
+            let v = voice.trim();
+            if !v.is_empty() {
+                return v.to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+/// ffmpeg writes placeholder sizes when producing WAV on a non-seekable pipe; patch them from the
+/// actual byte lengths before validating or caching the result.
+fn patch_streamed_wav_sizes(mut bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("invalid WAV header from ffmpeg".into());
+    }
+    let riff_size = u32::try_from(bytes.len() - 8).map_err(|_| "WAV too large".to_string())?;
+    bytes[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let id = [
+            bytes[pos],
+            bytes[pos + 1],
+            bytes[pos + 2],
+            bytes[pos + 3],
+        ];
+        let size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]);
+        let body_start = pos + 8;
+        if &id == b"data" {
+            let data_len = u32::try_from(bytes.len() - body_start)
+                .map_err(|_| "WAV data too large".to_string())?;
+            bytes[pos + 4..pos + 8].copy_from_slice(&data_len.to_le_bytes());
+            return Ok(bytes);
+        }
+        let advance = if size == u32::MAX {
+            bytes.len().saturating_sub(body_start)
+        } else {
+            (size as usize).saturating_add((size as usize) % 2)
+        };
+        let next = body_start
+            .checked_add(advance)
+            .ok_or_else(|| "WAV chunk overflow".to_string())?;
+        if next > bytes.len() {
+            return Err("truncated WAV chunk".into());
+        }
+        pos = next;
+    }
+    Err("missing data chunk".into())
+}
+
+/// Converts non-WAV TTS payloads (e.g. MP3 from remote providers) into PCM16 WAV and validates them.
+pub async fn normalize_tts_audio(
+    bytes: Vec<u8>,
+    ffmpeg_bin: &str,
+) -> Result<(Vec<u8>, u64), String> {
+    if bytes.starts_with(b"RIFF") {
+        let duration_ms = verify_wav_bytes(&bytes)?;
+        return Ok((bytes, duration_ms));
+    }
+    let mut child = Command::new(ffmpeg_bin)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-i",
+            "pipe:0",
+            "-vn",
+            "-ar",
+            "16000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "wav",
+            "pipe:1",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("spawn {ffmpeg_bin} for TTS decode: {e}"))?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "ffmpeg TTS decode stdin unavailable".to_string())?;
+    let writer = tokio::spawn(async move {
+        let mut stdin = stdin;
+        let res = tokio::time::timeout(Duration::from_secs(20), async {
+            stdin.write_all(&bytes).await?;
+            stdin.shutdown().await
+        })
+        .await;
+        match res {
+            Ok(inner) => inner.map_err(|e| format!("write TTS audio to ffmpeg: {e}")),
+            Err(_) => Err("timeout feeding TTS audio to ffmpeg".to_string()),
+        }
+    });
+    let output = tokio::time::timeout(Duration::from_secs(60), child.wait_with_output())
+        .await
+        .map_err(|_| "timeout decoding TTS audio with ffmpeg".to_string())?
+        .map_err(|e| format!("wait ffmpeg TTS decode: {e}"))?;
+    let write_res = writer
+        .await
+        .map_err(|e| format!("join ffmpeg TTS writer: {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "ffmpeg TTS decode failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    write_res?;
+    let wav = patch_streamed_wav_sizes(output.stdout)?;
+    let duration_ms = verify_wav_bytes(&wav)?;
+    Ok((wav, duration_ms))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -210,6 +340,7 @@ impl RemoteTtsClient {
         } else {
             format!("{base}/v1/audio/speech")
         };
+        let voice = normalize_tts_voice_id(voice);
         let mut builder = self
             .http
             .post(&url)
@@ -254,6 +385,16 @@ pub async fn synthesize_batch_cached(
     items: &[TtsBatchItem],
     cache: &mut HashMap<String, Vec<u8>>,
 ) -> Result<Vec<TtsSynthResult>, String> {
+    synthesize_batch_cached_with_ffmpeg(client, tier, items, cache, "ffmpeg").await
+}
+
+pub async fn synthesize_batch_cached_with_ffmpeg(
+    client: &RemoteTtsClient,
+    tier: &TierConfig,
+    items: &[TtsBatchItem],
+    cache: &mut HashMap<String, Vec<u8>>,
+    ffmpeg_bin: &str,
+) -> Result<Vec<TtsSynthResult>, String> {
     const MAX_CONCURRENCY: usize = 6;
     let mut prepared: Vec<(String, String, bool)> = Vec::with_capacity(items.len());
     let mut pending_unique: Vec<(String, String, String)> = Vec::new();
@@ -282,13 +423,14 @@ pub async fn synthesize_batch_cached(
             let key_c = key.clone();
             let voice_c = voice.clone();
             let text_c = text.clone();
+            let ffmpeg_c = ffmpeg_bin.to_string();
             set.spawn(async move {
                 let c = RemoteTtsClient { http };
-                let wav = c
+                let bytes = c
                     .synthesize_one(&tier_c, &voice_c, &text_c)
                     .await
                     .map_err(|(_, msg)| msg)?;
-                let dur = verify_wav_bytes(&wav)?;
+                let (wav, dur) = normalize_tts_audio(bytes, &ffmpeg_c).await?;
                 Ok::<(String, Vec<u8>, u64), String>((key_c, wav, dur))
             });
         }
@@ -335,4 +477,31 @@ pub async fn synthesize_batch_cached(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patches_ffmpeg_pipe_placeholder_wav_sizes() {
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&u32::MAX.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(&32000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&16u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&u32::MAX.to_le_bytes());
+        wav.extend_from_slice(&[0x11, 0x22, 0x33, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let fixed = patch_streamed_wav_sizes(wav).unwrap();
+        assert_eq!(u32::from_le_bytes(fixed[4..8].try_into().unwrap()) as usize, fixed.len() - 8);
+        assert_eq!(u32::from_le_bytes(fixed[40..44].try_into().unwrap()), 16);
+        assert!(verify_wav_bytes(&fixed).unwrap() > 0);
+    }
 }

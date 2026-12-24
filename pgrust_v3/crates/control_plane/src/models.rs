@@ -18,6 +18,26 @@ pub struct CreateJobRequest {
     pub priority_boost: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow_mode: Option<WorkflowMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target_channels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub series_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode_number: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle_policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render_profile_id: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub series_title_reuse: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -250,6 +250,14 @@ async fn agent_drain_nvenc_budget_and_fail_semantics() {
     store
         .create_job(CreateJobRequest {
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
             job_id: "j1".into(),
             source_url: "https://example.com/1".into(),
             title: "Job 1".into(),
@@ -673,6 +681,14 @@ async fn rollback_bumps_revisions_cancels_active_tasks_and_preserves_other_lanes
     store
         .create_job(CreateJobRequest {
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
             job_id: "rb-job".into(),
             source_url: "https://example.com/rb".into(),
             title: "Rollback".into(),

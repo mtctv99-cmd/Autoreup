@@ -15,7 +15,8 @@ pub use translate::{
     TranslationError,
 };
 pub use tts::{
-    compute_tts_fit, synthesize_batch_cached, tts_cache_key, verify_wav_bytes, RemoteTtsClient,
+    compute_tts_fit, normalize_tts_audio, normalize_tts_voice_id, synthesize_batch_cached,
+    synthesize_batch_cached_with_ffmpeg, tts_cache_key, verify_wav_bytes, RemoteTtsClient,
     TtsBatchItem, TtsFitDecision, TtsFitPolicy, TtsSynthResult,
 };
 pub use tts_text::{is_effect_text, normalize_tts_text};

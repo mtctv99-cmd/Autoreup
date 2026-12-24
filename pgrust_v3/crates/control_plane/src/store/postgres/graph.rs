@@ -29,11 +29,56 @@ impl PgStore {
         };
         let target_json = serde_json::to_value(&langs)
             .map_err(|e| StoreError::InvalidInput(format!("target_languages: {e}")))?;
+        let target_channels: Vec<String> = req
+            .target_channels
+            .iter()
+            .map(|channel| channel.trim().to_string())
+            .filter(|channel| !channel.is_empty())
+            .collect();
+        let render_profile_id = req
+            .render_profile_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("0");
+        let subtitle_policy = req
+            .subtitle_policy
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("keep");
+        let source_id = req
+            .source_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let series_key = req
+            .series_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let mut voice_id = req
+            .voice_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        if voice_id.is_none() && !target_channels.is_empty() {
+            voice_id = sqlx::query_scalar(
+                "SELECT config->>'voice_id' FROM browser_profiles \
+                 WHERE profile_id = ANY($1) AND COALESCE(config->>'voice_id','') <> '' \
+                 ORDER BY profile_id LIMIT 1",
+            )
+            .bind(&target_channels)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_err)?;
+        }
 
         let intake_request = graph_v1.then(|| json!(&req));
         let inserted = sqlx::query(
-            "INSERT INTO jobs (job_id, source_url, title, target_languages, num_chunks, remaining_chunks, priority_boost, graph_v1, workflow_mode, intake_request, config_version_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT version_id FROM active_config WHERE $8 AND singleton)) \
+            "INSERT INTO jobs (job_id, source_url, title, target_languages, num_chunks, remaining_chunks, priority_boost, graph_v1, workflow_mode, intake_request, config_version_id, source_id, voice_id, target_channels, render_profile_id, series_key, episode_number, subtitle_policy, series_title_reuse) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT version_id FROM active_config WHERE $8 AND singleton), $11, $12, $13, $14, $15, $16, $17, $18) \
              ON CONFLICT (job_id) DO NOTHING",
         )
         .bind(&req.job_id)
@@ -46,6 +91,14 @@ impl PgStore {
         .bind(graph_v1)
         .bind(req.workflow_mode.map(WorkflowMode::as_str))
         .bind(&intake_request)
+        .bind(source_id)
+        .bind(voice_id.as_deref())
+        .bind(sqlx::types::Json(&target_channels))
+        .bind(render_profile_id)
+        .bind(series_key)
+        .bind(req.episode_number)
+        .bind(subtitle_policy)
+        .bind(req.series_title_reuse)
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
@@ -85,6 +138,7 @@ impl PgStore {
                 chunks: req.num_chunks,
                 lanes: &langs,
                 mode: req.workflow_mode,
+                voice_id: voice_id.as_deref(),
             }
             .root();
             Self::insert_task_tx(&mut tx, &root).await?;
@@ -243,7 +297,7 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         job: &str,
     ) -> Result<sqlx::postgres::PgRow, StoreError> {
-        sqlx::query("SELECT job_id, source_url, title, source_language, target_languages, num_chunks, graph_v1, workflow_mode FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE")
+        sqlx::query("SELECT job_id, source_url, title, source_language, target_languages, num_chunks, graph_v1, workflow_mode, voice_id FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE")
             .bind(job).fetch_optional(&mut **tx).await.map_err(map_err)?
             .ok_or_else(|| StoreError::NotFound(format!("job {job}")))
     }
@@ -252,7 +306,7 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         task: u64,
     ) -> Result<sqlx::postgres::PgRow, StoreError> {
-        sqlx::query("SELECT j.job_id, j.source_url, j.title, j.source_language, j.target_languages, j.num_chunks, j.graph_v1, j.workflow_mode FROM jobs j JOIN stage_tasks t USING (job_id) WHERE t.id = $1 FOR NO KEY UPDATE OF j")
+        sqlx::query("SELECT j.job_id, j.source_url, j.title, j.source_language, j.target_languages, j.num_chunks, j.graph_v1, j.workflow_mode, j.voice_id FROM jobs j JOIN stage_tasks t USING (job_id) WHERE t.id = $1 FOR NO KEY UPDATE OF j")
             .bind(task as i64).fetch_optional(&mut **tx).await.map_err(map_err)?
             .ok_or_else(|| StoreError::NotFound(format!("task {task}")))
     }
@@ -311,6 +365,7 @@ pub(super) struct GraphJob {
     pub(super) chunks: u32,
     pub(super) lanes: Vec<String>,
     pub(super) mode: Option<WorkflowMode>,
+    voice_id: Option<String>,
 }
 
 impl GraphJob {
@@ -338,6 +393,11 @@ impl GraphJob {
                 .map_err(map_err)?
                 .0,
             mode,
+            voice_id: row
+                .try_get::<Option<String>, _>("voice_id")
+                .map_err(map_err)?
+                .map(|voice| voice.trim().to_string())
+                .filter(|voice| !voice.is_empty()),
         })
     }
 
@@ -350,6 +410,7 @@ impl GraphJob {
             chunks: self.chunks,
             lanes: &self.lanes,
             mode: self.mode,
+            voice_id: self.voice_id.as_deref(),
         }
     }
 }

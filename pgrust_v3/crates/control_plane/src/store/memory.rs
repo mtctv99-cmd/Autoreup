@@ -44,6 +44,7 @@ struct JobRecord {
     mode: Option<WorkflowMode>,
     revision: u64,
     target_languages: Vec<String>,
+    voice_id: Option<String>,
     num_chunks: u32,
     remaining_chunks: u32,
     priority_boost: i32,
@@ -324,6 +325,7 @@ impl JobRecord {
             chunks: self.num_chunks,
             lanes: &self.target_languages,
             mode: self.mode,
+            voice_id: self.voice_id.as_deref(),
         }
     }
 }
@@ -1162,6 +1164,12 @@ impl InMemoryStore {
             mode: req.workflow_mode,
             revision: 0,
             target_languages: langs,
+            voice_id: req
+                .voice_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|voice| !voice.is_empty())
+                .map(str::to_string),
             num_chunks: req.num_chunks,
             remaining_chunks: req.num_chunks,
             priority_boost: req.priority_boost,

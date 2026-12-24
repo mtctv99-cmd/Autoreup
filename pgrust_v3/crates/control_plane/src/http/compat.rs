@@ -68,6 +68,60 @@ pub(super) struct V2CreateJobBody {
     priority_boost: i32,
     #[serde(default)]
     workflow_mode: Option<crate::models::WorkflowMode>,
+    #[serde(default)]
+    source_id: Option<String>,
+    #[serde(default)]
+    voice_id: Option<String>,
+    #[serde(default)]
+    target_channels: Option<Vec<String>>,
+    #[serde(default)]
+    series_key: Option<String>,
+    #[serde(default)]
+    episode_number: Option<i32>,
+    #[serde(default)]
+    subtitle_policy: Option<String>,
+    #[serde(default)]
+    render_profile_id: Option<String>,
+    #[serde(default)]
+    series_title_reuse: bool,
+}
+
+fn trim_opt(
+    value: Option<String>,
+    field: &str,
+    max_len: usize,
+) -> Result<Option<String>, StoreError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let value = raw.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.len() > max_len || value.chars().any(char::is_control) {
+        return Err(StoreError::InvalidInput(format!("invalid {field}")));
+    }
+    Ok(Some(value.to_string()))
+}
+
+fn validate_channels(values: Option<Vec<String>>) -> Result<Vec<String>, StoreError> {
+    let channels: Vec<String> = values
+        .unwrap_or_default()
+        .into_iter()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .collect();
+    if channels.len() > 32
+        || channels.iter().any(|channel| {
+            channel.len() > 128
+                || channel
+                    .bytes()
+                    .any(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')))
+        })
+    {
+        return Err(StoreError::InvalidInput("invalid target_channels".into()));
+    }
+    Ok(channels)
 }
 
 pub(super) async fn v2_create_job(
@@ -89,6 +143,14 @@ pub(super) async fn v2_create_job(
         num_chunks: body.num_chunks.filter(|&n| n > 0).unwrap_or(1),
         priority_boost: body.priority_boost,
         workflow_mode: body.workflow_mode,
+        source_id: trim_opt(body.source_id, "source_id", 128)?,
+        voice_id: trim_opt(body.voice_id, "voice_id", 128)?,
+        target_channels: validate_channels(body.target_channels)?,
+        series_key: trim_opt(body.series_key, "series_key", 128)?,
+        episode_number: body.episode_number,
+        subtitle_policy: trim_opt(body.subtitle_policy, "subtitle_policy", 64)?,
+        render_profile_id: trim_opt(body.render_profile_id, "render_profile_id", 128)?,
+        series_title_reuse: body.series_title_reuse,
     };
     let view = state.store.intake_local_job(req).await?;
     state.notify_work();

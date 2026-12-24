@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -6,7 +6,8 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 use crate::{
-    classify_source, parse_episode_range, DiscoveredEpisode, PgDiscoveryRepo, SourceProvider,
+    classify_source, parse_episode_range, DiscoveredEpisode, DiscoveryItemRecord,
+    DueDiscoveryCursor, PgDiscoveryRepo, SourceProvider,
 };
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -121,6 +122,83 @@ fn cursor_language(config: &Value, fallback: &[String]) -> Vec<String> {
         .unwrap_or_else(|| fallback.to_vec())
 }
 
+const MAX_TARGET_CHANNELS: usize = 32;
+const MAX_TARGET_CHANNEL_LEN: usize = 128;
+const IDLE_LOG_INTERVAL: Duration = Duration::from_secs(300);
+
+fn configured_target_channels(config: &Value) -> Vec<String> {
+    config
+        .get("target_channels")
+        .and_then(Value::as_array)
+        .map(|vals| {
+            vals.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| s.chars().take(MAX_TARGET_CHANNEL_LEN).collect())
+                .take(MAX_TARGET_CHANNELS)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn configured_string(config: &Value, key: &str) -> Option<String> {
+    config
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn configured_series_title_reuse(config: &Value) -> bool {
+    config
+        .get("series_title_reuse")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// Builds the POST `/api/v2/jobs` body for a claimed discovered item, preserving source config
+/// and per-item metadata needed by the control plane.
+pub fn build_create_job_body(
+    cfg: &DiscoveryWorkerConfig,
+    cursor: &DueDiscoveryCursor,
+    item: &DiscoveryItemRecord,
+    job_id: &str,
+    num_chunks: u32,
+) -> Value {
+    let workflow_mode = cursor
+        .config
+        .get("workflow_mode")
+        .and_then(Value::as_str)
+        .unwrap_or(&cfg.default_workflow_mode)
+        .to_string();
+    let subtitle_policy = {
+        let trimmed = item.subtitle_policy.trim();
+        if trimmed.is_empty() {
+            "keep"
+        } else {
+            trimmed
+        }
+    };
+    json!({
+        "job_id": job_id,
+        "source_url": item.episode_url,
+        "title": if item.title.is_empty() { cursor.source_id.clone() } else { item.title.clone() },
+        "target_languages": cursor_language(&cursor.config, &cfg.target_languages),
+        "num_chunks": num_chunks,
+        "workflow_mode": workflow_mode,
+        "target_channels": configured_target_channels(&cursor.config),
+        "voice_id": configured_string(&cursor.config, "voice_id"),
+        "render_profile_id": configured_string(&cursor.config, "render_profile_id"),
+        "series_title_reuse": configured_series_title_reuse(&cursor.config),
+        "series_key": cursor.source_id,
+        "source_id": cursor.source_id,
+        "episode_number": item.episode_number,
+        "subtitle_policy": subtitle_policy,
+    })
+}
+
 /// Runs one due-cursor scan + optional job intake cycle. Returns number of jobs created.
 pub async fn run_discovery_cycle(
     repo: &PgDiscoveryRepo,
@@ -189,7 +267,7 @@ pub async fn run_discovery_cycle(
         } else {
             parsed.next_cursor_token.clone()
         };
-        let inserted = match repo
+        let _inserted = match repo
             .record_scan_results(&cursor.source_id, &next_cursor, &episodes)
             .await
         {
@@ -203,13 +281,6 @@ pub async fn run_discovery_cycle(
         };
         scanned += episodes.len();
 
-        let languages = cursor_language(&cursor.config, &cfg.target_languages);
-        let workflow_mode = cursor
-            .config
-            .get("workflow_mode")
-            .and_then(Value::as_str)
-            .unwrap_or(&cfg.default_workflow_mode)
-            .to_string();
         let configured_chunks = cursor
             .config
             .get("num_chunks")
@@ -243,14 +314,7 @@ pub async fn run_discovery_cycle(
             } else {
                 cfg.default_num_chunks.clamp(1, 128)
             };
-            let body = json!({
-                "job_id": job_id,
-                "source_url": item.episode_url,
-                "title": if item.title.is_empty() { cursor.source_id.clone() } else { item.title.clone() },
-                "target_languages": languages,
-                "num_chunks": num_chunks,
-                "workflow_mode": workflow_mode,
-            });
+            let body = build_create_job_body(cfg, &cursor, &item, &job_id, num_chunks);
             match req.json(&body).send().await {
                 Ok(resp) if resp.status().is_success() || resp.status().as_u16() == 409 => {
                     let _ = repo
@@ -292,10 +356,6 @@ pub async fn run_discovery_cycle(
                 }
             }
         }
-        if inserted == 0 && cursor.config.is_null() {
-            // keep explicit log for observability
-            eprintln!("[discovery] source={} scanned=0", cursor.source_id);
-        }
     }
     Ok((scanned, created))
 }
@@ -310,13 +370,21 @@ pub async fn run_daemon(cfg: DiscoveryWorkerConfig) -> Result<(), String> {
         .build()
         .map_err(|e| format!("http client: {e}"))?;
 
+    let mut last_summary = Instant::now();
     loop {
         match run_discovery_cycle(&repo, &client, &cfg).await {
             Ok((scanned, created)) => {
-                println!(
-                    "{}",
-                    json!({"worker": "discovery", "scanned": scanned, "jobs_created": created})
-                );
+                let now = Instant::now();
+                if scanned > 0
+                    || created > 0
+                    || now.duration_since(last_summary) >= IDLE_LOG_INTERVAL
+                {
+                    println!(
+                        "{}",
+                        json!({"worker": "discovery", "scanned": scanned, "jobs_created": created})
+                    );
+                    last_summary = now;
+                }
             }
             Err(err) => eprintln!("[discovery] cycle error: {err}"),
         }
@@ -358,5 +426,114 @@ mod tests {
             make_job_id("src_x", &filtered[0]),
             make_job_id_fields("src_x", "b1", "keep")
         );
+    }
+
+    fn test_cfg() -> DiscoveryWorkerConfig {
+        DiscoveryWorkerConfig {
+            database_url: String::new(),
+            control_plane_url: "http://127.0.0.1:8080".into(),
+            operator_token: None,
+            scanner_bin: "scanner".into(),
+            target_languages: vec!["vi".into()],
+            default_workflow_mode: "standard".into(),
+            default_num_chunks: 4,
+            poll_ms: 5000,
+            once: false,
+        }
+    }
+
+    fn test_cursor(config: Value) -> DueDiscoveryCursor {
+        DueDiscoveryCursor {
+            source_id: "src_abc".into(),
+            source_type: "bilibili".into(),
+            canonical_url: "https://example.com/series".into(),
+            anchor_url: "https://example.com/series".into(),
+            cursor_token: "tok".into(),
+            drip_interval_secs: 900,
+            config,
+        }
+    }
+
+    fn test_item(subtitle_policy: &str, episode_number: Option<i32>) -> DiscoveryItemRecord {
+        DiscoveryItemRecord {
+            source_id: "src_abc".into(),
+            external_episode_id: "ep1".into(),
+            episode_number,
+            title: "Episode 1".into(),
+            episode_url: "https://www.bilibili.com/video/BV1xx411c7mD".into(),
+            subtitle_policy: subtitle_policy.into(),
+            status: "discovered".into(),
+            job_id: None,
+            duration_ms: Some(600_000),
+        }
+    }
+
+    #[test]
+    fn build_create_job_body_includes_source_config_and_item_metadata() {
+        let cursor = test_cursor(json!({
+            "voice_id": "  vn_female_1  ",
+            "render_profile_id": " profile_9 ",
+            "series_title_reuse": true,
+            "target_channels": ["  ch_a ", "", 42, "ch_b"],
+            "target_languages": ["vi", "en"],
+            "workflow_mode": "high_quality",
+            "num_chunks": 8,
+        }));
+        let item = test_item(" Replace ", Some(5));
+        let body = build_create_job_body(&test_cfg(), &cursor, &item, "disc_123", 8);
+
+        assert_eq!(body["job_id"], "disc_123");
+        assert_eq!(body["source_url"], item.episode_url);
+        assert_eq!(body["title"], "Episode 1");
+        assert_eq!(body["target_languages"], json!(["vi", "en"]));
+        assert_eq!(body["num_chunks"], 8);
+        assert_eq!(body["workflow_mode"], "high_quality");
+        assert_eq!(body["target_channels"], json!(["ch_a", "ch_b"]));
+        assert_eq!(body["voice_id"], "vn_female_1");
+        assert_eq!(body["render_profile_id"], "profile_9");
+        assert_eq!(body["series_title_reuse"], true);
+        assert_eq!(body["series_key"], "src_abc");
+        assert_eq!(body["source_id"], "src_abc");
+        assert_eq!(body["episode_number"], 5);
+        assert_eq!(body["subtitle_policy"], "Replace");
+    }
+
+    #[test]
+    fn build_create_job_body_handles_missing_and_invalid_config() {
+        let cursor = test_cursor(json!({
+            "voice_id": "   ",
+            "render_profile_id": 99,
+            "series_title_reuse": "yes",
+            "target_channels": ["", "  ", 7],
+            "target_languages": ["bad", 4],
+        }));
+        let mut item = test_item("", None);
+        item.title = String::new();
+        let body = build_create_job_body(&test_cfg(), &cursor, &item, "disc_456", 4);
+
+        assert_eq!(body["title"], "src_abc");
+        assert_eq!(body["target_languages"], json!(["vi"]));
+        assert_eq!(body["workflow_mode"], "standard");
+        assert_eq!(body["target_channels"], json!([]));
+        assert!(body["voice_id"].is_null());
+        assert!(body["render_profile_id"].is_null());
+        assert_eq!(body["series_title_reuse"], false);
+        assert_eq!(body["series_key"], "src_abc");
+        assert_eq!(body["source_id"], "src_abc");
+        assert!(body["episode_number"].is_null());
+        assert_eq!(body["subtitle_policy"], "keep");
+    }
+
+    #[test]
+    fn build_create_job_body_caps_target_channels() {
+        let mut channels: Vec<String> = (0..40).map(|i| format!("ch_{i:02}")).collect();
+        channels[0] = "x".repeat(200);
+        let cursor = test_cursor(json!({ "target_channels": channels }));
+        let item = test_item("keep", Some(1));
+        let body = build_create_job_body(&test_cfg(), &cursor, &item, "disc_789", 1);
+        let out = body["target_channels"].as_array().unwrap();
+        assert_eq!(out.len(), MAX_TARGET_CHANNELS);
+        assert_eq!(out[0].as_str().unwrap().len(), MAX_TARGET_CHANNEL_LEN);
+        assert_eq!(out[1], "ch_01");
     }
 }

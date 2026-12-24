@@ -267,6 +267,14 @@ async fn t18_soak_60_jobs_concurrent_workers_complete_with_zero_stuck_leases() {
                 num_chunks: 1,
                 priority_boost: (i % 5) as i32,
                 workflow_mode: None,
+                source_id: None,
+                voice_id: None,
+                target_channels: vec![],
+                series_key: None,
+                episode_number: None,
+                subtitle_policy: None,
+                render_profile_id: None,
+                series_title_reuse: false,
             })
             .await
             .unwrap();

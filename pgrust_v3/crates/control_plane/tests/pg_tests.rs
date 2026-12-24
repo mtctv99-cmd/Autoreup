@@ -1248,6 +1248,14 @@ async fn pg_store_expired_lease_reaper_and_agent_controls() {
     let created = store
         .create_job(CreateJobRequest {
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
             job_id: unique("pg-direct"),
             source_url: "https://example.com/direct".into(),
             title: "Direct".into(),
@@ -1278,6 +1286,14 @@ async fn pg_store_concurrent_claims_do_not_double_lease() {
     store
         .create_job(CreateJobRequest {
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
             job_id: job_id.clone(),
             source_url: "https://example.com/c".into(),
             title: "Concurrent".into(),
@@ -1373,6 +1389,14 @@ async fn pg_store_rollback_bumps_revisions_cancels_and_releases_gpu() {
     store
         .create_job(CreateJobRequest {
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
             job_id: job_id.clone(),
             source_url: "https://example.com/rb".into(),
             title: "PG Rollback".into(),
@@ -1641,6 +1665,14 @@ async fn pg_v2_migrations_and_contracts_roundtrip() {
             num_chunks: 2,
             priority_boost: 0,
             workflow_mode: Some(control_plane::WorkflowMode::OriginalVocals),
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
         })
         .await
         .unwrap();
@@ -1723,6 +1755,14 @@ async fn pg_concurrent_10_workers_claim_disjoint_tasks() {
                 num_chunks: 1,
                 priority_boost: 0,
                 workflow_mode: Some(control_plane::WorkflowMode::SubtitleOnly),
+                source_id: None,
+                voice_id: None,
+                target_channels: vec![],
+                series_key: None,
+                episode_number: None,
+                subtitle_policy: None,
+                render_profile_id: None,
+                series_title_reuse: false,
             })
             .await
             .unwrap();
@@ -1783,6 +1823,14 @@ async fn pg_v2_orphan_gc_cancel_and_rate_limit_attempts() {
             num_chunks: 1,
             priority_boost: 0,
             workflow_mode: Some(control_plane::WorkflowMode::SubtitleOnly),
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
         })
         .await
         .unwrap();
@@ -1932,6 +1980,14 @@ async fn doctor_diagnoses_and_heals_orphans_and_stuck_jobs() {
             num_chunks: 1,
             priority_boost: 0,
             workflow_mode: None,
+            source_id: None,
+            voice_id: None,
+            target_channels: vec![],
+            series_key: None,
+            episode_number: None,
+            subtitle_policy: None,
+            render_profile_id: None,
+            series_title_reuse: false,
         })
         .await
         .unwrap();

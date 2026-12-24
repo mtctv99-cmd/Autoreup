@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use providers::{
-    compute_tts_fit, synthesize_batch_cached, translate_batch_with_repair, validate_translated_segment,
-    OpenAiTranslateClient, RemoteTtsClient, RoleTier, TierConfig, TierRouter,
-    TranslateBatchRequest, TranslateSegmentInput, TtsBatchItem,
+    compute_tts_fit, synthesize_batch_cached_with_ffmpeg, translate_batch_with_repair,
+    validate_translated_segment, OpenAiTranslateClient, RemoteTtsClient, RoleTier, TierConfig,
+    TierRouter, TranslateBatchRequest, TranslateSegmentInput, TtsBatchItem,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -38,11 +38,20 @@ fn translate_cache_path(root: &Path, job_id: &str, chunk: i32, lang: &str) -> Pa
     let digest = hex::encode(hasher.finalize());
     let safe_lang: String = lang
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
-    root.join("cache")
-        .join("translate")
-        .join(format!("{}_{}_{}.json", &digest[..16], chunk, safe_lang))
+    root.join("cache").join("translate").join(format!(
+        "{}_{}_{}.json",
+        &digest[..16],
+        chunk,
+        safe_lang
+    ))
 }
 
 fn load_translate_cache(
@@ -502,12 +511,11 @@ impl MediaWorkerExecutor {
         );
         let mut resolved: HashMap<usize, (String, String)> =
             load_translate_cache(&cache_path, &inputs, &base_req, &self.cfg.translate_model);
-        let mut task_router = TierRouter::new(tier_cfgs.clone()).map_err(|e| {
-            WorkerExecError::Permanent {
+        let mut task_router =
+            TierRouter::new(tier_cfgs.clone()).map_err(|e| WorkerExecError::Permanent {
                 code: "translate_tier_invalid",
                 msg: e.to_string(),
-            }
-        })?;
+            })?;
         for batch in inputs.chunks(TRANSLATE_BATCH_SEGMENTS) {
             let missing: Vec<TranslateSegmentInput> = batch
                 .iter()
@@ -553,12 +561,13 @@ impl MediaWorkerExecutor {
         }
         let mut out_segs: Vec<Segment> = Vec::with_capacity(inputs.len());
         for input in &inputs {
-            let (text, _tier) = resolved.get(&input.index).ok_or_else(|| {
-                WorkerExecError::Transient {
-                    code: "translate_incomplete",
-                    msg: format!("missing translation for segment {}", input.index),
-                }
-            })?;
+            let (text, _tier) =
+                resolved
+                    .get(&input.index)
+                    .ok_or_else(|| WorkerExecError::Transient {
+                        code: "translate_incomplete",
+                        msg: format!("missing translation for segment {}", input.index),
+                    })?;
             out_segs.push(Segment {
                 start_ms: input.start_ms,
                 end_ms: input.end_ms,
@@ -637,7 +646,13 @@ impl MediaWorkerExecutor {
         let synths = ctx
             .run_with_heartbeat(
                 Duration::from_secs(5),
-                synthesize_batch_cached(&client, &tier, &items, cache_guard.map_mut()),
+                synthesize_batch_cached_with_ffmpeg(
+                    &client,
+                    &tier,
+                    &items,
+                    cache_guard.map_mut(),
+                    &self.cfg.ffmpeg_bin,
+                ),
             )
             .await?
             .map_err(|msg| {
