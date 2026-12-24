@@ -307,6 +307,29 @@ fn voted_regions_drop_middle_scene_text_and_classify_subtitle_vs_logo() {
                 score: 0.95,
             });
         }
+        // Different top scene titles on nearby centers must not chain into a
+        // persistent logo cluster (they vary wildly in width).
+        if f == 1 {
+            dets.push(OcrDetection {
+                frame_idx: f,
+                bbox: Bbox { x0: 400, y0: 100, x1: 660, y1: 150 },
+                score: 0.95,
+            });
+        }
+        if f == 2 {
+            dets.push(OcrDetection {
+                frame_idx: f,
+                bbox: Bbox { x0: 320, y0: 95, x1: 800, y1: 155 },
+                score: 0.95,
+            });
+        }
+        if f == 3 {
+            dets.push(OcrDetection {
+                frame_idx: f,
+                bbox: Bbox { x0: 80, y0: 100, x1: 1240, y1: 150 },
+                score: 0.95,
+            });
+        }
     }
     let regions = vote_persistent_regions(&dets, frame_count, 1920, 1080, 0.3, 0.6, 6);
     assert_eq!(regions.len(), 2, "{regions:?}");

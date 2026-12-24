@@ -348,7 +348,18 @@ fn boxes_match_legacy(a: Bbox, b: Bbox, width: u32, height: u32) -> bool {
     let by = (b.y0 as f64 + b.y1 as f64) / 2.0;
     let ax = (a.x0 as f64 + a.x1 as f64) / 2.0;
     let bx = (b.x0 as f64 + b.x1 as f64) / 2.0;
-    (ay - by).abs() <= tol_y && (ax - bx).abs() <= tol_x
+    if (ay - by).abs() > tol_y || (ax - bx).abs() > tol_x {
+        return false;
+    }
+    // Wide bottom subtitle lines legitimately vary in width across frames.
+    if by >= height as f64 * 0.55 && bw as f64 >= width as f64 * 0.30 {
+        return true;
+    }
+    // Do not chain unrelated scene text into a logo cluster just because their
+    // centers are nearby; persistent logos keep a similar box size.
+    let w_ratio = aw.max(bw) as f64 / aw.min(bw).max(1) as f64;
+    let h_ratio = ah.max(bh) as f64 / ah.min(bh).max(1) as f64;
+    w_ratio <= 2.0 && h_ratio <= 2.0
 }
 
 fn merge_overlapping_voted(regions: Vec<VotedRegion>) -> Vec<VotedRegion> {
@@ -407,7 +418,10 @@ pub fn vote_persistent_regions(
         }
         if let Some(cluster) = clusters
             .iter_mut()
-            .find(|c| boxes_match_legacy(c.bbox, d.bbox, video_width, video_height))
+            .find(|c| {
+                let anchor = c.boxes.first().copied().unwrap_or(c.bbox);
+                boxes_match_legacy(anchor, d.bbox, video_width, video_height)
+            })
         {
             cluster.frames.insert(d.frame_idx);
             cluster.boxes.push(d.bbox);
