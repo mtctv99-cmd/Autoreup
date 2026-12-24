@@ -536,28 +536,9 @@ pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
         vlabel = "vlogo".to_string();
     }
 
-    if let Some(idx) = truck_idx {
-        let count = plan.truck_count.clamp(1, 8);
-        let spacing = plan.truck_spacing_secs.clamp(0.1, 30.0);
-        let travel = plan.truck_travel_secs.clamp(0.5, 30.0);
-        let truck_h = (plan.truck_height_px.max(18) / 2 * 2).max(18);
-        let split_labels: Vec<String> = (0..count).map(|i| format!("[tk{i}]")).collect();
-        fc_parts.push(format!(
-            "[{idx}:v]scale=-2:{truck_h}:flags=lanczos,format=rgba,split={count}{}",
-            split_labels.join("")
-        ));
-        for i in 0..count {
-            let start = i as f32 * spacing;
-            let next_lbl = format!("vtk{i}");
-            fc_parts.push(format!(
-                "[{vlabel}][tk{i}]overlay=x='if(lt(t,{start:.3}),-w,-w+(W+w)*(t-{start:.3})/{travel:.3})':y='H-h':enable='gte(t,{start:.3})':eof_action=repeat:eval=frame[{next_lbl}]"
-            ));
-            vlabel = next_lbl;
-        }
-    }
-
-    let mut tail_filters: Vec<String> = Vec::new();
     if plan.ai_badge_enabled {
+        let mut badge_filters: Vec<String> = Vec::new();
+
         let bh = plan.ai_badge_bar_height.clamp(22, 64);
         let fs = ((bh as f32 * 0.52).round() as u32).max(13);
         let legacy_pad_x = ((bh as f32 * 0.28).round() as u32).max(7);
@@ -587,18 +568,41 @@ pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
         } else {
             plan.ai_badge_text.trim()
         });
-        tail_filters.push(format!(
+        badge_filters.push(format!(
             "drawbox=x={mx}:y=ih-{my}-{bh}:w={bw}:h={bh}:color={color}@0.95:t=fill"
         ));
-        tail_filters.push(format!(
+        badge_filters.push(format!(
             "drawtext={font_opt}text='{label_esc}':fontcolor=white:fontsize={fs}:x={mx}+({bw}-text_w)/2:y=h-{my}-{bh}+({bh}-text_h)/2"
         ));
-        tail_filters.push(format!(
+        badge_filters.push(format!(
             "drawtext={font_opt}text='{text_esc}':fontcolor=white:fontsize={fs}:borderw=2:bordercolor=black@0.88:x={}:y=h-{my}-{bh}+({bh}-text_h)/2",
             mx + bw + gap
         ));
+            fc_parts.push(format!("[{vlabel}]{}[vbadge]", badge_filters.join(",")));
+        vlabel = "vbadge".to_string();
     }
 
+    if let Some(idx) = truck_idx {
+        let count = plan.truck_count.clamp(1, 8);
+        let spacing = plan.truck_spacing_secs.clamp(0.1, 30.0);
+        let travel = plan.truck_travel_secs.clamp(0.5, 30.0);
+        let truck_h = (plan.truck_height_px.max(18) / 2 * 2).max(18);
+        let split_labels: Vec<String> = (0..count).map(|i| format!("[tk{i}]")).collect();
+        fc_parts.push(format!(
+            "[{idx}:v]scale=-2:{truck_h}:flags=lanczos,format=rgba,split={count}{}",
+            split_labels.join("")
+        ));
+        for i in 0..count {
+            let start = i as f32 * spacing;
+            let next_lbl = format!("vtk{i}");
+            fc_parts.push(format!(
+                "[{vlabel}][tk{i}]overlay=x='if(lt(t,{start:.3}),-w,-w+(W+w)*(t-{start:.3})/{travel:.3})':y='H-h':enable='gte(t,{start:.3})':eof_action=repeat:eval=frame[{next_lbl}]"
+            ));
+            vlabel = next_lbl;
+        }
+    }
+
+    let mut tail_filters: Vec<String> = Vec::new();
     let speed_changed = plan.final_speed.is_finite() && (plan.final_speed - 1.0).abs() > 0.01;
     let speed = plan.final_speed.clamp(0.5, 2.0);
     if speed_changed {
