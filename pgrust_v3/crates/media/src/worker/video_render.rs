@@ -825,12 +825,20 @@ impl MediaWorkerExecutor {
             .and_then(|v| v.get("enabled"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let final_speed = rc
+        let desired_final_speed = rc
             .get("final_speed")
             .and_then(Value::as_f64)
             .filter(|s| s.is_finite())
-            .map(|s| s.clamp(0.5, 2.0) as f32)
+            .map(|s| s.clamp(0.5, 2.0))
             .unwrap_or(1.0);
+        let download_baseline = ctx
+            .task
+            .payload
+            .get("download_speed")
+            .and_then(Value::as_f64)
+            .filter(|s| s.is_finite() && *s > 0.0)
+            .unwrap_or(1.0);
+        let final_speed = (desired_final_speed / download_baseline).clamp(0.5, 2.0) as f32;
         let speed_changed = (final_speed - 1.0).abs() > 0.01;
         if logo_path.is_none() && truck_sprite_path.is_none() && !ai_badge_enabled && !speed_changed
         {

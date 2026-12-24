@@ -47,6 +47,8 @@ enum Output<'a> {
         _duration_ms: Option<u64>,
         #[serde(default, rename = "engine")]
         _engine: Option<String>,
+        #[serde(default)]
+        download_speed: Option<f64>,
     },
     Metadata {
         duration_ms: u64,
@@ -360,6 +362,17 @@ impl Graph<'_> {
         (boundary(chunk as u128), boundary(chunk as u128 + 1))
     }
 
+    fn download_speed(&self, tasks: &[Task]) -> f64 {
+        tasks
+            .iter()
+            .find(|task| task.stage == Download)
+            .and_then(|task| task.output.as_ref())
+            .and_then(|out| out.get("download_speed"))
+            .and_then(Value::as_f64)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(1.0)
+    }
+
     fn probe<'a>(&self, tasks: &'a [Task]) -> Option<(u64, &'a str)> {
         let probe = tasks
             .iter()
@@ -581,7 +594,8 @@ impl Graph<'_> {
             let (stage, owner) = self.caption_source(lane);
             let transcripts = self.ordered(stage, owner, tasks, |task| task.output.as_ref())?;
             let mut payload = json!({"inputs": inputs, "workflow_mode": mode,
-                "source_artifact_path": self.probe(tasks)?.1, "transcripts": transcripts});
+                "source_artifact_path": self.probe(tasks)?.1, "transcripts": transcripts,
+                "download_speed": self.download_speed(tasks)});
             if mode == WorkflowMode::TtsDubbed {
                 payload["dubbed_audio"] =
                     json!(self.ordered(Tts, lane, tasks, |task| task.output.as_ref())?);

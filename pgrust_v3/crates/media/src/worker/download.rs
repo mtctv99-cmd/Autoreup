@@ -146,6 +146,17 @@ pub(super) fn select_engines(
     Ok(vec![DownloadEngine::Ytdlp])
 }
 
+fn parse_download_speed(raw: Option<&str>) -> f64 {
+    raw.and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(|v| v.clamp(0.5, 1.0))
+        .unwrap_or(0.85)
+}
+
+fn download_baseline_speed() -> f64 {
+    parse_download_speed(std::env::var("SEVER_DOWNLOAD_SPEED").ok().as_deref())
+}
+
 fn cleanup_download_staging(staging: &Path, pending: &Path) {
     let _ = fs::remove_file(pending);
     if let Ok(entries) = fs::read_dir(staging) {
@@ -405,6 +416,7 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             })?;
         }
+        let download_speed = download_baseline_speed();
         let intro_trim = payload_intro_trim_seconds(&ctx.task.payload);
         if intro_trim > 0.0 {
             let trimmed = staging.join("trimmed.mp4");
@@ -495,6 +507,86 @@ impl MediaWorkerExecutor {
                 msg: format!("install trimmed output: {e}"),
             })?;
         }
+        if download_speed < 0.999 {
+            // Legacy baseline slowdown (default 0.85x) after download: gives
+            // STT/TTS headroom so dubbed speech does not need extreme atempo.
+            let slowed = staging.join("slowed.mp4");
+            let slowed_s = slowed.to_string_lossy().into_owned();
+            let vf = format!("setpts=(PTS-STARTPTS)*{:.9}", 1.0 / download_speed);
+            let af = format!("atempo={download_speed:.6}");
+            let threads_s = self.cfg.threads.max(1).to_string();
+            let args = [
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-xerror",
+                "-i",
+                pending_s.as_str(),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-vf",
+                vf.as_str(),
+                "-af",
+                af.as_str(),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-threads:v",
+                threads_s.as_str(),
+                "-c:a",
+                "aac",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-movflags",
+                "+faststart",
+                "-y",
+                slowed_s.as_str(),
+            ];
+            let run = ctx
+                .run_with_heartbeat(
+                    std::time::Duration::from_secs(5),
+                    ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &args, &staging, 64 * 1024),
+                )
+                .await;
+            let slow_err = match run {
+                Ok(Ok(_)) => None,
+                Ok(Err(e)) => Some(e.to_string()),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(msg) = slow_err {
+                let _ = fs::remove_file(&slowed);
+                return Err(WorkerExecError::Permanent {
+                    code: "download_speed_failed",
+                    msg,
+                });
+            }
+            let slowed_len = fs::metadata(&slowed).map(|m| m.len()).unwrap_or(0);
+            if slowed_len == 0 {
+                let _ = fs::remove_file(&slowed);
+                return Err(WorkerExecError::Permanent {
+                    code: "download_speed_failed",
+                    msg: "ffmpeg produced empty slowed output".into(),
+                });
+            }
+            if pending.exists() {
+                fs::remove_file(&pending).map_err(|e| WorkerExecError::Permanent {
+                    code: "download_speed_failed",
+                    msg: format!("replace pending output: {e}"),
+                })?;
+            }
+            fs::rename(&slowed, &pending).map_err(|e| WorkerExecError::Permanent {
+                code: "download_speed_failed",
+                msg: format!("install slowed output: {e}"),
+            })?;
+        }
         let size = fs::metadata(&pending)
             .map_err(|e| WorkerExecError::Permanent {
                 code: "missing_output",
@@ -537,6 +629,7 @@ impl MediaWorkerExecutor {
             "size_bytes": size_bytes,
             "duration_ms": probe.duration_ms,
             "engine": format!("{engine:?}").to_ascii_lowercase(),
+            "download_speed": download_speed,
         }))
     }
 }
@@ -563,6 +656,15 @@ async fn spawn_tool(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn download_speed_parses_and_defaults_to_legacy_baseline() {
+        assert!((parse_download_speed(None) - 0.85).abs() < 1e-9);
+        assert!((parse_download_speed(Some("0.9")) - 0.9).abs() < 1e-9);
+        assert!((parse_download_speed(Some("0.1")) - 0.5).abs() < 1e-9);
+        assert!((parse_download_speed(Some("1.5")) - 1.0).abs() < 1e-9);
+        assert!((parse_download_speed(Some("bad")) - 0.85).abs() < 1e-9);
+    }
 
     #[test]
     fn payload_intro_trim_seconds_parses_supported_values() {
