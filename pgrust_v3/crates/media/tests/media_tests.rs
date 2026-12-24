@@ -157,8 +157,12 @@ fn ass_and_ffmpeg_argv_preserve_native_geometry_and_unicode() {
         .unwrap();
     assert!(ov_fc.contains("[logo]"));
     assert!(ov_fc.contains("split=4"));
-    assert!(ov_fc.contains("drawbox="));
+    assert!(!ov_fc.contains("drawbox="));
     assert!(ov_fc.contains("Nội dung được tạo bởi AI"));
+    assert!(
+        ov_fc.find("Nội dung được tạo bởi AI").unwrap() < ov_fc.find("][tk0]overlay").unwrap(),
+        "AI text must be drawn behind the truck overlay"
+    );
     assert!(ov.windows(2).any(|w| w == ["-c:a", "copy"]));
 
     let concat_args = build_final_concat_args("concat.txt", "final.mp4", true, 2);

@@ -537,48 +537,25 @@ pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
     }
 
     if plan.ai_badge_enabled {
-        let mut badge_filters: Vec<String> = Vec::new();
-
         let bh = plan.ai_badge_bar_height.clamp(22, 64);
         let fs = ((bh as f32 * 0.52).round() as u32).max(13);
-        let legacy_pad_x = ((bh as f32 * 0.28).round() as u32).max(7);
-        let bw = (fs + 4 + legacy_pad_x * 2).max(40);
-        let gap = ((bh as f32 * 0.26).round() as u32).max(8);
         let mx = plan.ai_badge_margin_x;
         let my = plan.ai_badge_margin_y;
-        let color = plan.ai_badge_color.trim();
-        let color = if color.starts_with('#') && color.len() == 7 {
-            color
-        } else {
-            "#0066FF"
-        };
         let font_opt = plan
             .font_file
             .as_deref()
             .filter(|s| !s.is_empty())
             .map(|f| format!("fontfile='{}':", f.replace('\\', "/").replace(':', "\\:")))
             .unwrap_or_default();
-        let label_esc = escape_drawtext(if plan.ai_badge_label.trim().is_empty() {
-            "AI"
-        } else {
-            plan.ai_badge_label.trim()
-        });
         let text_esc = escape_drawtext(if plan.ai_badge_text.trim().is_empty() {
             "Nội dung được tạo bởi AI"
         } else {
             plan.ai_badge_text.trim()
         });
-        badge_filters.push(format!(
-            "drawbox=x={mx}:y=ih-{my}-{bh}:w={bw}:h={bh}:color={color}@0.95:t=fill"
-        ));
-        badge_filters.push(format!(
-            "drawtext={font_opt}text='{label_esc}':fontcolor=white:fontsize={fs}:x={mx}+({bw}-text_w)/2:y=h-{my}-{bh}+({bh}-text_h)/2"
-        ));
-        badge_filters.push(format!(
-            "drawtext={font_opt}text='{text_esc}':fontcolor=white:fontsize={fs}:borderw=2:bordercolor=black@0.88:x={}:y=h-{my}-{bh}+({bh}-text_h)/2",
-            mx + bw + gap
-        ));
-            fc_parts.push(format!("[{vlabel}]{}[vbadge]", badge_filters.join(",")));
+        let badge_filter = format!(
+            "drawtext={font_opt}text='{text_esc}':fontcolor=white:fontsize={fs}:borderw=2:bordercolor=black@0.88:x={mx}:y=h-{my}-{bh}+({bh}-text_h)/2"
+        );
+        fc_parts.push(format!("[{vlabel}]{badge_filter}[vbadge]"));
         vlabel = "vbadge".to_string();
     }
 
