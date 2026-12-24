@@ -326,7 +326,7 @@ impl MediaWorkerExecutor {
                 }
             })
             .collect();
-        let watermark_engine: WatermarkEngine = if !remove_watermark || blur_regions.is_empty() {
+        let watermark_engine: WatermarkEngine = if blur_regions.is_empty() {
             WatermarkEngine::Skip
         } else {
             ctx.task

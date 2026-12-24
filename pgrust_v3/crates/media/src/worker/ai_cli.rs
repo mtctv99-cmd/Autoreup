@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use ai_engines::inpaint::{choose_inpaint_backend, InpaintBackend};
 use ai_engines::separation::SeparationPreset;
-use ai_engines::vision::{vote_persistent_regions, Bbox, OcrDetection};
+use ai_engines::vision::{vote_persistent_regions, Bbox, OcrDetection, VotedRegion};
 use serde_json::{json, Value};
 use worker_sdk::TaskContext;
 
-use super::{MediaWorkerExecutor, Segment, WorkerExecError};
+use super::{MediaWorkerConfig, MediaWorkerExecutor, Segment, WorkerExecError};
 use crate::probe_media_sync;
 
 #[derive(Default)]
@@ -20,6 +20,209 @@ impl Drop for CleanupDir {
             let _ = fs::remove_dir_all(dir);
         }
     }
+}
+
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as usize;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as usize;
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4 | (b1 >> 4)) & 0x3f] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((b1 & 0x0f) << 2 | (b2 >> 6)) & 0x3f] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[b2 & 0x3f] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn parse_ai_json(content: &str) -> Option<Value> {
+    let trimmed = content.trim();
+    let start = trimmed.find(|c| c == '{' || c == '[')?;
+    serde_json::Deserializer::from_str(&trimmed[start..])
+        .into_iter::<Value>()
+        .next()?
+        .ok()
+}
+
+async fn vision_json(
+    ctx: &TaskContext,
+    cfg: &MediaWorkerConfig,
+    image_path: &Path,
+    prompt: &str,
+    max_tokens: u32,
+) -> Option<Value> {
+    let runtime = ctx.client.runtime_config().await.ok();
+    let mut tiers: Vec<(String, String, String, u64)> = Vec::new();
+    if let Some(arr) = runtime
+        .as_ref()
+        .and_then(|v| v.pointer("/translate/tiers"))
+        .and_then(Value::as_array)
+    {
+        for t in arr {
+            let base = t
+                .get("base_url")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .trim_end_matches('/')
+                .to_string();
+            let model = t
+                .get("model_id")
+                .or_else(|| t.get("model"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if base.is_empty() || model.is_empty() {
+                continue;
+            }
+            let secret_env = t
+                .get("secret_env")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let timeout_ms = t.get("timeout_ms").and_then(Value::as_u64).unwrap_or(30_000);
+            tiers.push((base, model, secret_env, timeout_ms));
+        }
+    }
+    if tiers.is_empty() {
+        if let Some(url) = cfg.translate_url.as_ref() {
+            let base = url.trim().trim_end_matches('/').to_string();
+            if !base.is_empty() {
+                tiers.push((
+                    base,
+                    cfg.translate_model.clone(),
+                    cfg.translate_secret_env.clone(),
+                    30_000,
+                ));
+            }
+        }
+    }
+    if tiers.is_empty() {
+        return None;
+    }
+    let bytes = fs::read(image_path).ok()?;
+    let b64 = encode_base64(&bytes);
+    let mime = match image_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" => "image/jpeg",
+        _ => "image/png",
+    };
+    let data_url = format!("data:{mime};base64,{b64}");
+    let client = reqwest::Client::new();
+    for (base, model, secret_env, timeout_ms) in tiers.into_iter().take(3) {
+        let endpoint = if base.ends_with("/chat/completions") {
+            base
+        } else {
+            format!("{base}/chat/completions")
+        };
+        let body = json!({
+            "model": model,
+            "temperature": 0.0,
+            "stream": false,
+            "max_tokens": max_tokens,
+            "messages": [
+                {"role": "system", "content": "You are a precise video layout verifier. Return only valid JSON."},
+                {"role": "user", "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": data_url}}
+                ]}
+            ]
+        });
+        let mut req = client
+            .post(&endpoint)
+            .timeout(Duration::from_millis(timeout_ms.clamp(5_000, 45_000)))
+            .json(&body);
+        let key_env = if secret_env.is_empty() {
+            cfg.translate_secret_env.as_str()
+        } else {
+            secret_env.as_str()
+        };
+        if let Ok(secret) = std::env::var(key_env) {
+            if !secret.is_empty() {
+                req = req.bearer_auth(secret);
+            }
+        }
+        let resp = match req.send().await {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        if !resp.status().is_success() {
+            continue;
+        }
+        let parsed: Value = match resp.json().await {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        let content = parsed
+            .pointer("/choices/0/message/content")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if let Some(v) = parse_ai_json(content) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+async fn vision_confirm_region(
+    ctx: &TaskContext,
+    cfg: &MediaWorkerConfig,
+    crop_path: &Path,
+) -> Option<(String, f32)> {
+    let prompt = "This crop comes from an ORIGINAL source video frame. Classify it: \
+\"watermark_logo\" (channel/brand/social watermark or logo overlay), \
+\"subtitle\" (burned-in dialogue subtitle text), \
+\"ad_text\" (promotional/ad text overlay), or \
+\"scene_text\" (natural text/content that is part of the video scene and must NOT be blurred). \
+Return only valid JSON {\"kind\":\"watermark_logo|subtitle|ad_text|scene_text\",\"confidence\":float}.";
+    let v = vision_json(ctx, cfg, crop_path, prompt, 96).await?;
+    let kind = v.get("kind")?.as_str()?.trim().to_ascii_lowercase();
+    let conf = v.get("confidence").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+    Some((kind, conf))
+}
+
+async fn vision_subtitle_band(
+    ctx: &TaskContext,
+    cfg: &MediaWorkerConfig,
+    frame_path: &Path,
+    width: u32,
+    height: u32,
+) -> Option<(u32, u32, f32)> {
+    let prompt = format!(
+        "Image size is {width}x{height}. Detect the burned-in dialogue subtitle band near the BOTTOM of the ORIGINAL source video frame. Ignore document text, scene labels, captions inside graphics, and logos. If there is no bottom dialogue subtitle, return {{\"y\":0,\"h\":0,\"confidence\":0}}. Return only valid JSON {{\"y\":int,\"h\":int,\"confidence\":float}}."
+    );
+    let v = vision_json(ctx, cfg, frame_path, &prompt, 128).await?;
+    let y = v.get("y").and_then(Value::as_f64)?;
+    let h = v.get("h").and_then(Value::as_f64)?;
+    let conf = v.get("confidence").and_then(Value::as_f64)?;
+    if y < 0.0 || h <= 0.0 || conf < 0.8 {
+        return None;
+    }
+    let y = y.round() as u32;
+    let h = h.round() as u32;
+    if y >= height || y.saturating_add(h) > height.saturating_add(2) {
+        return None;
+    }
+    Some((y, h.min(height.saturating_sub(y)), conf as f32))
 }
 
 impl MediaWorkerExecutor {
@@ -491,7 +694,7 @@ impl MediaWorkerExecutor {
         let min_ratio = ctx.task.payload["min_vote_ratio"].as_f64().unwrap_or(0.3) as f32;
         let min_score = ctx.task.payload["min_score"].as_f64().unwrap_or(0.6) as f32;
         let max_regions = ctx.task.payload["max_regions"].as_u64().unwrap_or(6) as usize;
-        let bands = vote_persistent_regions(
+        let mut bands = vote_persistent_regions(
             &all_detections,
             frames.len(),
             video_width,
@@ -500,24 +703,126 @@ impl MediaWorkerExecutor {
             min_score,
             max_regions,
         );
-        let rc = ctx.task.payload.get("render_config");
-        let remove_sub = rc
-            .and_then(|v| v.get("remove_sub"))
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        let remove_watermark = rc
-            .and_then(|v| v.get("remove_watermark"))
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
+        let mid_idx = frames.len() / 2;
+        // Shared-tier AI confirmation layer (mirrors legacy `_refine_regions_with_ai`
+        // and `_ai_subtitle_band`): classify each logo candidate crop and drop
+        // scene text, then confirm the burned-in bottom subtitle band.
+        let mut confirmed: Vec<VotedRegion> = Vec::with_capacity(bands.len());
+        for (idx, region) in bands.into_iter().enumerate() {
+            if region.label == "subtitle" {
+                confirmed.push(region);
+                continue;
+            }
+            let rep_idx = all_detections
+                .iter()
+                .find(|d| {
+                    d.frame_idx < frames.len()
+                        && d.bbox.x0 >= region.bbox.x0
+                        && d.bbox.x1 <= region.bbox.x1
+                        && d.bbox.y0 >= region.bbox.y0
+                        && d.bbox.y1 <= region.bbox.y1
+                })
+                .map(|d| d.frame_idx)
+                .unwrap_or(mid_idx);
+            let frame_path = &frames[rep_idx.min(frames.len().saturating_sub(1))];
+            let w = region.bbox.width().min(video_width);
+            let h = region.bbox.height().min(video_height);
+            if w < 8 || h < 8 {
+                confirmed.push(region);
+                continue;
+            }
+            let crop_path = staging.join(format!(
+                "ai_region_{}_{}_{}.png",
+                ctx.task.job_id.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>(),
+                ctx.task.task_id,
+                idx
+            ));
+            let frame_s = frame_path.to_string_lossy().into_owned();
+            let crop_s = crop_path.to_string_lossy().into_owned();
+            let vf = format!("crop={}:{}:{}:{}", w, h, region.bbox.x0, region.bbox.y0);
+            let args = [
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-y",
+                "-i",
+                frame_s.as_str(),
+                "-vf",
+                vf.as_str(),
+                "-frames:v",
+                "1",
+                crop_s.as_str(),
+            ];
+            let crop_ok = ctx
+                .run_command_guarded(&self.cfg.ffmpeg_bin, &args, &staging, 16 * 1024)
+                .await
+                .is_ok();
+            if crop_ok {
+                if let Some((kind, conf)) =
+                    vision_confirm_region(ctx, &self.cfg, &crop_path).await
+                {
+                    if kind == "scene_text" && conf >= 0.5 {
+                        let _ = fs::remove_file(&crop_path);
+                        continue;
+                    }
+                }
+            }
+            let _ = fs::remove_file(&crop_path);
+            confirmed.push(region);
+        }
+        bands = confirmed;
+        if let Some(mid_frame) = frames.get(mid_idx) {
+            if let Some((ai_y, ai_h, _conf)) =
+                vision_subtitle_band(ctx, &self.cfg, mid_frame, video_width, video_height).await
+            {
+                let y_mid = ai_y as f64 + ai_h as f64 / 2.0;
+                if y_mid >= video_height as f64 * 0.55 {
+                    let ai_top = ai_y as f64;
+                    let ai_bottom = ai_y.saturating_add(ai_h) as f64;
+                    if let Some(sub) = bands.iter_mut().find(|r| r.label == "subtitle") {
+                        let rapid_top = sub.bbox.y0 as f64;
+                        let rapid_bottom = sub.bbox.y1 as f64;
+                        let rapid_h = (rapid_bottom - rapid_top).max(1.0);
+                        let agree_y =
+                            (ai_top - rapid_top).abs() <= (video_height as f64 * 0.08).max(12.0);
+                        let agree_h = (ai_h as f64 - rapid_h).abs() <= (rapid_h * 0.35).max(10.0);
+                        if agree_y && agree_h {
+                            let top = ((rapid_top + ai_top) / 2.0).round() as u32;
+                            let bottom = ((rapid_bottom + ai_bottom) / 2.0).round() as u32;
+                            if bottom > top.saturating_add(2) {
+                                sub.bbox.y0 = top.min(video_height.saturating_sub(2));
+                                sub.bbox.y1 = bottom.min(video_height);
+                            }
+                        }
+                    } else {
+                        let pad_y = (video_height as f64 * 0.01).round() as u32;
+                        let y0 = ai_y.saturating_sub(pad_y);
+                        let y1 = ai_y
+                            .saturating_add(ai_h)
+                            .saturating_add(pad_y)
+                            .min(video_height);
+                        let target_w = ((video_width as f64 * 0.70).round() as u32)
+                            .min(video_width)
+                            .max(2);
+                        let x0 = ((video_width.saturating_sub(target_w)) / 2)
+                            .min(video_width.saturating_sub(target_w));
+                        bands.push(VotedRegion {
+                            bbox: Bbox {
+                                x0,
+                                y0,
+                                x1: (x0 + target_w).min(video_width),
+                                y1: y1.max(y0.saturating_add(2)).min(video_height),
+                            },
+                            label: "subtitle".into(),
+                            votes: 0,
+                        });
+                    }
+                }
+            }
+        }
         let regions: Vec<Value> = bands
             .into_iter()
-            .filter(|b| {
-                if b.label == "subtitle" {
-                    remove_sub
-                } else {
-                    remove_watermark
-                }
-            })
             .map(|b| {
                 json!({
                     "x": b.bbox.x0,

@@ -83,6 +83,59 @@ fn escape_ass_text(text: &str) -> String {
 
 /// Splits long subtitle cues at sentence/clause punctuation (`, ; : . ! ? …` and
 /// CJK equivalents) and distributes the original interval proportionally by chars.
+fn wrap_words_balanced(piece: &str, max_chars: usize) -> Vec<String> {
+    let words: Vec<&str> = piece.split_whitespace().collect();
+    if words.len() <= 1 {
+        return piece
+            .chars()
+            .collect::<Vec<_>>()
+            .chunks(max_chars.max(1))
+            .map(|c| c.iter().collect())
+            .collect();
+    }
+    let n = words.len();
+    let lens: Vec<usize> = words.iter().map(|w| w.chars().count()).collect();
+    let total: usize = lens.iter().sum::<usize>() + n - 1;
+    if total <= max_chars {
+        return vec![piece.to_string()];
+    }
+    let chunks = total.div_ceil(max_chars);
+    let target = total.div_ceil(chunks);
+    let mut dp = vec![usize::MAX / 4; n + 1];
+    let mut prev = vec![0usize; n + 1];
+    dp[0] = 0;
+    for j in 1..=n {
+        let mut len = 0usize;
+        for i in (0..j).rev() {
+            len = if i == j - 1 { lens[i] } else { lens[i] + 1 + len };
+            if len > max_chars {
+                break;
+            }
+            let diff = len.abs_diff(target);
+            let cost = dp[i] + diff * diff;
+            if cost < dp[j] {
+                dp[j] = cost;
+                prev[j] = i;
+            }
+        }
+    }
+    if dp[n] >= usize::MAX / 8 {
+        return vec![piece.to_string()];
+    }
+    let mut ranges = Vec::new();
+    let mut j = n;
+    while j > 0 {
+        let i = prev[j];
+        ranges.push((i, j));
+        j = i;
+    }
+    ranges.reverse();
+    ranges
+        .into_iter()
+        .map(|(i, j)| words[i..j].join(" "))
+        .collect()
+}
+
 pub fn split_subtitle_cues(cues: &[SubtitleCue], max_chars: usize) -> Vec<SubtitleCue> {
     let max_chars = max_chars.max(24);
     let mut out = Vec::new();
@@ -93,7 +146,7 @@ pub fn split_subtitle_cues(cues: &[SubtitleCue], max_chars: usize) -> Vec<Subtit
             continue;
         }
         let chars: Vec<char> = text.chars().collect();
-        if chars.len() <= 30 {
+        if chars.len() <= 24 {
             out.push(cue.clone());
             continue;
         }
@@ -124,30 +177,27 @@ pub fn split_subtitle_cues(cues: &[SubtitleCue], max_chars: usize) -> Vec<Subtit
         if !trimmed.is_empty() {
             raw_pieces.push(trimmed.to_string());
         }
-        if raw_pieces.len() <= 1 {
-            out.push(cue.clone());
-            continue;
-        }
-        // Group small fragments so subtitles do not flash one word per cue.
-        let mut pieces: Vec<String> = Vec::new();
-        let mut buffer = String::new();
+        // Wrap any single clause longer than max_chars at word boundaries
+        // (balanced so a long sentence does not end with a tiny orphan).
+        let mut wrapped: Vec<String> = Vec::new();
         for piece in raw_pieces {
-            if buffer.is_empty() {
-                buffer = piece;
+            let n = piece.chars().count();
+            if n <= max_chars {
+                wrapped.push(piece);
                 continue;
             }
-            let combined_len = buffer.chars().count() + 1 + piece.chars().count();
-            if buffer.chars().count() < 24 || combined_len <= max_chars {
-                buffer.push(' ');
-                buffer.push_str(&piece);
-            } else {
-                pieces.push(std::mem::take(&mut buffer));
-                buffer = piece;
+            if piece.split_whitespace().count() <= 1 {
+                let chars: Vec<char> = piece.chars().collect();
+                for chunk in chars.chunks(max_chars) {
+                    wrapped.push(chunk.iter().collect());
+                }
+                continue;
             }
+            wrapped.extend(wrap_words_balanced(&piece, max_chars));
         }
-        if !buffer.is_empty() {
-            pieces.push(buffer);
-        }
+        // Every punctuation clause and wrapped piece becomes its own cue so
+        // commas inside a long translation never stay buried in one line.
+        let pieces: Vec<String> = wrapped;
         if pieces.len() <= 1 {
             out.push(cue.clone());
             continue;
@@ -217,7 +267,7 @@ pub fn build_ass_subtitles(
         out,
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
     );
-    let split_cues = split_subtitle_cues(cues, 52);
+    let split_cues = split_subtitle_cues(cues, 40);
     for cue in &split_cues {
         if cue.end_ms <= cue.start_ms || cue.text.trim().is_empty() {
             continue;

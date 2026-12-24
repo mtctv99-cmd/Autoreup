@@ -477,4 +477,23 @@ fn split_subtitle_cues_breaks_long_text_at_punctuation_proportionally() {
         text: "Nvidia 2.0 và 1,35 lần".into(),
     }];
     assert_eq!(split_subtitle_cues(&short, 52), short);
+    // A short leading clause must not swallow the following clause past max_chars.
+    let comma = vec![SubtitleCue {
+        start_ms: 0,
+        end_ms: 3_000,
+        text: "Tuy nhiên, ông ấy đã đồng ý ngay lập tức rồi rời đi.".into(),
+    }];
+    let comma_split = split_subtitle_cues(&comma, 40);
+    assert!(comma_split.len() >= 2, "{comma_split:?}");
+    assert_eq!(comma_split[0].text, "Tuy nhiên,");
+    assert!(comma_split.iter().all(|c| c.text.chars().count() <= 40));
+    // A long clause without punctuation is wrapped into readable lines.
+    let plain = vec![SubtitleCue {
+        start_ms: 0,
+        end_ms: 4_000,
+        text: "Nvidia không còn chỉ là một công ty công nghệ Mỹ thành công mà còn là trụ cột an ninh quốc gia".into(),
+    }];
+    let plain_split = split_subtitle_cues(&plain, 40);
+    assert!(plain_split.len() >= 2, "{plain_split:?}");
+    assert!(plain_split.iter().all(|c| c.text.chars().count() <= 40));
 }
