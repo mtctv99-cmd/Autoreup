@@ -155,6 +155,14 @@ pub fn build_router(state: AppState) -> Router {
             post(compat::v2_activate_settings),
         )
         .route(
+            "/api/v2/settings/rollback",
+            post(compat::v2_rollback_settings),
+        )
+        .route(
+            "/api/v2/sources/preview",
+            post(compat::v2_sources_preview),
+        )
+        .route(
             "/api/upload-queue/stats",
             get(compat::v2_upload_queue_stats),
         )
@@ -229,6 +237,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/profiles/voices", get(compat::v2_profiles_voices))
         .route("/api/v2/voices", post(compat::v2_upsert_voice))
+        .route("/api/v2/voices/test", post(compat::v2_test_voice))
         .route("/api/v2/voices/{voice_id}", delete(compat::v2_delete_voice))
         .route(
             "/api/profiles/languages",

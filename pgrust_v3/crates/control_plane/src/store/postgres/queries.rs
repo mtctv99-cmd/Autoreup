@@ -117,6 +117,71 @@ impl PgStore {
         })
     }
 
+    pub(super) async fn rollback_config_pg(
+        &self,
+        target_version_id: Option<i64>,
+    ) -> Result<ConfigSnapshot, StoreError> {
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        let active: i64 =
+            sqlx::query_scalar("SELECT version_id FROM active_config WHERE singleton FOR UPDATE")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_err)?;
+        let row: Option<(i64, sqlx::types::Json<PipelineSettings>)> = match target_version_id {
+            Some(id) => {
+                if id <= 0 {
+                    return Err(StoreError::InvalidInput(
+                        "target version id must be positive".into(),
+                    ));
+                }
+                sqlx::query_as("SELECT id, settings FROM config_versions WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(map_err)?
+            }
+            None => sqlx::query_as(
+                "SELECT id, settings FROM config_versions WHERE id < $1 ORDER BY id DESC LIMIT 1",
+            )
+            .bind(active)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_err)?,
+        };
+        let Some((target, settings)) = row else {
+            return match target_version_id {
+                Some(id) => Err(StoreError::NotFound(format!("config version {id}"))),
+                None => Err(StoreError::NotFound(
+                    "no previous settings version available".into(),
+                )),
+            };
+        };
+        sqlx::query("UPDATE active_config SET version_id = $1 WHERE singleton")
+            .bind(target)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_err)?;
+        let action = AgentActionResult {
+            idempotency_key: Uuid::new_v4().to_string(),
+            action_type: "rollback_config".into(),
+            applied: true,
+            detail: format!("rolled back configuration to {target}, previous {active}"),
+        };
+        Self::record_agent_action_tx(
+            &mut tx,
+            &action,
+            None,
+            "operator rollback",
+            &json!({"previous_version_id": active, "version_id": target}),
+        )
+        .await?;
+        tx.commit().await.map_err(map_err)?;
+        Ok(ConfigSnapshot {
+            version_id: target,
+            settings: settings.0,
+        })
+    }
+
     pub(super) async fn job_detail_pg(&self, id: &str) -> Result<JobDetailView, StoreError> {
         let row = sqlx::query(
             "SELECT p.*, j.workflow_mode, j.config_version_id, j.thumbnail_state, \

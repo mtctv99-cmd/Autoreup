@@ -73,6 +73,15 @@ pub trait ControlPlaneStore: Send + Sync {
         ))
     }
 
+    async fn rollback_config(
+        &self,
+        _target_version_id: Option<i64>,
+    ) -> Result<crate::ConfigSnapshot, StoreError> {
+        Err(StoreError::Unavailable(
+            "configuration requires PostgreSQL".into(),
+        ))
+    }
+
     async fn list_job_events(
         &self,
         _job: &str,

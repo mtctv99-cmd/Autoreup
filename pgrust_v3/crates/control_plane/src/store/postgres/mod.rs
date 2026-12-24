@@ -318,6 +318,12 @@ impl ControlPlaneStore for PgStore {
     ) -> Result<ConfigSnapshot, StoreError> {
         self.activate_config_pg(req).await
     }
+    async fn rollback_config(
+        &self,
+        target_version_id: Option<i64>,
+    ) -> Result<ConfigSnapshot, StoreError> {
+        self.rollback_config_pg(target_version_id).await
+    }
     async fn job_detail(&self, id: &str) -> Result<JobDetailView, StoreError> {
         self.job_detail_pg(id).await
     }

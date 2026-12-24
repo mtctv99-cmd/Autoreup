@@ -836,3 +836,143 @@ async fn rollback_bumps_revisions_cancels_active_tasks_and_preserves_other_lanes
     let ok = store.rollback_job(rollback).await.unwrap();
     assert_eq!(ok.action_type, "rollback");
 }
+
+#[tokio::test]
+async fn settings_rollback_restores_previous_version() {
+    let store = Arc::new(InMemoryStore::new());
+    let app = build_router(AppState::new(store));
+
+    let (st, initial) = send_json(&app, "GET", "/v1/settings", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(initial["version_id"], json!(1));
+
+    let change = json!({
+        "expected_version_id": 1,
+        "settings": {"stt_profile": "mock", "render_threads": 2}
+    });
+    let (st, activated) = send_json(&app, "POST", "/v1/settings", Some(change)).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(activated["version_id"], json!(2));
+
+    let (st, history) = send_json(&app, "GET", "/api/v2/settings/history", None).await;
+    assert_eq!(st, StatusCode::OK);
+    let items = history["data"]["items"].as_array().unwrap();
+    assert_eq!(items[0]["version_id"], "2");
+    assert_eq!(items[1]["version_id"], "1");
+
+    let (st, rolled) = send_json(&app, "POST", "/api/v2/settings/rollback", Some(json!({}))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(rolled["data"]["version_id"], json!(1));
+    assert_eq!(rolled["data"]["settings"]["stt_profile"], "funasr_local");
+    assert_eq!(rolled["data"]["settings"]["render_threads"], json!(1));
+
+    let (st, current) = send_json(&app, "GET", "/v1/settings", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(current["version_id"], json!(1));
+
+    let (st, rolled) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/rollback",
+        Some(json!({"target_version_id": "2"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(rolled["data"]["version_id"], json!(2));
+
+    let empty_json_req = Request::builder()
+        .method("POST")
+        .uri("/api/v2/settings/rollback")
+        .header("content-type", "application/json")
+        .body(Body::empty())
+        .unwrap();
+    let empty_resp = app.clone().oneshot(empty_json_req).await.unwrap();
+    assert_eq!(empty_resp.status(), StatusCode::OK);
+    let empty_bytes = axum::body::to_bytes(empty_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let empty_rolled: Value = serde_json::from_slice(&empty_bytes).unwrap();
+    assert_eq!(empty_rolled["data"]["version_id"], json!(1));
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/rollback",
+        Some(json!({"version_id": "999"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/v2/settings/rollback",
+        Some(json!({"version_id": "not-a-number"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn sources_preview_returns_metadata_without_enumeration() {
+    let store = Arc::new(InMemoryStore::new());
+    let app = build_router(AppState::new(store));
+
+    let (st, body) = send_json(
+        &app,
+        "POST",
+        "/api/v2/sources/preview",
+        Some(json!({"source_url": "https://www.bilibili.com/video/BV1xx411c7mD"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(body["data"]["source"], "bilibili");
+    assert_eq!(body["data"]["source_name"], "Bilibili");
+    assert_eq!(body["data"]["episodes"], json!([]));
+
+    let (st, body) = send_json(
+        &app,
+        "POST",
+        "/api/v2/sources/preview",
+        Some(json!({"source_url": "https://www.iqiyi.com/v_1234567890.html"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(body["data"]["source"], "iqiyi");
+    assert_eq!(body["data"]["source_name"], "iQIYI");
+    assert_eq!(body["data"]["episodes"], json!([]));
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/v2/sources/preview",
+        Some(json!({"source_url": "http://127.0.0.1/private.mp4"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/api/v2/sources/preview",
+        Some(json!({"source_url": "https://www.hongguoduanju.com/show/1"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn voices_test_route_validates_voice_id_without_network() {
+    let store = Arc::new(InMemoryStore::new());
+    let app = build_router(AppState::new(store));
+
+    let (st, body) = send_json(
+        &app,
+        "POST",
+        "/api/v2/voices/test",
+        Some(json!({"voice_id": "   "})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(body["detail"].as_str().is_some());
+}

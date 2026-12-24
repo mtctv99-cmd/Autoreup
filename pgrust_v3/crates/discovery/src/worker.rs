@@ -375,10 +375,7 @@ pub async fn run_daemon(cfg: DiscoveryWorkerConfig) -> Result<(), String> {
         match run_discovery_cycle(&repo, &client, &cfg).await {
             Ok((scanned, created)) => {
                 let now = Instant::now();
-                if scanned > 0
-                    || created > 0
-                    || now.duration_since(last_summary) >= IDLE_LOG_INTERVAL
-                {
+                if created > 0 || now.duration_since(last_summary) >= IDLE_LOG_INTERVAL {
                     println!(
                         "{}",
                         json!({"worker": "discovery", "scanned": scanned, "jobs_created": created})

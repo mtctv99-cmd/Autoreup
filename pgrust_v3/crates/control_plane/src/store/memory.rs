@@ -14,10 +14,11 @@ use domain::{
 };
 
 use crate::models::{
-    AgentActionResult, ClaimRequest, ClaimedTask, CommitRequest, CommitResponse, CreateJobRequest,
-    DrainRequest, EnqueueTaskRequest, FailRequest, FailResponse, GpuAcquireRequest,
-    GpuReleaseRequest, HealthResponse, HeartbeatRequest, HeartbeatResponse, JobProgressView,
-    NvencBudgetRequest, ReprioritizeRequest, RollbackRequest, TaskQueueStatus, WorkerErrorKind,
+    ActivateConfigRequest, AgentActionResult, ClaimRequest, ClaimedTask, CommitRequest,
+    CommitResponse, ConfigSnapshot, CreateJobRequest, DrainRequest, EnqueueTaskRequest, FailRequest,
+    FailResponse, GpuAcquireRequest, GpuReleaseRequest, HealthResponse, HeartbeatRequest,
+    HeartbeatResponse, JobProgressView, NvencBudgetRequest, PipelineSettings, ReprioritizeRequest,
+    RollbackRequest, SttProfile, TaskQueueStatus, WorkerErrorKind,
 };
 use crate::store::{ControlPlaneStore, StoreError};
 
@@ -85,6 +86,9 @@ struct InnerState {
     nvenc: NvencGovernor,
     agent_actions: HashMap<String, AgentActionResult>,
     pause_requests: HashMap<String, Value>,
+    config_versions: Vec<(i64, PipelineSettings)>,
+    active_config_version_id: i64,
+    next_config_version_id: i64,
 }
 
 impl InnerState {
@@ -105,6 +109,15 @@ impl InnerState {
             nvenc,
             agent_actions: HashMap::new(),
             pause_requests: HashMap::new(),
+            config_versions: vec![(
+                1,
+                PipelineSettings {
+                    stt_profile: SttProfile::FunasrLocal,
+                    render_threads: 1,
+                },
+            )],
+            active_config_version_id: 1,
+            next_config_version_id: 2,
         }
     }
 
@@ -420,6 +433,117 @@ impl ControlPlaneStore for InMemoryStore {
     async fn intake_local_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError> {
         local_graph::validate_intake(&req)?;
         self.create(req, true)
+    }
+
+    async fn active_config(&self) -> Result<ConfigSnapshot, StoreError> {
+        let state = self.inner.lock().expect("store lock");
+        let version_id = state.active_config_version_id;
+        let settings = state
+            .config_versions
+            .iter()
+            .find(|(id, _)| *id == version_id)
+            .map(|(_, settings)| settings.clone())
+            .ok_or_else(|| StoreError::NotFound(format!("config version {version_id}")))?;
+        Ok(ConfigSnapshot {
+            version_id,
+            settings,
+        })
+    }
+
+    async fn activate_config(
+        &self,
+        req: ActivateConfigRequest,
+    ) -> Result<ConfigSnapshot, StoreError> {
+        if req.expected_version_id <= 0 || !(1..=16).contains(&req.settings.render_threads) {
+            return Err(StoreError::InvalidInput(
+                "invalid configuration version or render thread count".into(),
+            ));
+        }
+        let mut state = self.inner.lock().expect("store lock");
+        if state.active_config_version_id != req.expected_version_id {
+            return Err(StoreError::Conflict(
+                "configuration changed since it was read".into(),
+            ));
+        }
+        let version_id = state.next_config_version_id;
+        state.next_config_version_id += 1;
+        state
+            .config_versions
+            .push((version_id, req.settings.clone()));
+        state.active_config_version_id = version_id;
+        Ok(ConfigSnapshot {
+            version_id,
+            settings: req.settings,
+        })
+    }
+
+    async fn rollback_config(
+        &self,
+        target_version_id: Option<i64>,
+    ) -> Result<ConfigSnapshot, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        let target_id = match target_version_id {
+            Some(id) if id > 0 => {
+                if !state.config_versions.iter().any(|(vid, _)| *vid == id) {
+                    return Err(StoreError::NotFound(format!("config version {id}")));
+                }
+                id
+            }
+            Some(_) => {
+                return Err(StoreError::InvalidInput(
+                    "target version id must be positive".into(),
+                ))
+            }
+            None => {
+                let active = state.active_config_version_id;
+                let mut ids: Vec<i64> = state
+                    .config_versions
+                    .iter()
+                    .map(|(id, _)| *id)
+                    .collect();
+                ids.sort_unstable_by(|a, b| b.cmp(a));
+                let idx = ids.iter().position(|&id| id == active).ok_or_else(|| {
+                    StoreError::NotFound(format!("config version {active}"))
+                })?;
+                ids.get(idx + 1).copied().ok_or_else(|| {
+                    StoreError::NotFound("no previous settings version available".into())
+                })?
+            }
+        };
+        let settings = state
+            .config_versions
+            .iter()
+            .find(|(id, _)| *id == target_id)
+            .map(|(_, settings)| settings.clone())
+            .ok_or_else(|| StoreError::NotFound(format!("config version {target_id}")))?;
+        state.active_config_version_id = target_id;
+        Ok(ConfigSnapshot {
+            version_id: target_id,
+            settings,
+        })
+    }
+
+    async fn list_config_history(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<Value>, StoreError> {
+        let state = self.inner.lock().expect("store lock");
+        let mut versions: Vec<(i64, PipelineSettings)> = state.config_versions.clone();
+        versions.sort_by(|a, b| b.0.cmp(&a.0));
+        let ts_ms = now_ms();
+        Ok(versions
+            .into_iter()
+            .take(limit.clamp(1, 200))
+            .map(|(id, settings)| {
+                serde_json::json!({
+                    "version_id": id.to_string(),
+                    "timestamp": ts_ms,
+                    "actor": "control_plane",
+                    "reason": "config_version",
+                    "snapshot": settings,
+                })
+            })
+            .collect())
     }
 
     async fn enqueue_task(&self, req: EnqueueTaskRequest) -> Result<u64, StoreError> {

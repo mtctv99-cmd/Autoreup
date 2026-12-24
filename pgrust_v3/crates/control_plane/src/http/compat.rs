@@ -1137,6 +1137,209 @@ pub(super) async fn v2_activate_settings(
     Ok((StatusCode::OK, v2_ok(json!(cfg))))
 }
 
+#[derive(Deserialize, Default)]
+pub(super) struct RollbackSettingsBody {
+    #[serde(default)]
+    target_version_id: Option<Value>,
+    #[serde(default)]
+    version_id: Option<Value>,
+}
+
+fn parse_version_id(value: &Option<Value>) -> Result<Option<i64>, StoreError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed
+                .parse::<i64>()
+                .ok()
+                .filter(|&id| id > 0)
+                .map(Some)
+                .ok_or_else(|| StoreError::InvalidInput("invalid target version id".into()))
+        }
+        Some(Value::Number(n)) => n
+            .as_i64()
+            .filter(|&id| id > 0)
+            .map(Some)
+            .ok_or_else(|| StoreError::InvalidInput("invalid target version id".into())),
+        Some(_) => Err(StoreError::InvalidInput(
+            "invalid target version id".into(),
+        )),
+    }
+}
+
+pub(super) async fn v2_rollback_settings(
+    State(state): State<AppState>,
+    body: axum::body::Bytes,
+) -> Result<impl IntoResponse, ApiError> {
+    let req: RollbackSettingsBody = if body.iter().all(u8::is_ascii_whitespace) {
+        RollbackSettingsBody::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|_| StoreError::InvalidInput("invalid rollback request body".into()))?
+    };
+    let target =
+        parse_version_id(&req.target_version_id)?.or(parse_version_id(&req.version_id)?);
+    let cfg = state.store.rollback_config(target).await?;
+    Ok((StatusCode::OK, v2_ok(json!(cfg))))
+}
+
+#[derive(Deserialize)]
+pub(super) struct SourcePreviewBody {
+    source_url: String,
+}
+
+pub(super) async fn v2_sources_preview(
+    Json(req): Json<SourcePreviewBody>,
+) -> Result<impl IntoResponse, ApiError> {
+    let raw = req.source_url.trim();
+    let desc = discovery::classify_source(raw).map_err(|e| match e {
+        discovery::SourceError::Invalid(msg) | discovery::SourceError::PolicyDenied(msg) => {
+            StoreError::InvalidInput(msg)
+        }
+    })?;
+    let source = desc.provider.as_str();
+    let source_name = match source {
+        "bilibili" => "Bilibili",
+        "iqiyi" => "iQIYI",
+        "youtube" => "YouTube",
+        "local" => "Local",
+        _ => "Other",
+    };
+    // Preview only returns metadata; episode enumeration is intentionally left empty
+    // (iQIYI enumeration is prohibited by policy and no external calls are made here).
+    Ok((
+        StatusCode::OK,
+        v2_ok(json!({
+            "source": source,
+            "source_name": source_name,
+            "episodes": [],
+        })),
+    ))
+}
+
+#[derive(Deserialize)]
+pub(super) struct VoiceTestBody {
+    voice_id: String,
+}
+
+fn normalize_voice_id(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("remote:") {
+        if let Some((_, voice)) = rest.split_once(':') {
+            let voice = voice.trim();
+            if !voice.is_empty() {
+                return voice.to_string();
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+fn env_nonempty(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn tts_gateway_secret() -> Option<String> {
+    if let Ok(env_name) = std::env::var("PGRUST_TTS_SECRET_ENV") {
+        let env_name = env_name.trim();
+        if !env_name.is_empty() {
+            if let Some(secret) = env_nonempty(env_name) {
+                return Some(secret);
+            }
+        }
+    }
+    env_nonempty("PGRUST_TTS_KEY")
+}
+
+fn voice_test_error(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "success": false, "detail": message, "message": message }))).into_response()
+}
+
+pub(super) async fn v2_test_voice(Json(body): Json<VoiceTestBody>) -> Response {
+    let raw = body.voice_id.trim();
+    if raw.is_empty() || raw.len() > 200 || raw.chars().any(char::is_control) {
+        return voice_test_error(StatusCode::BAD_REQUEST, "invalid voice_id");
+    }
+    let voice = normalize_voice_id(raw);
+    if voice.is_empty() {
+        return voice_test_error(StatusCode::BAD_REQUEST, "invalid voice_id");
+    }
+    let Some(base) = env_nonempty("PGRUST_TTS_URL") else {
+        return voice_test_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "TTS gateway is not configured",
+        );
+    };
+    let base = base.trim_end_matches('/');
+    let url = if base.ends_with("/v1") {
+        format!("{base}/audio/speech")
+    } else {
+        format!("{base}/v1/audio/speech")
+    };
+    let Ok(client) = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+    else {
+        return voice_test_error(StatusCode::BAD_GATEWAY, "TTS gateway client unavailable");
+    };
+    let mut request = client.post(&url).json(&json!({
+        "model": voice,
+        "voice": voice,
+        "input": "Xin chào",
+        "response_format": "wav",
+    }));
+    if let Some(secret) = tts_gateway_secret() {
+        request = request.bearer_auth(secret);
+    }
+    let resp = match request.send().await {
+        Ok(resp) => resp,
+        Err(_) => {
+            return voice_test_error(StatusCode::BAD_GATEWAY, "TTS gateway unavailable")
+        }
+    };
+    let status = resp.status();
+    if !status.is_success() {
+        return voice_test_error(
+            StatusCode::BAD_GATEWAY,
+            &format!("TTS gateway returned HTTP {}", status.as_u16()),
+        );
+    }
+    let bytes = match resp.bytes().await {
+        Ok(bytes) if !bytes.is_empty() && bytes.len() <= 20 * 1024 * 1024 => bytes,
+        _ => {
+            return voice_test_error(StatusCode::BAD_GATEWAY, "TTS gateway returned invalid audio")
+        }
+    };
+    let mime = if bytes.len() >= 12
+        && &bytes[0..4] == b"RIFF"
+        && &bytes[8..12] == b"WAVE"
+    {
+        "audio/wav"
+    } else {
+        "audio/mpeg"
+    };
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let encoded = STANDARD.encode(&bytes);
+    let audio_url = format!("data:{mime};base64,{encoded}");
+    (
+        StatusCode::OK,
+        Json(json!({
+            "url": audio_url,
+            "data": { "url": audio_url },
+            "error": null
+        })),
+    )
+        .into_response()
+}
+
 pub(super) async fn v2_upload_queue_stats(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, ApiError> {
