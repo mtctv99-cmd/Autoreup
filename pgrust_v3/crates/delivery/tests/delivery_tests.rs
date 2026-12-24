@@ -1,0 +1,193 @@
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+
+use async_trait::async_trait;
+use delivery::{
+    acquire_profile_lease, execute_delivery_item, export_manifest_compat, plan_delivery_items,
+    release_profile_lease, DeliveryDestination, DeliveryItemRow, DryRunUploadAdapter,
+    ReconcileOutcome, SeriesContext, UploadAdapter, UploadOutcome,
+};
+use domain::delivery::DeliveryState;
+use serde_json::json;
+use sqlx::postgres::PgPoolOptions;
+
+async fn test_pool() -> Option<sqlx::PgPool> {
+    let url = std::env::var("PGRUST_TEST_DATABASE_URL").ok()?;
+    Some(
+        PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&url)
+            .await
+            .unwrap(),
+    )
+}
+
+struct AmbiguousThenConfirmedAdapter {
+    submits: AtomicUsize,
+    reconciles: AtomicUsize,
+}
+
+#[async_trait]
+impl UploadAdapter for AmbiguousThenConfirmedAdapter {
+    async fn submit(&self, _item: &DeliveryItemRow) -> UploadOutcome {
+        self.submits.fetch_add(1, Ordering::SeqCst);
+        UploadOutcome::AmbiguousUnknown {
+            reason: "connection reset after upload POST".into(),
+        }
+    }
+
+    async fn reconcile(&self, item: &DeliveryItemRow) -> ReconcileOutcome {
+        self.reconciles.fetch_add(1, Ordering::SeqCst);
+        ReconcileOutcome::Confirmed {
+            external_id: format!("yt_video_{}", item.delivery_id),
+            evidence: json!({"reconciled_via": "youtube.videos.list"}),
+        }
+    }
+}
+
+async fn seed_job(pool: &sqlx::PgPool, job_id: &str) {
+    sqlx::query(
+        "INSERT INTO jobs (job_id, source_url, title, target_languages, num_chunks, remaining_chunks) \
+         VALUES ($1, 'sample.mp4', 'Delivery Test', '[\"vi\"]'::jsonb, 1, 0) ON CONFLICT DO NOTHING",
+    )
+    .bind(job_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn t11_unknown_reconciliation_prevents_duplicate_upload_and_series_unblocks() {
+    let Some(pool) = test_pool().await else {
+        return;
+    };
+    let pid = std::process::id();
+    let j1 = format!("deliv_ep1_{pid}");
+    let j2 = format!("deliv_ep2_{pid}");
+    seed_job(&pool, &j1).await;
+    seed_job(&pool, &j2).await;
+
+    let series_key = format!("series_{pid}");
+    let dest = DeliveryDestination {
+        destination: format!("chan_{pid}"),
+        profile_id: format!("prof_{pid}"),
+        platform: "youtube".into(),
+        publication_intent: "default".into(),
+    };
+
+    // Plan episode 1 (Ready) and episode 2 (Blocked behind episode 1)
+    let ep1 = plan_delivery_items(
+        &pool,
+        &j1,
+        1,
+        "attempts/1/0/a/output.mp4",
+        std::slice::from_ref(&dest),
+        Some(&SeriesContext {
+            series_key: series_key.clone(),
+            episode_number: 1,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ep1[0].state, DeliveryState::Ready);
+
+    // Idempotent re-plan returns same row without duplicate
+    let ep1_again = plan_delivery_items(
+        &pool,
+        &j1,
+        1,
+        "attempts/1/0/a/output.mp4",
+        std::slice::from_ref(&dest),
+        Some(&SeriesContext {
+            series_key: series_key.clone(),
+            episode_number: 1,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ep1_again[0].delivery_id, ep1[0].delivery_id);
+
+    let ep2 = plan_delivery_items(
+        &pool,
+        &j2,
+        1,
+        "attempts/2/0/b/output.mp4",
+        &[dest],
+        Some(&SeriesContext {
+            series_key: series_key.clone(),
+            episode_number: 2,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ep2[0].state, DeliveryState::Blocked);
+
+    // Blocked episode 2 refuses submit
+    let dry = DryRunUploadAdapter;
+    let st_blocked = execute_delivery_item(&pool, &dry, ep2[0].delivery_id, "up1")
+        .await
+        .unwrap();
+    assert_eq!(st_blocked, DeliveryState::Blocked);
+
+    // Episode 1 submits -> AmbiguousUnknown -> reconciles -> Confirmed (submit_count == 1, NO duplicate submit!)
+    let adapter = Arc::new(AmbiguousThenConfirmedAdapter {
+        submits: AtomicUsize::new(0),
+        reconciles: AtomicUsize::new(0),
+    });
+    let s1 = execute_delivery_item(&pool, adapter.as_ref(), ep1[0].delivery_id, "up1")
+        .await
+        .unwrap();
+    assert_eq!(s1, DeliveryState::Unknown);
+    let s2 = execute_delivery_item(&pool, adapter.as_ref(), ep1[0].delivery_id, "up1")
+        .await
+        .unwrap();
+    assert_eq!(s2, DeliveryState::Confirmed);
+    assert_eq!(adapter.submits.load(Ordering::SeqCst), 1);
+    assert_eq!(adapter.reconciles.load(Ordering::SeqCst), 1);
+
+    // Confirming episode 1 automatically unblocked episode 2 -> Ready -> DryRun Confirmed!
+    let s_ep2 = execute_delivery_item(&pool, &dry, ep2[0].delivery_id, "up1")
+        .await
+        .unwrap();
+    assert_eq!(s_ep2, DeliveryState::Confirmed);
+
+    let manifest = export_manifest_compat(&ep1);
+    assert_eq!(manifest["authoritative"], false);
+}
+
+#[tokio::test]
+async fn t12_profile_lease_prevents_concurrent_same_profile_upload() {
+    let Some(pool) = test_pool().await else {
+        return;
+    };
+    let profile_id = format!("fb_prof_{}", std::process::id());
+    sqlx::query(
+        "INSERT INTO browser_profiles (profile_id, name, platform, business_asset_id) \
+         VALUES ($1, 'FB Page', 'facebook', 'asset_123') ON CONFLICT DO NOTHING",
+    )
+    .bind(&profile_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let (l1, l2) = tokio::join!(
+        acquire_profile_lease(&pool, &profile_id, "worker_a", 60),
+        acquire_profile_lease(&pool, &profile_id, "worker_b", 60),
+    );
+    let l1 = l1.unwrap();
+    let l2 = l2.unwrap();
+    assert_ne!(
+        l1.is_some(),
+        l2.is_some(),
+        "strictly one worker acquires profile lease"
+    );
+
+    let held = l1.or(l2).unwrap();
+    assert!(release_profile_lease(&pool, &held).await.unwrap());
+    let reacquired = acquire_profile_lease(&pool, &profile_id, "worker_b", 60)
+        .await
+        .unwrap();
+    assert!(reacquired.is_some());
+}

@@ -1,0 +1,10 @@
+[package]
+name = "inpaint_lama_bin"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ai_engines = { path = "../../ai_engines" }
+image = "0.25"
+ort = "2.0.0-rc.15"
+serde_json = "1.0"

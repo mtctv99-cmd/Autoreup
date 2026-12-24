@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pgrust_v3_postgres
+    restart: unless-stopped
+    ports:
+      - "${PG_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pgrust}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pgrust_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-pgrust_v3}
+    volumes:
+      - pgrust_v3_pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pgrust} -d ${POSTGRES_DB:-pgrust_v3}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgrust_v3_pgdata:

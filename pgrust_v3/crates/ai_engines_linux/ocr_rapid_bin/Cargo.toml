@@ -1,0 +1,12 @@
+[package]
+name = "ocr_rapid_bin"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ai_engines = { path = "../../ai_engines" }
+image = "0.25"
+inpaint = "0.1.7"
+ndarray = "0.16"
+rapidocr-core = "0.3.1"
+serde_json = "1.0"

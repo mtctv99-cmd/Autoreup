@@ -1,0 +1,579 @@
+//! Rust Worker SDK for the PgRust v3 Control Plane.
+//!
+//! A stateless worker claims a task, executes local work (FFmpeg/HTTP/etc.)
+//! under a local deadline watchdog, heartbeats, optionally acquires a GPU slot
+//! for the GPU phase, then commits or fails with fencing tokens. Expired
+//! leases or stale fencing tokens surface as `LeaseConflict` (HTTP 409).
+
+use std::future::Future;
+use std::path::Path;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use thiserror::Error;
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
+use uuid::Uuid;
+
+#[derive(Debug, Error)]
+pub enum SdkError {
+    #[error("http transport error: {0}")]
+    Transport(String),
+    #[error("lease conflict (409): {0}")]
+    LeaseConflict(String),
+    #[error("gpu busy (503): {0}")]
+    GpuBusy(String),
+    #[error("api error {status}: {message}")]
+    Api { status: u16, message: String },
+    #[error("local deadline exceeded")]
+    DeadlineExceeded,
+    #[error("subprocess failed ({code:?}): {stderr}")]
+    SubprocessFailed { code: Option<i32>, stderr: String },
+    #[error("invalid response: {0}")]
+    InvalidResponse(String),
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ClaimedTask {
+    pub task_id: u64,
+    pub job_id: String,
+    pub stage: String,
+    pub language: String,
+    pub chunk_index: Option<i32>,
+    pub segment_index: Option<i32>,
+    pub item_key: String,
+    pub task_revision: u64,
+    pub lease_id: Uuid,
+    pub fencing_token: u64,
+    pub lease_ttl_secs: u64,
+    pub lease_expires_at_ms: i64,
+    pub priority_score: f64,
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NextItem {
+    pub stage: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunk_index: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub segment_index: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct GpuSlotAllocation {
+    pub gpu_index: u32,
+    pub slot_kind: String,
+    pub slot_no: u32,
+    pub expires_at_ms: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct WorkerConfig {
+    pub worker_id: String,
+    pub node_id: String,
+    pub stages: Vec<String>,
+    pub stt_profile: String,
+    pub max_tasks: usize,
+    pub lease_ttl_secs: u64,
+    pub safety_margin_ms: i64,
+}
+
+impl WorkerConfig {
+    pub fn new(worker_id: impl Into<String>, stages: &[&str]) -> Self {
+        Self {
+            worker_id: worker_id.into(),
+            node_id: String::new(),
+            stages: stages.iter().map(|s| (*s).to_string()).collect(),
+            stt_profile: "funasr_local".to_string(),
+            max_tasks: 1,
+            lease_ttl_secs: 60,
+            safety_margin_ms: 5_000,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ControlPlaneClient {
+    base_url: String,
+    http: Client,
+    auth_token: Option<String>,
+}
+
+impl ControlPlaneClient {
+    pub fn new(base_url: impl Into<String>, auth_token: Option<String>) -> Result<Self, SdkError> {
+        let http = Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .map_err(|e| SdkError::Transport(e.to_string()))?;
+        Ok(Self {
+            base_url: base_url.into().trim_end_matches('/').to_string(),
+            http,
+            auth_token,
+        })
+    }
+
+    async fn post(&self, path: &str, payload: &Value) -> Result<Value, SdkError> {
+        let url = format!("{}{}", self.base_url, path);
+        let mut req = self.http.post(&url).json(payload);
+        if let Some(token) = &self.auth_token {
+            req = req.bearer_auth(token);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| SdkError::Transport(e.to_string()))?;
+        self.decode(resp).await
+    }
+
+    async fn get(&self, path: &str) -> Result<Value, SdkError> {
+        let url = format!("{}{}", self.base_url, path);
+        let mut req = self.http.get(&url);
+        if let Some(token) = &self.auth_token {
+            req = req.bearer_auth(token);
+        }
+        let resp = req
+            .send()
+            .await
+            .map_err(|e| SdkError::Transport(e.to_string()))?;
+        self.decode(resp).await
+    }
+
+    async fn decode(&self, resp: reqwest::Response) -> Result<Value, SdkError> {
+        let status = resp.status().as_u16();
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| SdkError::Transport(e.to_string()))?;
+        let json: Value = if text.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap_or(Value::Null)
+        };
+        match status {
+            200..=299 => Ok(json),
+            409 => Err(SdkError::LeaseConflict(error_message(&json, &text))),
+            503 => Err(SdkError::GpuBusy(error_message(&json, &text))),
+            other => Err(SdkError::Api {
+                status: other,
+                message: error_message(&json, &text),
+            }),
+        }
+    }
+
+    pub async fn health(&self) -> Result<Value, SdkError> {
+        self.get("/health").await
+    }
+
+    pub async fn claim(&self, cfg: &WorkerConfig) -> Result<Vec<ClaimedTask>, SdkError> {
+        let payload = serde_json::json!({
+            "worker_id": cfg.worker_id,
+            "node_id": cfg.node_id,
+            "stages": cfg.stages,
+            "stt_profile": cfg.stt_profile,
+            "max_tasks": cfg.max_tasks,
+            "lease_ttl_secs": cfg.lease_ttl_secs,
+        });
+        let value = self.post("/internal/workers/claim", &payload).await?;
+        if value.is_null() {
+            return Ok(Vec::new());
+        }
+        let tasks = value.get("tasks").cloned().unwrap_or(Value::Array(vec![]));
+        serde_json::from_value(tasks).map_err(|e| SdkError::InvalidResponse(e.to_string()))
+    }
+
+    pub async fn heartbeat(
+        &self,
+        task_id: u64,
+        lease_id: Uuid,
+        fencing_token: u64,
+        progress_pct: f32,
+        lease_ttl_secs: Option<u64>,
+    ) -> Result<Value, SdkError> {
+        let payload = serde_json::json!({
+            "task_id": task_id,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+            "progress_pct": progress_pct,
+            "lease_ttl_secs": lease_ttl_secs,
+        });
+        self.post("/internal/workers/heartbeat", &payload).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn acquire_gpu(
+        &self,
+        task_id: u64,
+        lease_id: Uuid,
+        fencing_token: u64,
+        worker_id: &str,
+        slot_kind: &str,
+        preferred_gpu: Option<u32>,
+        lease_ttl_secs: Option<u64>,
+    ) -> Result<GpuSlotAllocation, SdkError> {
+        let payload = serde_json::json!({
+            "task_id": task_id,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+            "worker_id": worker_id,
+            "slot_kind": slot_kind,
+            "preferred_gpu": preferred_gpu,
+            "lease_ttl_secs": lease_ttl_secs,
+        });
+        let value = self.post("/internal/workers/gpu/acquire", &payload).await?;
+        serde_json::from_value(value).map_err(|e| SdkError::InvalidResponse(e.to_string()))
+    }
+
+    pub async fn release_gpu(
+        &self,
+        task_id: u64,
+        lease_id: Uuid,
+        fencing_token: u64,
+    ) -> Result<usize, SdkError> {
+        let payload = serde_json::json!({
+            "task_id": task_id,
+            "lease_id": lease_id,
+            "fencing_token": fencing_token,
+        });
+        let value = self.post("/internal/workers/gpu/release", &payload).await?;
+        Ok(value.get("released").and_then(Value::as_u64).unwrap_or(0) as usize)
+    }
+
+    pub async fn commit(
+        &self,
+        task: &ClaimedTask,
+        worker_id: &str,
+        artifacts: Value,
+        next_items: Vec<NextItem>,
+        set_remaining_chunks: Option<u32>,
+        set_job_status: Option<&str>,
+    ) -> Result<Value, SdkError> {
+        let payload = serde_json::json!({
+            "task_id": task.task_id,
+            "lease_id": task.lease_id,
+            "fencing_token": task.fencing_token,
+            "worker_id": worker_id,
+            "artifacts": artifacts,
+            "next_items": next_items,
+            "set_remaining_chunks": set_remaining_chunks,
+            "set_job_status": set_job_status,
+        });
+        self.post("/internal/workers/commit", &payload).await
+    }
+
+    pub async fn fail(
+        &self,
+        task: &ClaimedTask,
+        error_kind: &str,
+        error_code: &str,
+        error_message: &str,
+        gpu_index: Option<u32>,
+    ) -> Result<Value, SdkError> {
+        let payload = serde_json::json!({
+            "task_id": task.task_id,
+            "lease_id": task.lease_id,
+            "fencing_token": task.fencing_token,
+            "error_kind": error_kind,
+            "error_code": error_code,
+            "error_message": error_message,
+            "gpu_index": gpu_index,
+        });
+        self.post("/internal/workers/fail", &payload).await
+    }
+}
+
+fn error_message(json: &Value, fallback: &str) -> String {
+    json.get("error")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+/// Context for one claimed task; carries a monotonic local deadline updated
+/// on heartbeat plus an abort flag set when a heartbeat loses fencing (409).
+#[derive(Clone)]
+pub struct TaskContext {
+    pub client: ControlPlaneClient,
+    pub task: ClaimedTask,
+    pub worker_id: String,
+    pub safety_margin_ms: i64,
+    deadline_epoch_ms: Arc<AtomicI64>,
+    aborted: Arc<AtomicBool>,
+}
+
+impl TaskContext {
+    pub fn new(client: ControlPlaneClient, task: ClaimedTask, cfg: &WorkerConfig) -> Self {
+        let initial_deadline = task.lease_expires_at_ms;
+        Self {
+            client,
+            task,
+            worker_id: cfg.worker_id.clone(),
+            safety_margin_ms: cfg.safety_margin_ms,
+            deadline_epoch_ms: Arc::new(AtomicI64::new(initial_deadline)),
+            aborted: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub fn is_aborted(&self) -> bool {
+        self.aborted.load(Ordering::Acquire) || self.remaining().is_zero()
+    }
+
+    /// Remaining wall-clock before the local deadline watchdog aborts work.
+    pub fn remaining(&self) -> Duration {
+        let deadline = self.deadline_epoch_ms.load(Ordering::Acquire);
+        let budget = deadline - self.safety_margin_ms - now_ms();
+        if budget <= 0 {
+            Duration::ZERO
+        } else {
+            Duration::from_millis(budget as u64)
+        }
+    }
+
+    /// Run `fut` bounded by the dynamic local lease deadline; aborts work on expiry or lease loss.
+    pub async fn run_guarded<F, T>(&self, fut: F) -> Result<T, SdkError>
+    where
+        F: Future<Output = T>,
+    {
+        if self.aborted.load(Ordering::Acquire) {
+            return Err(SdkError::LeaseConflict("lease aborted".into()));
+        }
+        let remaining = self.remaining();
+        if remaining.is_zero() {
+            return Err(SdkError::DeadlineExceeded);
+        }
+        tokio::pin!(fut);
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tokio::select! {
+                res = &mut fut => return Ok(res),
+                _ = tick.tick() => {
+                    if self.aborted.load(Ordering::Acquire) {
+                        return Err(SdkError::LeaseConflict("lease lost during execution".into()));
+                    }
+                    if self.remaining().is_zero() {
+                        return Err(SdkError::DeadlineExceeded);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs an external subprocess via argv (no shell) with `kill_on_drop(true)`,
+    /// process-group termination on Unix, bounded stderr, and lease/deadline cancellation.
+    pub async fn run_command_guarded(
+        &self,
+        program: &str,
+        args: &[&str],
+        work_dir: &Path,
+        max_stderr_bytes: usize,
+    ) -> Result<(Vec<u8>, String), SdkError> {
+        if self.is_aborted() {
+            return Err(SdkError::DeadlineExceeded);
+        }
+        let mut cmd = Command::new(program);
+        cmd.args(args)
+            .current_dir(work_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        {
+            cmd.process_group(0);
+        }
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| SdkError::Transport(format!("spawn {program}: {e}")))?;
+
+        let mut stdout_pipe = child.stdout.take();
+        let mut stderr_pipe = child.stderr.take();
+        let stdout_task = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(ref mut out) = stdout_pipe {
+                let _ = out.read_to_end(&mut buf).await;
+            }
+            buf
+        });
+        let cap = max_stderr_bytes.max(1024);
+        let stderr_task = tokio::spawn(async move {
+            let mut buf = Vec::new();
+            if let Some(ref mut err) = stderr_pipe {
+                let mut limited = err.take(cap as u64);
+                let _ = limited.read_to_end(&mut buf).await;
+            }
+            String::from_utf8_lossy(&buf).into_owned()
+        });
+
+        let mut tick = tokio::time::interval(Duration::from_millis(50));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let status = loop {
+            tokio::select! {
+                res = child.wait() => {
+                    break res.map_err(|e| SdkError::Transport(format!("wait {program}: {e}")))?;
+                }
+                _ = tick.tick() => {
+                    if self.is_aborted() {
+                        #[cfg(unix)]
+                        if let Some(pid) = child.id() {
+                            // Signal whole process group first on Unix before kill().
+                            let _ = Command::new("kill")
+                                .args(["-KILL", &format!("-{pid}")])
+                                .status()
+                                .await;
+                        }
+                        let _ = child.kill().await;
+                        let _ = child.wait().await;
+                        return Err(if self.aborted.load(Ordering::Acquire) {
+                            SdkError::LeaseConflict("lease aborted; process tree terminated".into())
+                        } else {
+                            SdkError::DeadlineExceeded
+                        });
+                    }
+                }
+            }
+        };
+
+        let stdout = stdout_task.await.unwrap_or_default();
+        let stderr = stderr_task.await.unwrap_or_default();
+        if !status.success() {
+            return Err(SdkError::SubprocessFailed {
+                code: status.code(),
+                stderr,
+            });
+        }
+        Ok((stdout, stderr))
+    }
+
+    pub async fn heartbeat(&self, progress_pct: f32) -> Result<Value, SdkError> {
+        let res = self
+            .client
+            .heartbeat(
+                self.task.task_id,
+                self.task.lease_id,
+                self.task.fencing_token,
+                progress_pct,
+                Some(self.task.lease_ttl_secs),
+            )
+            .await;
+        match &res {
+            Ok(val) => {
+                if let Some(new_exp) = val.get("lease_expires_at_ms").and_then(Value::as_i64) {
+                    self.deadline_epoch_ms.store(new_exp, Ordering::Release);
+                }
+            }
+            Err(SdkError::LeaseConflict(_)) => {
+                self.aborted.store(true, Ordering::Release);
+            }
+            Err(_) => {}
+        }
+        res
+    }
+
+    /// Runs `fut` with periodic background heartbeats until completion or lease loss.
+    pub async fn run_with_heartbeat<F, T>(&self, interval: Duration, fut: F) -> Result<T, SdkError>
+    where
+        F: Future<Output = T>,
+    {
+        let ctx_hb = self.clone();
+        let done = Arc::new(AtomicBool::new(false));
+        let done_hb = Arc::clone(&done);
+        let started = Instant::now();
+        let hb_handle = tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval);
+            ticker.tick().await;
+            while !done_hb.load(Ordering::Acquire) {
+                ticker.tick().await;
+                if done_hb.load(Ordering::Acquire) {
+                    break;
+                }
+                let _ = ctx_hb
+                    .heartbeat((started.elapsed().as_secs_f32() % 99.0).min(99.0))
+                    .await;
+                if ctx_hb.aborted.load(Ordering::Acquire) {
+                    break;
+                }
+            }
+        });
+        let result = self.run_guarded(fut).await;
+        done.store(true, Ordering::Release);
+        hb_handle.abort();
+        result
+    }
+
+    pub async fn acquire_gpu(
+        &self,
+        slot_kind: &str,
+        preferred_gpu: Option<u32>,
+        lease_ttl_secs: Option<u64>,
+    ) -> Result<GpuSlotAllocation, SdkError> {
+        self.client
+            .acquire_gpu(
+                self.task.task_id,
+                self.task.lease_id,
+                self.task.fencing_token,
+                &self.worker_id,
+                slot_kind,
+                preferred_gpu,
+                lease_ttl_secs,
+            )
+            .await
+    }
+
+    pub async fn release_gpu(&self) -> Result<usize, SdkError> {
+        self.client
+            .release_gpu(
+                self.task.task_id,
+                self.task.lease_id,
+                self.task.fencing_token,
+            )
+            .await
+    }
+
+    pub async fn commit(
+        &self,
+        artifacts: Value,
+        next_items: Vec<NextItem>,
+        set_remaining_chunks: Option<u32>,
+        set_job_status: Option<&str>,
+    ) -> Result<Value, SdkError> {
+        self.client
+            .commit(
+                &self.task,
+                &self.worker_id,
+                artifacts,
+                next_items,
+                set_remaining_chunks,
+                set_job_status,
+            )
+            .await
+    }
+
+    pub async fn fail(
+        &self,
+        error_kind: &str,
+        error_code: &str,
+        error_message: &str,
+        gpu_index: Option<u32>,
+    ) -> Result<Value, SdkError> {
+        self.client
+            .fail(&self.task, error_kind, error_code, error_message, gpu_index)
+            .await
+    }
+}

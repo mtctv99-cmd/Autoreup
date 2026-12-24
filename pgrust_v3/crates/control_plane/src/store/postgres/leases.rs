@@ -1,0 +1,562 @@
+use domain::{evaluate_backpressure, BackpressureSnapshot, PipelineStage};
+use serde_json::{json, Value};
+use sqlx::{Postgres, Row, Transaction};
+use uuid::Uuid;
+
+use super::{local_graph, map_err, parse_stage, sql, GraphJob, PgStore};
+use crate::store::ControlPlaneStore;
+use crate::{ClaimRequest, ClaimedTask, HeartbeatRequest, HeartbeatResponse, StoreError};
+
+#[derive(Debug, Clone)]
+pub(super) struct LeaseInfo {
+    pub(super) task_id: i64,
+    pub(super) job_id: String,
+    pub(super) stage: PipelineStage,
+    pub(super) language: String,
+    pub(super) item_key: String,
+    pub(super) chunk: Option<i32>,
+    pub(super) payload: Value,
+    pub(super) retry_count: u32,
+    pub(super) task_revision: i64,
+    pub(super) job_revision: Option<i64>,
+}
+
+impl PgStore {
+    pub(super) async fn verify_lease_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        task_id: u64,
+        lease_id: Uuid,
+        fencing_token: u64,
+    ) -> Result<LeaseInfo, StoreError> {
+        let task_id_i = task_id as i64;
+        Self::lock_task_job(tx, task_id).await?;
+        let row = sqlx::query(
+            "SELECT t.id, t.job_id, t.stage, t.language, t.item_key, t.task_revision, \
+                    t.fencing_token AS task_fencing_token, t.status, t.retry_count, \
+                    t.job_revision, t.chunk_index, t.payload, \
+                    COALESCE(r.revision, 0) AS current_revision, \
+                    l.lease_id AS lease_uuid, l.fencing_token AS lease_fencing_token, \
+                    l.expires_at, (l.expires_at <= clock_timestamp()) AS expired \
+             FROM stage_tasks t \
+             JOIN stage_leases l ON l.task_id = t.id \
+             LEFT JOIN stage_revisions r \
+               ON r.job_id = t.job_id AND r.stage = t.stage AND r.language = t.language \
+             WHERE t.id = $1 \
+             FOR UPDATE OF t, l",
+        )
+        .bind(task_id_i)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_err)?;
+
+        let Some(row) = row else {
+            let exists: Option<String> =
+                sqlx::query_scalar("SELECT status FROM stage_tasks WHERE id = $1")
+                    .bind(task_id_i)
+                    .fetch_optional(&mut **tx)
+                    .await
+                    .map_err(map_err)?;
+            return match exists {
+                None => Err(StoreError::NotFound(format!("task {task_id}"))),
+                Some(status) => Err(StoreError::Conflict(format!(
+                    "task {task_id} is {status}, not leased"
+                ))),
+            };
+        };
+
+        let status_raw: String = row.try_get("status").map_err(map_err)?;
+        if status_raw != "leased" {
+            return Err(StoreError::Conflict(format!(
+                "task {task_id} is {status_raw}, not leased"
+            )));
+        }
+        let lease_uuid: Uuid = row.try_get("lease_uuid").map_err(map_err)?;
+        if lease_uuid != lease_id {
+            return Err(StoreError::Conflict(format!(
+                "stale lease: expected {lease_uuid}, got {lease_id}"
+            )));
+        }
+        let lease_fencing: i64 = row.try_get("lease_fencing_token").map_err(map_err)?;
+        let task_fencing: i64 = row.try_get("task_fencing_token").map_err(map_err)?;
+        if lease_fencing as u64 != fencing_token || task_fencing as u64 != fencing_token {
+            return Err(StoreError::Conflict(format!(
+                "stale fencing token: expected {lease_fencing}, got {fencing_token}"
+            )));
+        }
+        let expired: bool = row.try_get("expired").map_err(map_err)?;
+        if expired {
+            return Err(StoreError::Conflict(format!(
+                "lease expired for task {task_id}"
+            )));
+        }
+        let stage_raw: String = row.try_get("stage").map_err(map_err)?;
+        let stage = parse_stage(&stage_raw)?;
+        let language: String = row.try_get("language").map_err(map_err)?;
+        let task_revision: i64 = row.try_get("task_revision").map_err(map_err)?;
+        let current_revision: i64 = row.try_get("current_revision").map_err(map_err)?;
+        if task_revision != current_revision {
+            return Err(StoreError::Conflict(format!(
+                "obsolete stage revision for {stage:?} ({language}): current {current_revision}, task {task_revision}"
+            )));
+        }
+
+        Ok(LeaseInfo {
+            task_id: task_id_i,
+            job_id: row.try_get("job_id").map_err(map_err)?,
+            stage,
+            language,
+            item_key: row.try_get("item_key").map_err(map_err)?,
+            chunk: row.try_get("chunk_index").map_err(map_err)?,
+            payload: row.try_get("payload").map_err(map_err)?,
+            task_revision,
+            job_revision: row.try_get("job_revision").map_err(map_err)?,
+            retry_count: row
+                .try_get::<i32, _>("retry_count")
+                .map_err(map_err)?
+                .max(0) as u32,
+        })
+    }
+
+    pub(super) async fn claim_tasks_pg(
+        &self,
+        req: ClaimRequest,
+    ) -> Result<Vec<ClaimedTask>, StoreError> {
+        if req.stages.is_empty() {
+            return Err(StoreError::InvalidInput("stages cannot be empty".into()));
+        }
+        let max_tasks = req.max_tasks.clamp(1, 256) as i64;
+        let ttl_secs = req.lease_ttl_secs.clamp(5, 3_600) as i64;
+
+        let valid_id = |s: &str| {
+            s.len() <= 100
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        };
+        if req.worker_id.is_empty()
+            || !valid_id(&req.worker_id)
+            || !valid_id(&req.node_id)
+            || req.stages.len() > 32
+        {
+            return Err(StoreError::InvalidInput(
+                "invalid worker identity or stage list".into(),
+            ));
+        }
+        let stages: Vec<&str> = req.stages.iter().map(|s| s.as_str()).collect();
+        let registered = sqlx::query(
+            "INSERT INTO worker_registry(worker_id, node_id, stages) VALUES ($1, $2, $3) \
+             ON CONFLICT (worker_id) DO UPDATE SET last_seen_at = clock_timestamp(), stages = EXCLUDED.stages \
+             WHERE worker_registry.node_id = EXCLUDED.node_id",
+        )
+        .bind(&req.worker_id)
+        .bind(&req.node_id)
+        .bind(stages)
+        .execute(&self.pool)
+        .await
+        .map_err(map_err)?;
+        if registered.rows_affected() == 0 {
+            return Err(StoreError::Conflict(
+                "worker ID already registered to another node".into(),
+            ));
+        }
+        self.reap_expired_leases().await?;
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+
+        let draining_all = Self::fetch_flag_tx(&mut tx, "draining_all")
+            .await?
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if draining_all {
+            tx.commit().await.map_err(map_err)?;
+            return Ok(Vec::new());
+        }
+
+        let was_tts_throttled: Value = sqlx::query_scalar(
+            "INSERT INTO control_plane_flags (key, value) VALUES ('was_tts_throttled', 'false'::jsonb) \
+             ON CONFLICT (key) DO UPDATE SET value = control_plane_flags.value RETURNING value",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_err)?;
+        let was_tts_throttled = was_tts_throttled.as_bool().unwrap_or(false);
+
+        let pending_tts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stage_tasks WHERE stage = 'tts' AND status = 'pending'",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_err)?;
+        let pending_overlay: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM stage_tasks WHERE stage = 'overlay_chunk' AND status = 'pending'",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_err)?;
+        let active_jobs: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM jobs \
+             WHERE is_paused = false \
+               AND status IN ('running', 'waiting_retry', 'interrupted')",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_err)?;
+
+        let snap = BackpressureSnapshot {
+            pending_tts_segments: pending_tts.max(0) as usize,
+            pending_overlay_chunks: pending_overlay.max(0) as usize,
+            active_jobs: active_jobs.max(0) as usize,
+        };
+        let remaining_starts = self
+            .backpressure
+            .max_active_jobs
+            .saturating_sub(snap.active_jobs);
+
+        let allowed: Vec<PipelineStage> = req
+            .stages
+            .iter()
+            .copied()
+            .filter(|stage| {
+                *stage != PipelineStage::Publish
+                    && evaluate_backpressure(
+                        *stage,
+                        self.backpressure,
+                        BackpressureSnapshot {
+                            active_jobs: 0,
+                            ..snap
+                        },
+                        was_tts_throttled,
+                    )
+                    .is_admitted()
+            })
+            .collect();
+
+        let tts_throttled_now = !evaluate_backpressure(
+            PipelineStage::Translate,
+            self.backpressure,
+            snap,
+            was_tts_throttled,
+        )
+        .is_admitted();
+        if tts_throttled_now != was_tts_throttled {
+            Self::set_flag_tx(
+                &mut tx,
+                "was_tts_throttled",
+                &Value::Bool(tts_throttled_now),
+            )
+            .await?;
+        }
+
+        if allowed.is_empty() {
+            tx.commit().await.map_err(map_err)?;
+            return Ok(Vec::new());
+        }
+
+        let stage_names: Vec<String> = allowed.iter().map(|s| s.as_str().to_string()).collect();
+        let candidates: Vec<(i64, String, f64)> = sqlx::query_as(sql::CLAIM_CANDIDATES_SQL)
+            .bind(&stage_names)
+            .bind(max_tasks)
+            .bind(i64::try_from(remaining_starts).unwrap_or(i64::MAX))
+            .bind(req.stt_profile.as_str())
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(map_err)?;
+        if candidates.is_empty() {
+            tx.commit().await.map_err(map_err)?;
+            return Ok(Vec::new());
+        }
+
+        // Gravity cannot execute a lock-producing CTE. Lock jobs then tasks explicitly.
+        let job_ids: Vec<_> = candidates.iter().map(|(_, job, _)| job.clone()).collect();
+        let jobs = sqlx::query(sql::LOCK_CLAIM_JOBS_SQL)
+            .bind(&job_ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(map_err)?
+            .into_iter()
+            .map(|row| Ok((row.try_get::<String, _>("job_id").map_err(map_err)?, row)))
+            .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
+        let ids: Vec<_> = candidates
+            .iter()
+            .filter(|(_, job, _)| jobs.contains_key(job))
+            .map(|(id, _, _)| *id)
+            .collect();
+        if ids.is_empty() {
+            tx.commit().await.map_err(map_err)?;
+            return Ok(Vec::new());
+        }
+        let mut rows = sqlx::query(sql::LOCK_CLAIM_TASKS_SQL)
+            .bind(&ids)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(map_err)?
+            .into_iter()
+            .map(|row| Ok((row.try_get::<i64, _>("id").map_err(map_err)?, row)))
+            .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
+        let blocked: Vec<i64> = sqlx::query_scalar(
+            "SELECT d.task_id FROM task_dependencies d JOIN stage_tasks t ON t.id = d.task_id \
+             WHERE d.task_id = ANY($1::bigint[]) AND d.barrier_generation = t.barrier_generation AND NOT d.satisfied",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_err)?;
+
+        let mut claimed = Vec::with_capacity(rows.len());
+        let mut started = std::collections::HashSet::new();
+        for (id, job_id, priority_score) in candidates {
+            let Some(row) = rows.remove(&id) else {
+                continue;
+            };
+            let job = &jobs[&job_id];
+            let status: &str = job.try_get("status").map_err(map_err)?;
+            let stage_raw: String = row.try_get("stage").map_err(map_err)?;
+            let stage = parse_stage(&stage_raw)?;
+            let language: String = row.try_get("language").map_err(map_err)?;
+            let item_key: String = row.try_get("item_key").map_err(map_err)?;
+            let task_revision: i64 = row.try_get("task_revision").map_err(map_err)?;
+            if !allowed.contains(&stage)
+                || blocked.contains(&id)
+                || (status == "ready_local"
+                    && !matches!(
+                        stage,
+                        PipelineStage::Thumbnail
+                            | PipelineStage::Metadata
+                            | PipelineStage::Watermark
+                    ))
+            {
+                continue;
+            }
+            let mode = GraphJob::mode_from_row(job)?;
+            let config_id: Option<i64> = job.try_get("config_version_id").map_err(map_err)?;
+            let config = match config_id {
+                Some(version_id) => sqlx::query_scalar::<_, Value>(
+                    "SELECT jsonb_build_object('version_id', id, 'settings', settings) \
+                     FROM config_versions WHERE id = $1",
+                )
+                .bind(version_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_err)?,
+                None => Value::Null,
+            };
+            if mode.is_some()
+                && config["settings"]["stt_profile"].as_str() != Some(req.stt_profile.as_str())
+            {
+                continue;
+            }
+            if status == "pending"
+                && matches!(stage, PipelineStage::JobInit | PipelineStage::Download)
+                && !started.contains(&job_id)
+            {
+                if started.len() >= remaining_starts {
+                    continue;
+                }
+                started.insert(job_id.clone());
+            }
+            let mut payload: Value = row.try_get("payload").map_err(map_err)?;
+            let job_revision: Option<i64> = row.try_get("job_revision").map_err(map_err)?;
+
+            let fencing: i64 = sqlx::query_scalar(
+                "UPDATE stage_tasks SET status = 'leased', fencing_token = fencing_token + 1, \
+                 updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING fencing_token",
+            )
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(map_err)?;
+
+            let lease_row = sqlx::query(
+                "INSERT INTO stage_leases (lease_id, task_id, fencing_token, worker_id, node_id, expires_at) \
+                 VALUES (gen_random_uuid(), $1, $2, $3, $4, clock_timestamp() + ($5::bigint * interval '1 second')) \
+                 RETURNING lease_id, (EXTRACT(EPOCH FROM expires_at) * 1000)::bigint AS expires_at_ms",
+            )
+            .bind(id)
+            .bind(fencing)
+            .bind(&req.worker_id)
+            .bind(&req.node_id)
+            .bind(ttl_secs)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(map_err)?;
+            let lease_id: Uuid = lease_row.try_get("lease_id").map_err(map_err)?;
+            sqlx::query(
+                "INSERT INTO task_attempts (task_id, lease_id, fencing_token, worker_id, node_id, status) \
+                 VALUES ($1, $2, $3, $4, $5, 'leased')",
+            )
+            .bind(id)
+            .bind(lease_id)
+            .bind(fencing)
+            .bind(&req.worker_id)
+            .bind(&req.node_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_err)?;
+            if job_revision.is_some() {
+                payload["config"] = config;
+                if self.artifact_root.is_some()
+                    && matches!(stage, PipelineStage::Stt | PipelineStage::FinalConcat)
+                {
+                    let keys: Vec<String> = if stage == PipelineStage::Stt {
+                        vec![
+                            serde_json::from_value(payload["audio"]["path"].clone()).map_err(
+                                |_| StoreError::Unavailable("STT input reference missing".into()),
+                            )?,
+                        ]
+                    } else {
+                        serde_json::from_value(payload["inputs"].clone()).map_err(|_| {
+                            StoreError::Unavailable("final input references missing".into())
+                        })?
+                    };
+                    let input_stage = if stage == PipelineStage::Stt {
+                        "audio_chunk"
+                    } else {
+                        "overlay_chunk"
+                    };
+                    payload["input_artifacts"] = json!(
+                        Self::artifact_refs(&mut tx, &keys, &job_id, input_stage, &language)
+                            .await?
+                    );
+                    if let Some(audio) = payload["dubbed_audio"].as_array() {
+                        let keys = audio
+                            .iter()
+                            .filter_map(|item| item["path"].as_str().map(str::to_owned))
+                            .collect::<Vec<_>>();
+                        payload["dubbed_artifacts"] = json!(
+                            Self::artifact_refs(&mut tx, &keys, &job_id, "tts", &language).await?
+                        );
+                    }
+                }
+                if self.artifact_root.is_some()
+                    && mode.is_some()
+                    && matches!(
+                        stage,
+                        PipelineStage::AudioChunk
+                            | PipelineStage::Metadata
+                            | PipelineStage::Watermark
+                            | PipelineStage::Thumbnail
+                            | PipelineStage::OverlayChunk
+                            | PipelineStage::FinalConcat
+                    )
+                {
+                    let key = payload["source_artifact_path"]
+                        .as_str()
+                        .ok_or_else(|| {
+                            StoreError::Unavailable(
+                                "source artifact missing; roll back from job_init".into(),
+                            )
+                        })?
+                        .to_owned();
+                    payload["source_artifacts"] =
+                        json!(Self::artifact_refs(&mut tx, &[key], &job_id, "job_init", "").await?);
+                }
+                if let Some(path) =
+                    local_graph::output_path(stage, id as u64, task_revision as u64, lease_id, mode)
+                {
+                    payload["output_path"] = Value::String(path);
+                }
+            }
+            let expires_at_ms: i64 = lease_row.try_get("expires_at_ms").map_err(map_err)?;
+
+            sqlx::query(
+                "UPDATE jobs SET status = 'running', updated_at = now() \
+                 WHERE job_id = $1 AND status = 'pending'",
+            )
+            .bind(&job_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_err)?;
+
+            Self::insert_event_tx(
+                &mut tx,
+                &job_id,
+                Some(id),
+                stage,
+                &language,
+                &item_key,
+                "pending",
+                "leased",
+                &format!("worker:{}", req.worker_id),
+                Some(fencing),
+                None,
+                None,
+                &serde_json::json!({ "lease_id": lease_id }),
+            )
+            .await?;
+
+            claimed.push(ClaimedTask {
+                task_id: id as u64,
+                job_id,
+                stage,
+                language,
+                chunk_index: row.try_get("chunk_index").map_err(map_err)?,
+                segment_index: row.try_get("segment_index").map_err(map_err)?,
+                item_key,
+                task_revision: task_revision.max(0) as u64,
+                lease_id,
+                fencing_token: fencing.max(0) as u64,
+                lease_ttl_secs: ttl_secs as u64,
+                lease_expires_at_ms: expires_at_ms,
+                priority_score,
+                payload,
+            });
+        }
+
+        tx.commit().await.map_err(map_err)?;
+        Ok(claimed)
+    }
+
+    pub(super) async fn heartbeat_pg(
+        &self,
+        req: HeartbeatRequest,
+    ) -> Result<HeartbeatResponse, StoreError> {
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        let info =
+            Self::verify_lease_tx(&mut tx, req.task_id, req.lease_id, req.fencing_token).await?;
+        let ttl_secs = req.lease_ttl_secs.unwrap_or(60).clamp(5, 3_600) as i64;
+
+        let row = sqlx::query(
+            "UPDATE stage_leases SET heartbeat_at = now(), progress_pct = $1, \
+             expires_at = clock_timestamp() + ($2::bigint * interval '1 second') \
+             WHERE task_id = $3 AND lease_id = $4 AND fencing_token = $5 \
+             RETURNING (EXTRACT(EPOCH FROM expires_at) * 1000)::bigint AS expires_at_ms",
+        )
+        .bind(req.progress_pct)
+        .bind(ttl_secs)
+        .bind(info.task_id)
+        .bind(req.lease_id)
+        .bind(req.fencing_token as i64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_err)?;
+        let expires_at_ms: i64 = row.try_get("expires_at_ms").map_err(map_err)?;
+
+        let renewed: i64 = sqlx::query_scalar(
+            "WITH updated AS ( \
+                UPDATE nvenc_slots SET expires_at = now() + ($1::bigint * interval '1 second') \
+                WHERE lease_id = $2 AND fencing_token = $3 RETURNING 1 \
+             ) SELECT count(*) FROM updated",
+        )
+        .bind(ttl_secs)
+        .bind(req.lease_id)
+        .bind(req.fencing_token as i64)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_err)?;
+
+        tx.commit().await.map_err(map_err)?;
+        sqlx::query(
+            "UPDATE worker_registry w SET last_seen_at = clock_timestamp() \
+             FROM stage_leases l WHERE l.worker_id = w.worker_id AND l.node_id = w.node_id \
+               AND l.task_id = $1 AND l.lease_id = $2 AND l.fencing_token = $3 AND l.expires_at > clock_timestamp()",
+        )
+        .bind(info.task_id)
+        .bind(req.lease_id)
+        .bind(req.fencing_token as i64)
+        .execute(&self.pool)
+        .await
+        .map_err(map_err)?;
+        Ok(HeartbeatResponse {
+            lease_expires_at_ms: expires_at_ms,
+            renewed_gpu_slots: renewed.max(0) as usize,
+        })
+    }
+}

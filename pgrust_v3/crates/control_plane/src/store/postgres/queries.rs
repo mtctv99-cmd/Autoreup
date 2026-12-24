@@ -1,0 +1,538 @@
+use serde_json::{json, Value};
+use sqlx::{PgPool, Row};
+use uuid::Uuid;
+
+use super::{artifacts, map_err, sql, GraphJob, PgStore};
+use crate::{
+    ActivateConfigRequest, AgentActionResult, ArtifactGcRequest, ArtifactGcResult, ConfigSnapshot,
+    DrainRequest, HealthResponse, JobDetailView, JobEvent, JobLaneView, JobProgressView,
+    PauseRequest, PipelineSettings, ReprioritizeRequest, StoreError, WorkerView,
+};
+
+impl PgStore {
+    pub(super) async fn health_pg(&self) -> Result<HealthResponse, StoreError> {
+        let active_jobs: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM jobs \
+             WHERE is_paused = false \
+               AND status NOT IN ('completed', 'failed', 'cancelled', 'ready_local', 'ready_for_upload', 'uploading', 'uploaded', 'upload_failed')",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_err)?;
+        let pending_tasks: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM stage_tasks WHERE status = 'pending'")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(map_err)?;
+        let leased_tasks: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM stage_tasks WHERE status = 'leased'")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(map_err)?;
+        let (slots_total, slots_busy): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE lease_id IS NOT NULL AND (expires_at IS NULL OR expires_at > now())) \
+             FROM nvenc_slots",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_err)?;
+        let draining_all = Self::fetch_flag_simple(&self.pool, "draining_all")
+            .await?
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        Ok(HealthResponse {
+            status: "ok".to_string(),
+            draining_all,
+            active_jobs: active_jobs.max(0) as usize,
+            pending_tasks: pending_tasks.max(0) as usize,
+            leased_tasks: leased_tasks.max(0) as usize,
+            gpu_slots_total: slots_total.max(0) as usize,
+            gpu_slots_busy: slots_busy.max(0) as usize,
+        })
+    }
+
+    pub(super) async fn active_config_pg(&self) -> Result<ConfigSnapshot, StoreError> {
+        let (version_id, settings): (i64, sqlx::types::Json<PipelineSettings>) = sqlx::query_as(
+            "SELECT c.id, c.settings FROM active_config a JOIN config_versions c ON c.id = a.version_id WHERE a.singleton",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_err)?;
+        Ok(ConfigSnapshot {
+            version_id,
+            settings: settings.0,
+        })
+    }
+
+    pub(super) async fn activate_config_pg(
+        &self,
+        req: ActivateConfigRequest,
+    ) -> Result<ConfigSnapshot, StoreError> {
+        if req.expected_version_id <= 0 || !(1..=16).contains(&req.settings.render_threads) {
+            return Err(StoreError::InvalidInput(
+                "invalid configuration version or render thread count".into(),
+            ));
+        }
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        let active: i64 =
+            sqlx::query_scalar("SELECT version_id FROM active_config WHERE singleton FOR UPDATE")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_err)?;
+        if active != req.expected_version_id {
+            return Err(StoreError::Conflict(
+                "configuration changed since it was read".into(),
+            ));
+        }
+        let version_id =
+            sqlx::query_scalar("INSERT INTO config_versions(settings) VALUES ($1) RETURNING id")
+                .bind(sqlx::types::Json(&req.settings))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_err)?;
+        sqlx::query("UPDATE active_config SET version_id = $1 WHERE singleton")
+            .bind(version_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_err)?;
+        let action = AgentActionResult {
+            idempotency_key: Uuid::new_v4().to_string(),
+            action_type: "activate_config".into(),
+            applied: true,
+            detail: format!("activated configuration {version_id}, previous {active}"),
+        };
+        Self::record_agent_action_tx(
+            &mut tx,
+            &action,
+            None,
+            "operator activation",
+            &json!({"previous_version_id": active, "version_id": version_id}),
+        )
+        .await?;
+        tx.commit().await.map_err(map_err)?;
+        Ok(ConfigSnapshot {
+            version_id,
+            settings: req.settings,
+        })
+    }
+
+    pub(super) async fn job_detail_pg(&self, id: &str) -> Result<JobDetailView, StoreError> {
+        let row = sqlx::query(
+            "SELECT p.*, j.workflow_mode, j.config_version_id, j.thumbnail_state, \
+            (SELECT COALESCE(jsonb_agg(jsonb_build_object('language', l.language, 'state', l.final_concat_state, \
+                'has_final', l.final_video_rel_path IS NOT NULL) ORDER BY l.language), '[]'::jsonb) \
+             FROM job_language_states l WHERE l.job_id = j.job_id) AS lanes \
+            FROM v_job_progress p JOIN jobs j USING (job_id) WHERE p.job_id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_err)?
+        .ok_or_else(|| StoreError::NotFound(format!("job {id}")))?;
+        Ok(JobDetailView {
+            job: Self::progress_row_to_view(&row).await?,
+            workflow_mode: GraphJob::mode_from_row(&row)?,
+            config_version_id: row.try_get("config_version_id").map_err(map_err)?,
+            lanes: row
+                .try_get::<sqlx::types::Json<Vec<JobLaneView>>, _>("lanes")
+                .map_err(map_err)?
+                .0,
+        })
+    }
+
+    pub(super) async fn list_job_events_pg(
+        &self,
+        job: &str,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<JobEvent>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT event_id, job_id, task_id, stage, language, to_state, fencing_token, \
+            (EXTRACT(EPOCH FROM created_at) * 1000)::bigint AS at_ms FROM stage_events \
+            WHERE job_id = $1 AND event_id < $2 ORDER BY event_id DESC LIMIT $3",
+        )
+        .bind(job)
+        .bind(before.unwrap_or(i64::MAX))
+        .bind(i64::from(limit.clamp(1, 200)))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        rows.iter()
+            .map(|row| {
+                Ok(JobEvent {
+                    event_id: row.try_get("event_id").map_err(map_err)?,
+                    job_id: row.try_get("job_id").map_err(map_err)?,
+                    task_id: row.try_get("task_id").map_err(map_err)?,
+                    stage: row.try_get("stage").map_err(map_err)?,
+                    language: row.try_get("language").map_err(map_err)?,
+                    to_state: row.try_get("to_state").map_err(map_err)?,
+                    fencing_token: row.try_get("fencing_token").map_err(map_err)?,
+                    at_ms: row.try_get("at_ms").map_err(map_err)?,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) async fn list_workers_pg(&self) -> Result<Vec<WorkerView>, StoreError> {
+        let rows: Vec<(String, String, Vec<String>, i64, i64)> = sqlx::query_as(
+            "SELECT w.worker_id, w.node_id, w.stages, (EXTRACT(EPOCH FROM w.last_seen_at) * 1000)::bigint, \
+                    (SELECT count(*) FROM stage_leases l WHERE l.worker_id = w.worker_id AND l.expires_at > now()) \
+             FROM worker_registry w ORDER BY w.last_seen_at DESC, w.worker_id LIMIT 200",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(worker_id, node_id, stages, last_seen_ms, active_leases)| WorkerView {
+                    worker_id,
+                    node_id,
+                    stages,
+                    last_seen_ms,
+                    active_leases,
+                },
+            )
+            .collect())
+    }
+
+    pub(super) async fn list_jobs_progress_pg(&self) -> Result<Vec<JobProgressView>, StoreError> {
+        let rows = sqlx::query(sql::LIST_JOB_PROGRESS_SQL)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_err)?;
+        let mut views = Vec::with_capacity(rows.len());
+        for row in &rows {
+            views.push(Self::progress_row_to_view(row).await?);
+        }
+        Ok(views)
+    }
+
+    pub(super) async fn reprioritize_pg(
+        &self,
+        req: ReprioritizeRequest,
+    ) -> Result<AgentActionResult, StoreError> {
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        if let Some(previous) = Self::lock_agent_action_tx(&mut tx, &req.idempotency_key).await? {
+            tx.commit().await.map_err(map_err)?;
+            return Ok(previous);
+        }
+        let res = sqlx::query(
+            "UPDATE jobs SET priority_boost = $1, updated_at = now() WHERE job_id = $2",
+        )
+        .bind(req.priority_boost)
+        .bind(&req.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_err)?;
+        if res.rows_affected() == 0 {
+            return Err(StoreError::NotFound(format!("job {}", req.job_id)));
+        }
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key.clone(),
+            action_type: "reprioritize".to_string(),
+            applied: true,
+            detail: format!(
+                "job {} priority_boost={} ({})",
+                req.job_id, req.priority_boost, req.reason
+            ),
+        };
+        Self::record_agent_action_tx(
+            &mut tx,
+            &result,
+            Some(&req.job_id),
+            &req.reason,
+            &json!({ "priority_boost": req.priority_boost }),
+        )
+        .await?;
+        tx.commit().await.map_err(map_err)?;
+        Ok(result)
+    }
+
+    pub(super) async fn set_pause_pg(
+        &self,
+        req: PauseRequest,
+    ) -> Result<AgentActionResult, StoreError> {
+        let payload = json!(&req);
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        if let Some(previous) = Self::lock_agent_action_tx(&mut tx, &req.idempotency_key).await? {
+            let stored: Value =
+                sqlx::query_scalar("SELECT payload FROM agent_actions WHERE idempotency_key = $1")
+                    .bind(&req.idempotency_key)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(map_err)?;
+            return if previous.action_type == "pause" && stored == payload {
+                Ok(previous)
+            } else {
+                Err(StoreError::Conflict(
+                    "pause request does not match prior action".into(),
+                ))
+            };
+        }
+        let updated = sqlx::query(
+            "UPDATE jobs SET is_paused = $1, updated_at = now() WHERE job_id = $2 AND graph_v1",
+        )
+        .bind(req.paused)
+        .bind(&req.job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_err)?;
+        if updated.rows_affected() == 0 {
+            return Err(StoreError::NotFound(format!("v1 job {}", req.job_id)));
+        }
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key,
+            action_type: "pause".into(),
+            applied: true,
+            detail: format!("job {} paused={}", req.job_id, req.paused),
+        };
+        Self::record_agent_action_tx(&mut tx, &result, Some(&req.job_id), &req.reason, &payload)
+            .await?;
+        tx.commit().await.map_err(map_err)?;
+        Ok(result)
+    }
+
+    pub(super) async fn set_drain_pg(
+        &self,
+        req: DrainRequest,
+    ) -> Result<AgentActionResult, StoreError> {
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        if let Some(previous) = Self::lock_agent_action_tx(&mut tx, &req.idempotency_key).await? {
+            tx.commit().await.map_err(map_err)?;
+            return Ok(previous);
+        }
+        let detail = if let Some(ref job_id) = req.job_id {
+            let res =
+                sqlx::query("UPDATE jobs SET draining = $1, updated_at = now() WHERE job_id = $2")
+                    .bind(req.drain)
+                    .bind(job_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_err)?;
+            if res.rows_affected() == 0 {
+                return Err(StoreError::NotFound(format!("job {job_id}")));
+            }
+            format!("job {job_id} draining={} ({})", req.drain, req.reason)
+        } else {
+            Self::set_flag_tx(&mut tx, "draining_all", &Value::Bool(req.drain)).await?;
+            format!("global draining_all={} ({})", req.drain, req.reason)
+        };
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key.clone(),
+            action_type: "drain".to_string(),
+            applied: true,
+            detail,
+        };
+        Self::record_agent_action_tx(
+            &mut tx,
+            &result,
+            req.job_id.as_deref(),
+            &req.reason,
+            &json!({ "drain": req.drain }),
+        )
+        .await?;
+        tx.commit().await.map_err(map_err)?;
+        Ok(result)
+    }
+
+    pub(super) async fn gc_artifacts_pg(
+        &self,
+        req: ArtifactGcRequest,
+    ) -> Result<ArtifactGcResult, StoreError> {
+        let Some(root) = self.artifact_root.clone() else {
+            return Err(StoreError::Unavailable(
+                "artifact_root not configured".into(),
+            ));
+        };
+        let keys: Vec<String> =
+            sqlx::query_scalar("SELECT storage_key FROM v_referenced_artifact_keys")
+                .fetch_all(&self.pool)
+                .await
+                .map_err(map_err)?;
+        let referenced_keys: std::collections::HashSet<String> = keys.into_iter().collect();
+        let (scanned_files, referenced_files, deleted_files, reclaimed_bytes) =
+            tokio::task::spawn_blocking(move || {
+                artifacts::sweep_orphans(
+                    &root,
+                    &referenced_keys,
+                    req.grace_period_secs,
+                    req.dry_run,
+                )
+            })
+            .await
+            .map_err(|_| StoreError::Unavailable("gc worker interrupted".into()))??;
+        Ok(ArtifactGcResult {
+            scanned_files,
+            referenced_files,
+            deleted_files,
+            reclaimed_bytes,
+            dry_run: req.dry_run,
+        })
+    }
+
+    pub(super) async fn list_agent_actions_pg(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<AgentActionResult>, StoreError> {
+        let rows = sqlx::query(sql::LIST_AGENT_ACTIONS_SQL)
+            .bind(limit.max(1) as i64)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_err)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let value: Value = row.try_get("result").map_err(map_err)?;
+            if let Ok(action) = serde_json::from_value::<AgentActionResult>(value) {
+                out.push(action);
+            }
+        }
+        Ok(out)
+    }
+
+    pub(super) async fn list_config_history_pg(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<Value>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT id, settings, (EXTRACT(EPOCH FROM activated_at) * 1000)::bigint AS ts_ms \
+             FROM config_versions ORDER BY id DESC LIMIT $1",
+        )
+        .bind(limit.clamp(1, 200) as i64)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let id: i64 = r.try_get("id").map_err(map_err)?;
+            let settings: Value = r.try_get("settings").map_err(map_err)?;
+            let ts_ms: i64 = r.try_get("ts_ms").map_err(map_err)?;
+            out.push(json!({
+                "version_id": id.to_string(),
+                "timestamp": ts_ms,
+                "actor": "control_plane",
+                "reason": "config_version",
+                "snapshot": settings,
+            }));
+        }
+        Ok(out)
+    }
+
+    pub(super) async fn upload_queue_stats_pg(&self) -> Result<Value, StoreError> {
+        let (queued, uploading, uploaded, error): (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT \
+               count(*) FILTER (WHERE state IN ('planned', 'blocked', 'ready', 'retry_wait')), \
+               count(*) FILTER (WHERE state IN ('submitting', 'unknown')), \
+               count(*) FILTER (WHERE state = 'confirmed'), \
+               count(*) FILTER (WHERE state IN ('failed', 'cancelled')) \
+             FROM delivery_items",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_err)?;
+        Ok(json!({
+            "queued": queued.max(0),
+            "uploading": uploading.max(0),
+            "uploaded": uploaded.max(0),
+            "error": error.max(0),
+        }))
+    }
+
+    pub(super) async fn list_upload_queue_entries_pg(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<Value>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT delivery_id, job_id, destination, profile_id, platform, series_key, \
+                    episode_number, state, external_id, retry_count, last_error, \
+                    (EXTRACT(EPOCH FROM updated_at) * 1000)::bigint AS updated_ms \
+             FROM delivery_items ORDER BY updated_at DESC, delivery_id DESC LIMIT $1",
+        )
+        .bind(limit.clamp(1, 200) as i64)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            out.push(json!({
+                "delivery_id": r.try_get::<i64, _>("delivery_id").map_err(map_err)?,
+                "job_id": r.try_get::<String, _>("job_id").map_err(map_err)?,
+                "destination": r.try_get::<String, _>("destination").map_err(map_err)?,
+                "profile_id": r.try_get::<String, _>("profile_id").map_err(map_err)?,
+                "platform": r.try_get::<String, _>("platform").map_err(map_err)?,
+                "series_key": r.try_get::<Option<String>, _>("series_key").map_err(map_err)?,
+                "episode_number": r.try_get::<Option<i32>, _>("episode_number").map_err(map_err)?,
+                "state": r.try_get::<String, _>("state").map_err(map_err)?,
+                "external_id": r.try_get::<Option<String>, _>("external_id").map_err(map_err)?,
+                "retry_count": r.try_get::<i32, _>("retry_count").map_err(map_err)?,
+                "last_error": r.try_get::<Option<String>, _>("last_error").map_err(map_err)?,
+                "updated_ms": r.try_get::<i64, _>("updated_ms").map_err(map_err)?,
+            }));
+        }
+        Ok(out)
+    }
+
+    pub(super) async fn list_browser_profiles_pg(&self) -> Result<Vec<Value>, StoreError> {
+        let rows = sqlx::query(
+            "SELECT profile_id, name, platform, profile_type, business_asset_id, \
+                    session_status, cookies_valid, config \
+             FROM browser_profiles ORDER BY name, profile_id LIMIT 200",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let mut merged = r
+                .try_get::<Value, _>("config")
+                .map_err(map_err)?
+                .as_object()
+                .cloned()
+                .unwrap_or_default();
+            // Canonical DB columns always win over stale config mirrors.
+            merged.insert(
+                "profile_id".into(),
+                json!(r.try_get::<String, _>("profile_id").map_err(map_err)?),
+            );
+            merged.insert(
+                "name".into(),
+                json!(r.try_get::<String, _>("name").map_err(map_err)?),
+            );
+            merged.insert(
+                "platform".into(),
+                json!(r.try_get::<String, _>("platform").map_err(map_err)?),
+            );
+            merged.insert(
+                "profile_type".into(),
+                json!(r.try_get::<String, _>("profile_type").map_err(map_err)?),
+            );
+            merged.insert(
+                "business_asset_id".into(),
+                json!(r.try_get::<String, _>("business_asset_id").map_err(map_err)?),
+            );
+            merged.insert(
+                "session_status".into(),
+                json!(r.try_get::<String, _>("session_status").map_err(map_err)?),
+            );
+            merged.insert(
+                "cookies_valid".into(),
+                json!(r.try_get::<bool, _>("cookies_valid").map_err(map_err)?),
+            );
+            out.push(Value::Object(merged));
+        }
+        Ok(out)
+    }
+
+    async fn fetch_flag_simple(pool: &PgPool, key: &str) -> Result<Option<Value>, StoreError> {
+        let row = sqlx::query("SELECT value FROM control_plane_flags WHERE key = $1")
+            .bind(key)
+            .fetch_optional(pool)
+            .await
+            .map_err(map_err)?;
+        match row {
+            Some(r) => Ok(Some(r.try_get::<Value, _>("value").map_err(map_err)?)),
+            None => Ok(None),
+        }
+    }
+}

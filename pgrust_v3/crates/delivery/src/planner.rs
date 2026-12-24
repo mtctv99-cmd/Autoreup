@@ -1,0 +1,212 @@
+use domain::delivery::{DeliveryState, PublishIntentKey};
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Postgres, Row, Transaction};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum PlannerError {
+    #[error("database error: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("invalid delivery request: {0}")]
+    Invalid(String),
+    #[error("state transition error: {0}")]
+    Transition(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeliveryDestination {
+    pub destination: String, // channel_id
+    pub profile_id: String,
+    pub platform: String,
+    pub publication_intent: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeriesContext {
+    pub series_key: String,
+    pub episode_number: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliveryItemRow {
+    pub delivery_id: i64,
+    pub job_id: String,
+    pub destination: String,
+    pub profile_id: String,
+    pub platform: String,
+    pub series_key: Option<String>,
+    pub episode_number: Option<i32>,
+    pub final_revision: i64,
+    pub final_artifact_key: String,
+    pub intent_key: String,
+    pub state: DeliveryState,
+    pub external_id: Option<String>,
+    pub retry_count: i32,
+}
+
+pub(crate) fn parse_delivery_state(raw: &str) -> Result<DeliveryState, PlannerError> {
+    match raw {
+        "planned" => Ok(DeliveryState::Planned),
+        "blocked" => Ok(DeliveryState::Blocked),
+        "ready" => Ok(DeliveryState::Ready),
+        "submitting" => Ok(DeliveryState::Submitting),
+        "confirmed" => Ok(DeliveryState::Confirmed),
+        "unknown" => Ok(DeliveryState::Unknown),
+        "retry_wait" => Ok(DeliveryState::RetryWait),
+        "failed" => Ok(DeliveryState::Failed),
+        "cancelled" => Ok(DeliveryState::Cancelled),
+        other => Err(PlannerError::Transition(format!(
+            "unknown delivery state {other}"
+        ))),
+    }
+}
+
+pub(crate) fn delivery_state_str(state: DeliveryState) -> &'static str {
+    match state {
+        DeliveryState::Planned => "planned",
+        DeliveryState::Blocked => "blocked",
+        DeliveryState::Ready => "ready",
+        DeliveryState::Submitting => "submitting",
+        DeliveryState::Confirmed => "confirmed",
+        DeliveryState::Unknown => "unknown",
+        DeliveryState::RetryWait => "retry_wait",
+        DeliveryState::Failed => "failed",
+        DeliveryState::Cancelled => "cancelled",
+    }
+}
+
+async fn previous_episode_confirmed(
+    tx: &mut Transaction<'_, Postgres>,
+    destination: &str,
+    series_key: &str,
+    episode_number: i32,
+) -> Result<bool, sqlx::Error> {
+    if episode_number <= 1 {
+        return Ok(true);
+    }
+    let state: Option<String> = sqlx::query_scalar(
+        "SELECT state FROM delivery_items \
+         WHERE destination = $1 AND series_key = $2 AND episode_number = $3 \
+         ORDER BY delivery_id DESC LIMIT 1",
+    )
+    .bind(destination)
+    .bind(series_key)
+    .bind(episode_number - 1)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(matches!(state.as_deref(), Some("confirmed" | "cancelled")))
+}
+
+/// Plans idempotent delivery items inside a PostgreSQL transaction with series episode ordering
+/// and atomic outbox insertion (`T11` intent deduplication).
+pub async fn plan_delivery_items(
+    pool: &PgPool,
+    job_id: &str,
+    final_revision: i64,
+    final_artifact_key: &str,
+    destinations: &[DeliveryDestination],
+    series: Option<&SeriesContext>,
+) -> Result<Vec<DeliveryItemRow>, PlannerError> {
+    if destinations.is_empty() || final_artifact_key.trim().is_empty() {
+        return Err(PlannerError::Invalid(
+            "destinations and final_artifact_key must be non-empty".into(),
+        ));
+    }
+    let mut tx = pool.begin().await?;
+    let mut out = Vec::with_capacity(destinations.len());
+
+    for dest in destinations {
+        let intent = PublishIntentKey {
+            destination: dest.destination.clone(),
+            final_revision: final_revision.max(0) as u64,
+            publication_intent: dest.publication_intent.clone(),
+        };
+        let intent_key = format!("{job_id}:{}", intent.canonical());
+
+        let ready = match series {
+            Some(s) => {
+                previous_episode_confirmed(
+                    &mut tx,
+                    &dest.destination,
+                    &s.series_key,
+                    s.episode_number,
+                )
+                .await?
+            }
+            None => true,
+        };
+        let initial_state = if ready {
+            DeliveryState::Ready
+        } else {
+            DeliveryState::Blocked
+        };
+        let state_str = delivery_state_str(initial_state);
+
+        sqlx::query(
+            "INSERT INTO delivery_items \
+             (job_id, destination, profile_id, platform, series_key, episode_number, \
+              final_revision, final_artifact_key, publication_intent, intent_key, state) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) \
+             ON CONFLICT (intent_key) DO NOTHING",
+        )
+        .bind(job_id)
+        .bind(&dest.destination)
+        .bind(&dest.profile_id)
+        .bind(&dest.platform)
+        .bind(series.map(|s| s.series_key.as_str()))
+        .bind(series.map(|s| s.episode_number))
+        .bind(final_revision)
+        .bind(final_artifact_key)
+        .bind(&dest.publication_intent)
+        .bind(&intent_key)
+        .bind(state_str)
+        .execute(&mut *tx)
+        .await?;
+
+        let row = sqlx::query(
+            "SELECT delivery_id, job_id, destination, profile_id, platform, series_key, \
+                    episode_number, final_revision, final_artifact_key, intent_key, state, \
+                    external_id, retry_count \
+             FROM delivery_items WHERE intent_key = $1",
+        )
+        .bind(&intent_key)
+        .fetch_one(&mut *tx)
+        .await?;
+
+        let delivery_id: i64 = row.get("delivery_id");
+        sqlx::query(
+            "INSERT INTO outbox (topic, aggregate_id, dedup_key, payload) \
+             VALUES ('delivery.planned', $1, $2, $3) ON CONFLICT (dedup_key) DO NOTHING",
+        )
+        .bind(delivery_id.to_string())
+        .bind(format!("delivery.planned:{intent_key}"))
+        .bind(serde_json::json!({
+            "delivery_id": delivery_id,
+            "job_id": job_id,
+            "destination": dest.destination,
+            "platform": dest.platform,
+            "state": row.get::<String, _>("state"),
+        }))
+        .execute(&mut *tx)
+        .await?;
+
+        out.push(DeliveryItemRow {
+            delivery_id,
+            job_id: row.get("job_id"),
+            destination: row.get("destination"),
+            profile_id: row.get("profile_id"),
+            platform: row.get("platform"),
+            series_key: row.get("series_key"),
+            episode_number: row.get("episode_number"),
+            final_revision: row.get("final_revision"),
+            final_artifact_key: row.get("final_artifact_key"),
+            intent_key: row.get("intent_key"),
+            state: parse_delivery_state(row.get("state"))?,
+            external_id: row.get("external_id"),
+            retry_count: row.get("retry_count"),
+        });
+    }
+
+    tx.commit().await?;
+    Ok(out)
+}

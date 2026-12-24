@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/domain",
+    "crates/control_plane",
+    "crates/worker_sdk",
+    "crates/media",
+    "crates/discovery",
+    "crates/providers",
+    "crates/delivery",
+    "crates/ai_engines",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "sync", "time", "process", "signal"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+uuid = { version = "1.29", features = ["v4", "serde"] }
+async-trait = "0.1"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "uuid", "json", "chrono"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

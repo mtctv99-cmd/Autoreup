@@ -1,0 +1,494 @@
+use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
+
+use crate::watermark::{coalesce_blur_regions, WatermarkEngine, WatermarkRegion};
+use domain::AudioMode;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubtitleCue {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AssStyleConfig {
+    pub font_family: String,
+    pub font_size: u32,
+    pub primary_color: String,
+    pub outline_color: String,
+    pub outline_width: u32,
+    pub shadow: u32,
+    pub alignment: u8, // ASS numpad alignment (2=bottom-center)
+    pub margin_v: u32,
+    pub margin_l: u32,
+    pub margin_r: u32,
+    pub bold: bool,
+}
+
+impl Default for AssStyleConfig {
+    fn default() -> Self {
+        Self {
+            font_family: "Arial".into(),
+            font_size: 32,
+            primary_color: "#FFFFFF".into(),
+            outline_color: "#000000".into(),
+            outline_width: 2,
+            shadow: 2,
+            alignment: 2,
+            margin_v: 50,
+            margin_l: 20,
+            margin_r: 20,
+            bold: true,
+        }
+    }
+}
+
+fn html_to_ass_color(hex_color: &str) -> String {
+    let hex = hex_color.trim().trim_start_matches('#');
+    if hex.len() == 6 {
+        let r = &hex[0..2];
+        let g = &hex[2..4];
+        let b = &hex[4..6];
+        format!(
+            "&H00{}{}{}",
+            b.to_ascii_uppercase(),
+            g.to_ascii_uppercase(),
+            r.to_ascii_uppercase()
+        )
+    } else {
+        "&H00FFFFFF".into()
+    }
+}
+
+fn ms_to_ass_time(ms: u64) -> String {
+    let total_cs = ms / 10;
+    let cs = total_cs % 100;
+    let total_s = total_cs / 100;
+    let s = total_s % 60;
+    let total_m = total_s / 60;
+    let m = total_m % 60;
+    let h = total_m / 60;
+    format!("{h}:{m:02}:{s:02}.{cs:02}")
+}
+
+fn escape_ass_text(text: &str) -> String {
+    text.replace('\\', "\\\\")
+        .replace('{', "\\{")
+        .replace('}', "\\}")
+        .replace('\r', "")
+        .replace('\n', "\\N")
+}
+
+/// Generates valid UTF-8 ASS subtitle document preserving Unicode & CJK/Vietnamese glyphs.
+pub fn build_ass_subtitles(
+    cues: &[SubtitleCue],
+    play_res_x: u32,
+    play_res_y: u32,
+    style: &AssStyleConfig,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "[Script Info]");
+    let _ = writeln!(out, "ScriptType: v4.00+");
+    let _ = writeln!(out, "PlayResX: {play_res_x}");
+    let _ = writeln!(out, "PlayResY: {play_res_y}");
+    let _ = writeln!(out, "WrapStyle: 0\n");
+    let _ = writeln!(out, "[V4+ Styles]");
+    let _ = writeln!(
+        out,
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding"
+    );
+    let _ = writeln!(
+        out,
+        "Style: Default,{},{},{},&H000000FF,{},&H00000000,{},0,0,0,100,100,0,0,1,{},{},{},{},{},{},1",
+        style.font_family,
+        style.font_size,
+        html_to_ass_color(&style.primary_color),
+        html_to_ass_color(&style.outline_color),
+        if style.bold { -1 } else { 0 },
+        style.outline_width,
+        style.shadow,
+        style.alignment,
+        style.margin_l,
+        style.margin_r,
+        style.margin_v
+    );
+    let _ = writeln!(out, "\n[Events]");
+    let _ = writeln!(
+        out,
+        "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
+    );
+    for cue in cues {
+        if cue.end_ms <= cue.start_ms || cue.text.trim().is_empty() {
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "Dialogue: 0,{},{},Default,,0,0,0,,{}",
+            ms_to_ass_time(cue.start_ms),
+            ms_to_ass_time(cue.end_ms),
+            escape_ass_text(cue.text.trim())
+        );
+    }
+    out
+}
+
+#[derive(Debug, Clone)]
+pub struct OverlayChunkPlan {
+    pub source_video: String,
+    pub output_path: String,
+    pub start_ms: u64,
+    pub duration_ms: u64,
+    pub video_width: u32,
+    pub video_height: u32,
+    pub audio_mode: AudioMode,
+    pub dubbed_wav: Option<String>,
+    pub vocals_wav: Option<String>,
+    pub ass_path: Option<String>,
+    pub blur_regions: Vec<WatermarkRegion>,
+    pub watermark_engine: WatermarkEngine,
+    pub video_encoder: String, // "libx264" | "h264_nvenc"
+    pub threads: u8,
+    pub duck_db: f32,
+    pub speech_intervals_ms: Vec<(u64, u64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderOutcome {
+    pub used_encoder: String,
+    pub fell_back_from_nvenc: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConcatOutcome {
+    pub used_stream_copy: bool,
+    pub fell_back_to_reencode: bool,
+}
+
+fn fmt_ms(ms: u64) -> String {
+    format!("{}.{:03}", ms / 1000, ms % 1000)
+}
+
+/// Compiles typed single-pass FFmpeg filtergraph argv for `overlay_chunk` (`WORKERS.md`).
+/// Preserves native frame geometry, rational timestamps, Unicode ASS subtitles,
+/// boxblur region coalescing, and audio ducking under speech.
+pub fn build_overlay_chunk_args(plan: &OverlayChunkPlan) -> Vec<String> {
+    let mut args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-xerror".into(),
+        "-ss".into(),
+        fmt_ms(plan.start_ms),
+        "-t".into(),
+        fmt_ms(plan.duration_ms.max(1)),
+        "-i".into(),
+        plan.source_video.clone(),
+    ];
+
+    let mut extra_audio_idx: Option<usize> = None;
+    match plan.audio_mode {
+        AudioMode::TtsDubbed => {
+            if let Some(ref wav) = plan.dubbed_wav {
+                extra_audio_idx = Some(1);
+                args.extend(["-i".into(), wav.clone()]);
+            }
+        }
+        AudioMode::OriginalVocals => {
+            if let Some(ref wav) = plan.vocals_wav {
+                extra_audio_idx = Some(1);
+                args.extend(["-i".into(), wav.clone()]);
+            }
+        }
+        AudioMode::SubtitleOnly => {}
+    }
+
+    let mut vfilters: Vec<String> = Vec::new();
+    let mut vlabel = "0:v:0".to_string();
+    let mut fc_parts: Vec<String> = Vec::new();
+
+    if plan.watermark_engine == WatermarkEngine::Boxblur && !plan.blur_regions.is_empty() {
+        let regions =
+            coalesce_blur_regions(&plan.blur_regions, plan.video_width, plan.video_height, 16);
+        for (i, reg) in regions.iter().enumerate() {
+            let crop_lbl = format!("blurcrop{i}");
+            let base_lbl = format!("vbase{i}");
+            let next_lbl = format!("vblur{i}");
+            let enable = match (reg.start_ms, reg.end_ms) {
+                (Some(s), Some(e)) if e > s => {
+                    format!(":enable='between(t,{},{})'", fmt_ms(s), fmt_ms(e))
+                }
+                _ => String::new(),
+            };
+            fc_parts.push(format!(
+                "[{vlabel}]split=2[{base_lbl}][{crop_lbl}];[{crop_lbl}]crop={}:{}:{}:{},boxblur=8:2[blurred{i}];[{base_lbl}][blurred{i}]overlay={}:{}{}[{next_lbl}]",
+                reg.width, reg.height, reg.x, reg.y, reg.x, reg.y, enable
+            ));
+            vlabel = next_lbl;
+        }
+    }
+
+    if let Some(ref ass) = plan.ass_path {
+        let escaped = ass.replace('\\', "/").replace(':', "\\:");
+        vfilters.push(format!("subtitles='{escaped}'"));
+    }
+    vfilters.push("format=yuv420p".into());
+
+    fc_parts.push(format!("[{vlabel}]{}[vout]", vfilters.join(",")));
+    let final_v = "[vout]".to_string();
+
+    // Audio routing by mode:
+    // - tts_dubbed: duck original audio under speech + mix with TTS WAV (or pure TTS if no source audio)
+    // - original_vocals: use extracted/preserved vocals stem
+    // - subtitle_only: keep original source audio untouched
+    let final_a = if let Some(idx) = extra_audio_idx {
+        if plan.audio_mode == AudioMode::TtsDubbed && !plan.speech_intervals_ms.is_empty() {
+            let duck_factor = 10_f32.powf(plan.duck_db / 20.0);
+            let cond = plan
+                .speech_intervals_ms
+                .iter()
+                .map(|(s, e)| format!("between(t,{},{})", fmt_ms(*s), fmt_ms(*e)))
+                .collect::<Vec<_>>()
+                .join("+");
+            fc_parts.push(format!(
+                "[0:a:0]volume='if({cond},{duck_factor:.4},0.1)':eval=frame[bg];[{idx}:a:0]aresample=48000[fg];[bg][fg]amix=inputs=2:duration=first:normalize=0[aout]"
+            ));
+        } else {
+            fc_parts.push(format!("[{idx}:a:0]aresample=48000[aout]"));
+        }
+        "[aout]".to_string()
+    } else {
+        "0:a:0?".to_string()
+    };
+
+    args.extend([
+        "-filter_complex".into(),
+        fc_parts.join(";"),
+        "-map".into(),
+        final_v,
+        "-map".into(),
+        final_a,
+        "-c:v".into(),
+        plan.video_encoder.clone(),
+        "-threads:v".into(),
+        plan.threads.max(1).to_string(),
+        "-pix_fmt".into(),
+        "yuv420p".into(),
+        "-c:a".into(),
+        "aac".into(),
+        "-ar".into(),
+        "48000".into(),
+        "-ac".into(),
+        "2".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        "-y".into(),
+        plan.output_path.clone(),
+    ]);
+    args
+}
+
+/// Builds argv for final concatenation (`stream_copy=true` only when chunk streams match).
+pub fn build_final_concat_args(
+    concat_manifest_path: &str,
+    output_path: &str,
+    stream_copy: bool,
+    threads: u8,
+) -> Vec<String> {
+    let mut args = vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-xerror".into(),
+        "-protocol_whitelist".into(),
+        "file".into(),
+        "-f".into(),
+        "concat".into(),
+        "-safe".into(),
+        "1".into(),
+        "-i".into(),
+        concat_manifest_path.into(),
+    ];
+    if stream_copy {
+        // Stream-copy video cleanly while re-encoding AAC across chunk boundaries
+        // to avoid non-monotonic AAC DTS from 1024-sample priming overhang.
+        args.extend([
+            "-c:v".into(),
+            "copy".into(),
+            "-c:a".into(),
+            "aac".into(),
+            "-ar".into(),
+            "48000".into(),
+            "-ac".into(),
+            "2".into(),
+        ]);
+    } else {
+        args.extend([
+            "-c:v".into(),
+            "libx264".into(),
+            "-threads:v".into(),
+            threads.max(1).to_string(),
+            "-preset".into(),
+            "veryfast".into(),
+            "-pix_fmt".into(),
+            "yuv420p".into(),
+            "-c:a".into(),
+            "aac".into(),
+            "-ar".into(),
+            "48000".into(),
+            "-ac".into(),
+            "2".into(),
+        ]);
+    }
+    args.extend([
+        "-map_metadata".into(),
+        "-1".into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        "-y".into(),
+        output_path.into(),
+    ]);
+    args
+}
+
+pub fn build_thumbnail_frame_args(
+    source_video: &str,
+    output_jpg: &str,
+    seek_ms: u64,
+    threads: u8,
+) -> Vec<String> {
+    vec![
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-nostdin".into(),
+        "-ss".into(),
+        fmt_ms(seek_ms),
+        "-i".into(),
+        source_video.into(),
+        "-map".into(),
+        "0:v:0".into(),
+        "-frames:v".into(),
+        "1".into(),
+        "-vf".into(),
+        "scale=w='min(1280,iw)':h=-1".into(),
+        "-c:v".into(),
+        "mjpeg".into(),
+        "-threads:v".into(),
+        threads.max(1).to_string(),
+        "-q:v".into(),
+        "3".into(),
+        "-f".into(),
+        "image2".into(),
+        "-update".into(),
+        "1".into(),
+        "-y".into(),
+        output_jpg.into(),
+    ]
+}
+
+fn run_ffmpeg_argv(ffmpeg_bin: &str, args: &[String]) -> Result<(), crate::ffprobe::ProbeError> {
+    let out = std::process::Command::new(ffmpeg_bin)
+        .args(args)
+        .output()
+        .map_err(|e| crate::ffprobe::ProbeError::Failed(format!("spawn ffmpeg: {e}")))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(crate::ffprobe::ProbeError::Failed(
+            err.chars().take(500).collect(),
+        ));
+    }
+    Ok(())
+}
+
+/// Renders an overlay chunk, falling back cleanly from `h264_nvenc` to `libx264` on NVENC failure (`T10`).
+pub fn render_chunk_with_nvenc_fallback(
+    ffmpeg_bin: &str,
+    plan: &OverlayChunkPlan,
+) -> Result<RenderOutcome, crate::ffprobe::ProbeError> {
+    if plan.video_encoder == "h264_nvenc" {
+        let args = build_overlay_chunk_args(plan);
+        if run_ffmpeg_argv(ffmpeg_bin, &args).is_ok() {
+            return Ok(RenderOutcome {
+                used_encoder: "h264_nvenc".into(),
+                fell_back_from_nvenc: false,
+            });
+        }
+        let mut cpu_plan = plan.clone();
+        cpu_plan.video_encoder = "libx264".into();
+        let cpu_args = build_overlay_chunk_args(&cpu_plan);
+        run_ffmpeg_argv(ffmpeg_bin, &cpu_args)?;
+        return Ok(RenderOutcome {
+            used_encoder: "libx264".into(),
+            fell_back_from_nvenc: true,
+        });
+    }
+    let args = build_overlay_chunk_args(plan);
+    run_ffmpeg_argv(ffmpeg_bin, &args)?;
+    Ok(RenderOutcome {
+        used_encoder: plan.video_encoder.clone(),
+        fell_back_from_nvenc: false,
+    })
+}
+
+/// Concatenates rendered chunks using stream-copy only when `ffprobe` confirms matching streams,
+/// otherwise falling back to full validated re-encode (`T09`).
+pub fn concat_chunks_with_verified_fallback(
+    ffmpeg_bin: &str,
+    ffprobe_bin: &str,
+    chunks: &[&std::path::Path],
+    manifest_path: &std::path::Path,
+    output_path: &std::path::Path,
+    threads: u8,
+) -> Result<ConcatOutcome, crate::ffprobe::ProbeError> {
+    let manifest_dir = manifest_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let manifest_body: String = chunks
+        .iter()
+        .map(|p| {
+            let rel = p.strip_prefix(manifest_dir).unwrap_or(p);
+            let escaped = rel
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('\'', "'\\''");
+            format!("file '{escaped}'\n")
+        })
+        .collect();
+    std::fs::write(manifest_path, manifest_body)
+        .map_err(|e| crate::ffprobe::ProbeError::Failed(format!("write concat manifest: {e}")))?;
+
+    let compatible = crate::ffprobe::verify_stream_copy_compatible(ffprobe_bin, chunks)?;
+    if compatible {
+        let copy_args = build_final_concat_args(
+            &manifest_path.to_string_lossy(),
+            &output_path.to_string_lossy(),
+            true,
+            threads,
+        );
+        if run_ffmpeg_argv(ffmpeg_bin, &copy_args).is_ok()
+            && crate::ffprobe::validate_full_decode_sync(ffmpeg_bin, output_path).is_ok()
+        {
+            return Ok(ConcatOutcome {
+                used_stream_copy: true,
+                fell_back_to_reencode: false,
+            });
+        }
+    }
+
+    let reencode_args = build_final_concat_args(
+        &manifest_path.to_string_lossy(),
+        &output_path.to_string_lossy(),
+        false,
+        threads,
+    );
+    run_ffmpeg_argv(ffmpeg_bin, &reencode_args)?;
+    crate::ffprobe::validate_full_decode_sync(ffmpeg_bin, output_path)?;
+    Ok(ConcatOutcome {
+        used_stream_copy: false,
+        fell_back_to_reencode: true,
+    })
+}

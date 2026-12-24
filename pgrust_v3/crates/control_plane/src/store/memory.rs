@@ -1,0 +1,1245 @@
+use std::collections::{HashMap, HashSet};
+
+use async_trait::async_trait;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+use uuid::Uuid;
+
+use domain::{
+    compute_priority_score, evaluate_backpressure, validate_job_transition, BackpressureConfig,
+    BackpressureSnapshot, JobStatus, LaneKey, LeaseGuard, NvencGovernor, PipelineStage,
+    PriorityInput, RevisionTable, SlotAllocation, SlotKind,
+};
+
+use crate::models::{
+    AgentActionResult, ClaimRequest, ClaimedTask, CommitRequest, CommitResponse, CreateJobRequest,
+    DrainRequest, EnqueueTaskRequest, FailRequest, FailResponse, GpuAcquireRequest,
+    GpuReleaseRequest, HealthResponse, HeartbeatRequest, HeartbeatResponse, JobProgressView,
+    NvencBudgetRequest, ReprioritizeRequest, RollbackRequest, TaskQueueStatus, WorkerErrorKind,
+};
+use crate::store::{ControlPlaneStore, StoreError};
+
+use super::local_graph::{self, Graph, Task};
+use crate::{CompletionReceipt, WorkflowMode};
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+#[derive(Debug, Clone)]
+struct JobRecord {
+    job_id: String,
+    source_url: String,
+    title: String,
+    status: JobStatus,
+    is_paused: bool,
+    draining: bool,
+    graph_v1: bool,
+    intake_request: Option<Value>,
+    mode: Option<WorkflowMode>,
+    revision: u64,
+    target_languages: Vec<String>,
+    num_chunks: u32,
+    remaining_chunks: u32,
+    priority_boost: i32,
+}
+
+#[derive(Debug, Clone)]
+struct TaskRecord {
+    id: u64,
+    job_id: String,
+    stage: PipelineStage,
+    language: String,
+    chunk_index: Option<i32>,
+    segment_index: Option<i32>,
+    item_key: String,
+    task_revision: u64,
+    job_revision: u64,
+    receipt: Option<(Value, CommitResponse)>,
+    status: TaskQueueStatus,
+    run_after_ms: i64,
+    retry_count: u32,
+    lease_id: Option<Uuid>,
+    fencing_token: u64,
+    leased_by: Option<String>,
+    lease_expires_at_ms: Option<i64>,
+    payload: Value,
+    artifacts: Value,
+}
+
+#[derive(Debug, Default, Clone)]
+struct InnerState {
+    next_task_id: u64,
+    draining_all: bool,
+    was_tts_throttled: bool,
+    backpressure_cfg: BackpressureConfig,
+    jobs: HashMap<String, JobRecord>,
+    tasks: HashMap<u64, TaskRecord>,
+    revisions: RevisionTable,
+    nvenc: NvencGovernor,
+    agent_actions: HashMap<String, AgentActionResult>,
+    pause_requests: HashMap<String, Value>,
+}
+
+impl InnerState {
+    fn new_with_defaults() -> Self {
+        let mut nvenc = NvencGovernor::new();
+        // Default dev GPU topology (1 GPU, 2 NVENC + 1 Demucs + 1 ImageGen)
+        nvenc.configure_gpu(0, "dev-gpu-0", 8192, SlotKind::Nvenc, 2);
+        nvenc.configure_gpu(0, "dev-gpu-0", 8192, SlotKind::Demucs, 1);
+        nvenc.configure_gpu(0, "dev-gpu-0", 8192, SlotKind::ImageGen, 1);
+        Self {
+            next_task_id: 1,
+            draining_all: false,
+            was_tts_throttled: false,
+            backpressure_cfg: BackpressureConfig::default(),
+            jobs: HashMap::new(),
+            tasks: HashMap::new(),
+            revisions: RevisionTable::new(),
+            nvenc,
+            agent_actions: HashMap::new(),
+            pause_requests: HashMap::new(),
+        }
+    }
+
+    fn reap_expired(&mut self, ts_ms: i64) -> usize {
+        self.nvenc.reap_expired(ts_ms);
+        let expired_ids: Vec<u64> = self
+            .tasks
+            .values()
+            .filter(|t| {
+                t.status == TaskQueueStatus::Leased
+                    && t.lease_expires_at_ms.is_some_and(|exp| exp <= ts_ms)
+            })
+            .map(|t| t.id)
+            .collect();
+
+        let expired_ids_len = expired_ids.len();
+        let mut jobs = HashSet::new();
+        for id in expired_ids {
+            if let Some(task) = self.tasks.get_mut(&id) {
+                if let Some(lease_id) = task.lease_id {
+                    self.nvenc.release_for_lease(lease_id, task.fencing_token);
+                }
+                task.transient_retry(ts_ms);
+                if task.status == TaskQueueStatus::DeadLetter {
+                    jobs.insert(task.job_id.clone());
+                }
+                task.lease_id = None;
+                task.leased_by = None;
+                task.lease_expires_at_ms = None;
+            }
+        }
+        for job in jobs {
+            self.refresh_graph(&job);
+        }
+        expired_ids_len
+    }
+
+    fn graph_tasks(&self, job: &str) -> Vec<Task> {
+        self.tasks
+            .values()
+            .filter(|t| t.job_id == job && self.is_current(t))
+            .map(|t| Task {
+                stage: t.stage,
+                lane: t.language.clone(),
+                chunk: t.chunk_index,
+                output: (t.status == TaskQueueStatus::Done).then(|| t.artifacts.clone()),
+                failed: matches!(
+                    t.status,
+                    TaskQueueStatus::DeadLetter | TaskQueueStatus::Failed
+                ),
+            })
+            .collect()
+    }
+
+    fn is_current(&self, task: &TaskRecord) -> bool {
+        task.task_revision
+            == self
+                .revisions
+                .current(&task.job_id, task.stage, &task.language)
+    }
+
+    fn refresh_graph(&mut self, job_id: &str) {
+        let job = &self.jobs[job_id];
+        if job.graph_v1 {
+            let (status, remaining) = job.graph().progress(&self.graph_tasks(job_id));
+            let job = self.jobs.get_mut(job_id).expect("job exists");
+            // Only claim admits pending jobs; rollback can refresh an unclaimed root.
+            if (job.status, status) != (JobStatus::Pending, JobStatus::Running) {
+                job.status = status;
+            }
+            job.remaining_chunks = remaining;
+        }
+    }
+
+    fn snapshot_backpressure(&self) -> BackpressureSnapshot {
+        let pending_tts_segments = self
+            .tasks
+            .values()
+            .filter(|t| t.stage == PipelineStage::Tts && t.status == TaskQueueStatus::Pending)
+            .count();
+        let pending_overlay_chunks = self
+            .tasks
+            .values()
+            .filter(|t| {
+                t.stage == PipelineStage::OverlayChunk && t.status == TaskQueueStatus::Pending
+            })
+            .count();
+        let active_jobs = self
+            .jobs
+            .values()
+            .filter(|j| j.status != JobStatus::Pending && !j.status.is_terminal() && !j.is_paused)
+            .count();
+        BackpressureSnapshot {
+            pending_tts_segments,
+            pending_overlay_chunks,
+            active_jobs,
+        }
+    }
+
+    fn insert_task(&mut self, req: EnqueueTaskRequest, ts_ms: i64) -> Result<u64, StoreError> {
+        let job = self
+            .jobs
+            .get(&req.job_id)
+            .ok_or_else(|| StoreError::NotFound(format!("job {}", req.job_id)))?;
+        if req.stage == PipelineStage::Publish {
+            return Err(StoreError::InvalidInput("publish disabled in lab".into()));
+        }
+        let graph_v1 = job.graph_v1;
+        let job_revision = job.revision;
+
+        let lane = LaneKey::new(
+            &req.job_id,
+            req.stage,
+            &req.language,
+            req.chunk_index,
+            req.segment_index,
+        );
+        let item_key = lane.item_key();
+        let task_revision = self
+            .revisions
+            .current(&req.job_id, req.stage, &lane.language);
+
+        let dup = self.tasks.values().any(|t| {
+            t.stage == req.stage
+                && t.item_key == item_key
+                && t.task_revision == task_revision
+                && (graph_v1
+                    || matches!(t.status, TaskQueueStatus::Pending | TaskQueueStatus::Leased))
+        });
+        if dup {
+            return Err(StoreError::AlreadyExists(format!(
+                "active task already exists for ({:?}, {}, rev {})",
+                req.stage, item_key, task_revision
+            )));
+        }
+
+        let id = self.next_task_id;
+        self.next_task_id += 1;
+        self.tasks.insert(
+            id,
+            TaskRecord {
+                id,
+                job_id: req.job_id,
+                stage: req.stage,
+                language: lane.language,
+                chunk_index: req.chunk_index,
+                segment_index: req.segment_index,
+                item_key,
+                task_revision,
+                job_revision,
+                receipt: None,
+                status: TaskQueueStatus::Pending,
+                run_after_ms: ts_ms,
+                retry_count: 0,
+                lease_id: None,
+                fencing_token: 0,
+                leased_by: None,
+                lease_expires_at_ms: None,
+                payload: req.payload,
+                artifacts: Value::Null,
+            },
+        );
+        Ok(id)
+    }
+
+    fn verify_leased_task(
+        &self,
+        task_id: u64,
+        lease_id: Uuid,
+        fencing_token: u64,
+    ) -> Result<&TaskRecord, StoreError> {
+        let task = self
+            .tasks
+            .get(&task_id)
+            .ok_or_else(|| StoreError::NotFound(format!("task {task_id}")))?;
+        if task.status != TaskQueueStatus::Leased {
+            return Err(StoreError::Conflict(format!(
+                "task {task_id} is {:?}, not leased",
+                task.status
+            )));
+        }
+        if task
+            .lease_expires_at_ms
+            .is_some_and(|expires| expires <= now_ms())
+        {
+            return Err(StoreError::Conflict(format!(
+                "lease expired for task {task_id}"
+            )));
+        }
+        let guard = LeaseGuard {
+            lease_id: task
+                .lease_id
+                .ok_or_else(|| StoreError::Conflict("missing lease_id".into()))?,
+            fencing_token: task.fencing_token,
+            task_revision: task.task_revision,
+        };
+        let current_rev = self
+            .revisions
+            .current(&task.job_id, task.stage, &task.language);
+        guard.verify(
+            lease_id,
+            fencing_token,
+            current_rev,
+            task.stage,
+            &task.language,
+        )?;
+        Ok(task)
+    }
+}
+
+impl JobRecord {
+    fn graph(&self) -> Graph<'_> {
+        Graph {
+            job: &self.job_id,
+            source: &self.source_url,
+            title: &self.title,
+            source_language: "zh",
+            chunks: self.num_chunks,
+            lanes: &self.target_languages,
+            mode: self.mode,
+        }
+    }
+}
+
+impl TaskRecord {
+    fn transient_retry(&mut self, ts_ms: i64) -> &'static str {
+        let (count, delay) = local_graph::transient_retry(self.retry_count);
+        self.retry_count = count;
+        if let Some(delay) = delay {
+            self.status = TaskQueueStatus::Pending;
+            self.run_after_ms = ts_ms + delay;
+            "pending"
+        } else {
+            self.status = TaskQueueStatus::DeadLetter;
+            "dead_letter"
+        }
+    }
+}
+
+pub struct InMemoryStore {
+    inner: Mutex<InnerState>,
+}
+
+impl Default for InMemoryStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl InMemoryStore {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(InnerState::new_with_defaults()),
+        }
+    }
+
+    pub fn with_backpressure(cfg: BackpressureConfig) -> Self {
+        let mut state = InnerState::new_with_defaults();
+        state.backpressure_cfg = cfg;
+        Self {
+            inner: Mutex::new(state),
+        }
+    }
+}
+
+#[async_trait]
+impl ControlPlaneStore for InMemoryStore {
+    async fn health(&self) -> Result<HealthResponse, StoreError> {
+        let state = self.inner.lock().expect("store lock");
+        let ts_ms = now_ms();
+
+        let active_jobs = state
+            .jobs
+            .values()
+            .filter(|j| !j.status.is_terminal())
+            .count();
+        let pending_tasks = state
+            .tasks
+            .values()
+            .filter(|t| t.status == TaskQueueStatus::Pending)
+            .count();
+        let leased_tasks = state
+            .tasks
+            .values()
+            .filter(|t| t.status == TaskQueueStatus::Leased)
+            .count();
+        let gpu_slots_total = state.nvenc.slots().len();
+        let gpu_slots_busy = state
+            .nvenc
+            .slots()
+            .iter()
+            .filter(|s| {
+                s.lease_id.is_some() && s.expires_at_ms.is_none_or(|expires| expires > ts_ms)
+            })
+            .count();
+
+        Ok(HealthResponse {
+            status: "ok".to_string(),
+            draining_all: state.draining_all,
+            active_jobs,
+            pending_tasks,
+            leased_tasks,
+            gpu_slots_total,
+            gpu_slots_busy,
+        })
+    }
+
+    async fn create_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError> {
+        self.create(req, false)
+    }
+
+    async fn intake_local_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError> {
+        local_graph::validate_intake(&req)?;
+        self.create(req, true)
+    }
+
+    async fn enqueue_task(&self, req: EnqueueTaskRequest) -> Result<u64, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        if state.jobs.get(&req.job_id).is_some_and(|job| job.graph_v1) {
+            return Err(StoreError::InvalidInput(
+                "v1 graph owns task scheduling".into(),
+            ));
+        }
+        state.insert_task(req, now_ms())
+    }
+
+    async fn list_jobs_progress(&self) -> Result<Vec<JobProgressView>, StoreError> {
+        let state = self.inner.lock().expect("store lock");
+        Ok(build_progress_views(&state))
+    }
+
+    async fn claim_tasks(&self, req: ClaimRequest) -> Result<Vec<ClaimedTask>, StoreError> {
+        if req.stages.is_empty() {
+            return Err(StoreError::InvalidInput("stages cannot be empty".into()));
+        }
+        let mut state = self.inner.lock().expect("store lock");
+        let ts_ms = now_ms();
+        state.reap_expired(ts_ms);
+
+        if state.draining_all {
+            return Ok(Vec::new());
+        }
+
+        let snap = state.snapshot_backpressure();
+        let cfg = state.backpressure_cfg;
+        let was_tts = state.was_tts_throttled;
+        let mut remaining_starts = cfg.max_active_jobs.saturating_sub(snap.active_jobs);
+
+        let allowed_stages: HashSet<PipelineStage> = req
+            .stages
+            .iter()
+            .copied()
+            .filter(|stage| {
+                *stage != PipelineStage::Publish
+                    && evaluate_backpressure(
+                        *stage,
+                        cfg,
+                        BackpressureSnapshot {
+                            // Capacity applies when a job starts, not when its root retries.
+                            active_jobs: 0,
+                            ..snap
+                        },
+                        was_tts,
+                    )
+                    .is_admitted()
+            })
+            .collect();
+
+        // A full TTS queue throttles its producer, not its consumer.
+        let tts_throttled_now =
+            !evaluate_backpressure(PipelineStage::Translate, cfg, snap, was_tts).is_admitted();
+        state.was_tts_throttled = tts_throttled_now;
+
+        if allowed_stages.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut active_per_job: HashMap<String, u32> = HashMap::new();
+        for t in state.tasks.values() {
+            if t.status == TaskQueueStatus::Leased {
+                *active_per_job.entry(t.job_id.clone()).or_insert(0) += 1;
+            }
+        }
+
+        let mut candidates: Vec<(f64, i64, u64)> = state
+            .tasks
+            .values()
+            .filter(|t| {
+                t.status == TaskQueueStatus::Pending
+                    && t.run_after_ms <= ts_ms
+                    && allowed_stages.contains(&t.stage)
+                    && state.jobs.get(&t.job_id).is_some_and(|j| {
+                        !j.is_paused
+                            && !j.draining
+                            && (!j.status.is_terminal()
+                                || (j.status == JobStatus::ReadyLocal
+                                    && matches!(
+                                        t.stage,
+                                        PipelineStage::Thumbnail
+                                            | PipelineStage::Metadata
+                                            | PipelineStage::Watermark
+                                    )))
+                    })
+            })
+            .map(|t| {
+                let job = &state.jobs[&t.job_id];
+                let score = compute_priority_score(PriorityInput {
+                    stage: t.stage,
+                    total_chunks: job.num_chunks,
+                    remaining_chunks: job.remaining_chunks,
+                    priority_boost: job.priority_boost,
+                    active_tasks_for_job: active_per_job.get(&t.job_id).copied().unwrap_or(0),
+                });
+                (score, t.run_after_ms, t.id)
+            })
+            .collect();
+
+        candidates.sort_by(|a, b| {
+            b.0.partial_cmp(&a.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+
+        let max_tasks = req.max_tasks.clamp(1, 256);
+        let ttl_secs = req.lease_ttl_secs.clamp(5, 3_600);
+        let expires_at_ms = ts_ms + (ttl_secs as i64) * 1_000;
+        let mut claimed = Vec::new();
+
+        for (score, _, task_id) in candidates {
+            let task = &state.tasks[&task_id];
+            let job = &state.jobs[&task.job_id];
+            if job.status == JobStatus::Pending
+                && remaining_starts == 0
+                && matches!(task.stage, PipelineStage::JobInit | PipelineStage::Download)
+            {
+                continue;
+            }
+            let graph_v1 = job.graph_v1;
+            let mode = job.mode;
+            let lease_id = Uuid::new_v4();
+            let job_id_to_run = {
+                let task = state.tasks.get_mut(&task_id).expect("candidate exists");
+                task.status = TaskQueueStatus::Leased;
+                task.fencing_token += 1;
+                task.lease_id = Some(lease_id);
+                task.leased_by = Some(req.worker_id.clone());
+                task.lease_expires_at_ms = Some(expires_at_ms);
+
+                let mut payload = task.payload.clone();
+                if graph_v1 {
+                    if let Some(path) = local_graph::output_path(
+                        task.stage,
+                        task.id,
+                        task.task_revision,
+                        lease_id,
+                        mode,
+                    ) {
+                        payload["output_path"] = Value::String(path);
+                    }
+                }
+                claimed.push(ClaimedTask {
+                    task_id: task.id,
+                    job_id: task.job_id.clone(),
+                    stage: task.stage,
+                    language: task.language.clone(),
+                    chunk_index: task.chunk_index,
+                    segment_index: task.segment_index,
+                    item_key: task.item_key.clone(),
+                    task_revision: task.task_revision,
+                    lease_id,
+                    fencing_token: task.fencing_token,
+                    lease_ttl_secs: ttl_secs,
+                    lease_expires_at_ms: expires_at_ms,
+                    priority_score: score,
+                    payload,
+                });
+                task.job_id.clone()
+            };
+
+            if let Some(job) = state.jobs.get_mut(&job_id_to_run) {
+                if job.status == JobStatus::Pending {
+                    let _ = validate_job_transition(job.status, JobStatus::Running);
+                    job.status = JobStatus::Running;
+                    remaining_starts = remaining_starts.saturating_sub(1);
+                }
+            }
+            if claimed.len() == max_tasks {
+                break;
+            }
+        }
+
+        Ok(claimed)
+    }
+
+    async fn heartbeat(&self, req: HeartbeatRequest) -> Result<HeartbeatResponse, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        let ts_ms = now_ms();
+        state.reap_expired(ts_ms);
+        state.verify_leased_task(req.task_id, req.lease_id, req.fencing_token)?;
+
+        let ttl_ms = req.lease_ttl_secs.unwrap_or(60).clamp(5, 3_600) as i64 * 1_000;
+        let new_exp = ts_ms + ttl_ms;
+        if let Some(task) = state.tasks.get_mut(&req.task_id) {
+            task.lease_expires_at_ms = Some(new_exp);
+        }
+        let renewed_gpu_slots =
+            state
+                .nvenc
+                .renew_for_lease(req.lease_id, req.fencing_token, new_exp);
+
+        Ok(HeartbeatResponse {
+            lease_expires_at_ms: new_exp,
+            renewed_gpu_slots,
+        })
+    }
+
+    async fn commit_task(&self, req: CommitRequest) -> Result<CommitResponse, StoreError> {
+        let mut guard = self.inner.lock().expect("store lock");
+        let payload = serde_json::to_value(&req).expect("serializable completion");
+        if let Some((previous, receipt)) = guard
+            .tasks
+            .get(&req.task_id)
+            .and_then(|t| t.receipt.as_ref())
+        {
+            if previous == &payload {
+                return Ok(receipt.clone());
+            }
+            return Err(StoreError::Conflict(
+                "completion does not match receipt".into(),
+            ));
+        }
+        let task = guard.verify_leased_task(req.task_id, req.lease_id, req.fencing_token)?;
+        let (job_id, stage, lane, chunk) = (
+            task.job_id.clone(),
+            task.stage,
+            task.language.clone(),
+            task.chunk_index,
+        );
+        let job = &guard.jobs[&job_id];
+        let graph_v1 = job.graph_v1;
+        let receipt = if graph_v1 {
+            local_graph::validate_output(
+                &req,
+                stage,
+                task.task_revision,
+                job.mode,
+                job.num_chunks,
+                &task.payload,
+            )?;
+            Some(CompletionReceipt {
+                lease_id: req.lease_id,
+                fencing_token: req.fencing_token,
+                task_revision: task.task_revision,
+                job_revision: task.job_revision,
+            })
+        } else {
+            None
+        };
+        // ponytail: dev-only store stages a snapshot for atomic commit; durable jobs use PostgreSQL.
+        let mut state = guard.clone();
+        state
+            .nvenc
+            .release_for_lease(req.lease_id, req.fencing_token);
+        let task = state.tasks.get_mut(&req.task_id).expect("verified");
+        task.status = TaskQueueStatus::Done;
+        task.artifacts = req.artifacts;
+        task.lease_expires_at_ms = None;
+
+        let next = if graph_v1 {
+            state.refresh_graph(&job_id);
+            state.jobs[&job_id]
+                .graph()
+                .successors(stage, &lane, chunk, &state.graph_tasks(&job_id))
+        } else {
+            let job = state.jobs.get_mut(&job_id).expect("verified");
+            if let Some(rem) = req.set_remaining_chunks {
+                job.remaining_chunks = rem;
+            }
+            if let Some(status) = req.set_job_status {
+                validate_job_transition(job.status, status)?;
+                job.status = status;
+            }
+            req.next_items
+                .into_iter()
+                .map(|next| EnqueueTaskRequest {
+                    job_id: job_id.clone(),
+                    stage: next.stage,
+                    language: next.language,
+                    chunk_index: next.chunk_index,
+                    segment_index: next.segment_index,
+                    payload: next.payload,
+                })
+                .collect()
+        };
+        let now = now_ms();
+        let enqueued_task_ids = next
+            .into_iter()
+            .map(|next| state.insert_task(next, now))
+            .collect::<Result<_, _>>()?;
+        let response = CommitResponse {
+            committed_task_id: req.task_id,
+            enqueued_task_ids,
+            receipt,
+        };
+        state.tasks.get_mut(&req.task_id).expect("verified").receipt =
+            Some((payload, response.clone()));
+        *guard = state;
+        Ok(response)
+    }
+
+    async fn fail_task(&self, req: FailRequest) -> Result<FailResponse, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        let ts_ms = now_ms();
+        state.reap_expired(ts_ms);
+        state.verify_leased_task(req.task_id, req.lease_id, req.fencing_token)?;
+
+        state
+            .nvenc
+            .release_for_lease(req.lease_id, req.fencing_token);
+
+        if req.error_kind == WorkerErrorKind::GpuOom {
+            if let Some(gpu_idx) = req.gpu_index {
+                state.nvenc.mark_oom(
+                    gpu_idx,
+                    req.oom_cooldown_ms.max(1_000),
+                    ts_ms,
+                    &req.error_message,
+                );
+            }
+        }
+
+        let task = state.tasks.get_mut(&req.task_id).expect("verified");
+        task.lease_id = None;
+        task.leased_by = None;
+        task.lease_expires_at_ms = None;
+
+        let status_str = match req.error_kind {
+            WorkerErrorKind::NvencCapacity => {
+                // Do not burn retry_count on NVENC capacity contention.
+                task.status = TaskQueueStatus::Pending;
+                task.run_after_ms = ts_ms + 1_000;
+                "pending"
+            }
+            WorkerErrorKind::GpuOom => {
+                task.status = TaskQueueStatus::Pending;
+                task.run_after_ms = ts_ms + 500;
+                "pending"
+            }
+            WorkerErrorKind::Transient | WorkerErrorKind::InvalidOutput => {
+                task.transient_retry(ts_ms)
+            }
+            WorkerErrorKind::RateLimit => {
+                let delay = req.retry_after_ms.unwrap_or(5_000).clamp(1_000, 300_000) as i64;
+                task.retry_count += 1;
+                if task.retry_count < 5 {
+                    task.status = TaskQueueStatus::Pending;
+                    task.run_after_ms = ts_ms + delay;
+                    "pending"
+                } else {
+                    task.status = TaskQueueStatus::DeadLetter;
+                    "dead_letter"
+                }
+            }
+            WorkerErrorKind::Permanent | WorkerErrorKind::InvalidInput => {
+                task.retry_count += 1;
+                task.status = TaskQueueStatus::Failed;
+                "failed"
+            }
+            WorkerErrorKind::Cancelled => {
+                task.status = TaskQueueStatus::Cancelled;
+                "cancelled"
+            }
+        };
+
+        let retry_count = task.retry_count;
+        let job = task.job_id.clone();
+        if matches!(status_str, "failed" | "dead_letter") {
+            state.refresh_graph(&job);
+        }
+        Ok(FailResponse {
+            task_id: req.task_id,
+            status: status_str.to_string(),
+            retry_count,
+        })
+    }
+
+    async fn acquire_gpu(&self, req: GpuAcquireRequest) -> Result<SlotAllocation, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        let ts_ms = now_ms();
+        state.reap_expired(ts_ms);
+        state.verify_leased_task(req.task_id, req.lease_id, req.fencing_token)?;
+
+        let ttl_ms = req.lease_ttl_secs.unwrap_or(60).clamp(5, 3_600) as i64 * 1_000;
+        let alloc = state
+            .nvenc
+            .acquire(
+                req.task_id,
+                req.lease_id,
+                req.fencing_token,
+                req.worker_id,
+                req.slot_kind,
+                req.preferred_gpu,
+                ts_ms,
+                ttl_ms,
+            )
+            .map_err(|e| StoreError::GpuBusy(e.to_string()))?;
+        Ok(alloc)
+    }
+
+    async fn release_gpu(&self, req: GpuReleaseRequest) -> Result<usize, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        let ts_ms = now_ms();
+        state.reap_expired(ts_ms);
+        state.verify_leased_task(req.task_id, req.lease_id, req.fencing_token)?;
+        Ok(state
+            .nvenc
+            .release_for_lease(req.lease_id, req.fencing_token))
+    }
+
+    async fn reprioritize(
+        &self,
+        req: ReprioritizeRequest,
+    ) -> Result<AgentActionResult, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        if let Some(prev) = state.agent_actions.get(&req.idempotency_key) {
+            return Ok(prev.clone());
+        }
+        let job = state
+            .jobs
+            .get_mut(&req.job_id)
+            .ok_or_else(|| StoreError::NotFound(format!("job {}", req.job_id)))?;
+        job.priority_boost = req.priority_boost;
+
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key.clone(),
+            action_type: "reprioritize".to_string(),
+            applied: true,
+            detail: format!(
+                "job {} priority_boost={} ({})",
+                req.job_id, req.priority_boost, req.reason
+            ),
+        };
+        state
+            .agent_actions
+            .insert(req.idempotency_key, result.clone());
+        Ok(result)
+    }
+
+    async fn set_pause(&self, req: crate::PauseRequest) -> Result<AgentActionResult, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        let payload = serde_json::json!(&req);
+        if let Some(previous) = state.agent_actions.get(&req.idempotency_key) {
+            return if state.pause_requests.get(&req.idempotency_key) == Some(&payload) {
+                Ok(previous.clone())
+            } else {
+                Err(StoreError::Conflict(
+                    "pause request does not match prior action".into(),
+                ))
+            };
+        }
+        let job = state
+            .jobs
+            .get_mut(&req.job_id)
+            .filter(|job| job.graph_v1)
+            .ok_or_else(|| StoreError::NotFound(format!("v1 job {}", req.job_id)))?;
+        job.is_paused = req.paused;
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key,
+            action_type: "pause".into(),
+            applied: true,
+            detail: format!("job {} paused={}", req.job_id, req.paused),
+        };
+        state
+            .pause_requests
+            .insert(result.idempotency_key.clone(), payload);
+        state
+            .agent_actions
+            .insert(result.idempotency_key.clone(), result.clone());
+        Ok(result)
+    }
+
+    async fn set_drain(&self, req: DrainRequest) -> Result<AgentActionResult, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        if let Some(prev) = state.agent_actions.get(&req.idempotency_key) {
+            return Ok(prev.clone());
+        }
+        let detail = if let Some(ref job_id) = req.job_id {
+            let job = state
+                .jobs
+                .get_mut(job_id)
+                .ok_or_else(|| StoreError::NotFound(format!("job {job_id}")))?;
+            job.draining = req.drain;
+            format!("job {} draining={} ({})", job_id, req.drain, req.reason)
+        } else {
+            state.draining_all = req.drain;
+            format!("global draining_all={} ({})", req.drain, req.reason)
+        };
+
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key.clone(),
+            action_type: "drain".to_string(),
+            applied: true,
+            detail,
+        };
+        state
+            .agent_actions
+            .insert(req.idempotency_key, result.clone());
+        Ok(result)
+    }
+
+    async fn cancel_job(
+        &self,
+        req: crate::CancelJobRequest,
+    ) -> Result<AgentActionResult, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        if let Some(prev) = state.agent_actions.get(&req.idempotency_key) {
+            return Ok(prev.clone());
+        }
+        let job = state
+            .jobs
+            .get_mut(&req.job_id)
+            .ok_or_else(|| StoreError::NotFound(format!("job {}", req.job_id)))?;
+        job.status = JobStatus::Cancelled;
+        let ids: Vec<u64> = state
+            .tasks
+            .values()
+            .filter(|t| {
+                t.job_id == req.job_id
+                    && matches!(t.status, TaskQueueStatus::Pending | TaskQueueStatus::Leased)
+            })
+            .map(|t| t.id)
+            .collect();
+        let mut cancelled = 0usize;
+        for id in ids {
+            if let Some((lease_id, fencing_token)) = state
+                .tasks
+                .get(&id)
+                .and_then(|t| t.lease_id.map(|l| (l, t.fencing_token)))
+            {
+                state.nvenc.release_for_lease(lease_id, fencing_token);
+            }
+            if let Some(task) = state.tasks.get_mut(&id) {
+                task.status = TaskQueueStatus::Cancelled;
+                task.lease_id = None;
+                task.leased_by = None;
+                task.lease_expires_at_ms = None;
+                cancelled += 1;
+            }
+        }
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key.clone(),
+            action_type: "cancel".to_string(),
+            applied: true,
+            detail: format!(
+                "job {} cancelled (tasks={cancelled}): {}",
+                req.job_id, req.reason
+            ),
+        };
+        state
+            .agent_actions
+            .insert(req.idempotency_key, result.clone());
+        Ok(result)
+    }
+
+    async fn update_nvenc_budget(
+        &self,
+        req: NvencBudgetRequest,
+    ) -> Result<AgentActionResult, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        if let Some(prev) = state.agent_actions.get(&req.idempotency_key) {
+            return Ok(prev.clone());
+        }
+        state.nvenc.configure_gpu(
+            req.gpu_index,
+            req.device_name,
+            req.vram_mb,
+            req.slot_kind,
+            req.slot_count,
+        );
+        if req.clear_oom_cooldown {
+            state.nvenc.release_cooldown(req.gpu_index);
+        }
+
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key.clone(),
+            action_type: "nvenc_budget".to_string(),
+            applied: true,
+            detail: format!(
+                "gpu={} kind={:?} slot_count={} clear_oom={} ({})",
+                req.gpu_index, req.slot_kind, req.slot_count, req.clear_oom_cooldown, req.reason
+            ),
+        };
+        state
+            .agent_actions
+            .insert(req.idempotency_key, result.clone());
+        Ok(result)
+    }
+
+    async fn rollback_job(&self, req: RollbackRequest) -> Result<AgentActionResult, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        if let Some(prev) = state.agent_actions.get(&req.idempotency_key) {
+            return Ok(prev.clone());
+        }
+        if req.stage == PipelineStage::Publish {
+            return Err(StoreError::InvalidInput("publish disabled in lab".into()));
+        }
+        let job = state
+            .jobs
+            .get(&req.job_id)
+            .ok_or_else(|| StoreError::NotFound(format!("job {}", req.job_id)))?;
+        let graph_v1 = job.graph_v1;
+        let known_languages = if graph_v1 || req.known_languages.is_empty() {
+            job.target_languages.clone()
+        } else {
+            req.known_languages.clone()
+        };
+        let restart = if graph_v1 {
+            job.graph()
+                .rollback(&req, &state.graph_tasks(&req.job_id))?
+        } else {
+            vec![EnqueueTaskRequest {
+                job_id: req.job_id.clone(),
+                stage: req.stage,
+                language: req.language.clone(),
+                chunk_index: req.chunk_index,
+                segment_index: req.segment_index,
+                payload: serde_json::json!({"rollback": true, "reason": req.reason}),
+            }]
+        };
+        let mut updated = state.clone();
+        if graph_v1 {
+            updated
+                .jobs
+                .get_mut(&req.job_id)
+                .expect("job exists")
+                .revision += 1;
+        }
+        let bumped = updated.revisions.bump_rollback(
+            &req.job_id,
+            req.stage,
+            &req.language,
+            &known_languages,
+        );
+        let affected: HashSet<(PipelineStage, String)> = bumped
+            .iter()
+            .map(|(key, _)| (key.stage, key.language.clone()))
+            .collect();
+
+        let mut cancelled = 0usize;
+        let task_ids: Vec<u64> = updated
+            .tasks
+            .values()
+            .filter(|t| {
+                t.job_id == req.job_id
+                    && matches!(t.status, TaskQueueStatus::Pending | TaskQueueStatus::Leased)
+                    && affected.contains(&(t.stage, t.language.clone()))
+            })
+            .map(|t| t.id)
+            .collect();
+        for id in task_ids {
+            let lease_info = updated
+                .tasks
+                .get(&id)
+                .and_then(|t| t.lease_id.map(|l| (l, t.fencing_token)));
+            if let Some((lease_id, fencing_token)) = lease_info {
+                updated.nvenc.release_for_lease(lease_id, fencing_token);
+            }
+            if let Some(task) = updated.tasks.get_mut(&id) {
+                task.status = TaskQueueStatus::Cancelled;
+                task.lease_id = None;
+                task.leased_by = None;
+                task.lease_expires_at_ms = None;
+                cancelled += 1;
+            }
+        }
+
+        let ids = restart
+            .into_iter()
+            .map(|task| updated.insert_task(task, now_ms()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let new_task_id = ids[0];
+        if graph_v1 {
+            updated.refresh_graph(&req.job_id);
+        }
+
+        let result = AgentActionResult {
+            idempotency_key: req.idempotency_key.clone(),
+            action_type: "rollback".to_string(),
+            applied: true,
+            detail: format!(
+                "job {} rollback {:?} lang='{}' cancelled={} new_task={} bumped_lanes={} ({})",
+                req.job_id,
+                req.stage,
+                req.language,
+                cancelled,
+                new_task_id,
+                bumped.len(),
+                req.reason
+            ),
+        };
+        updated
+            .agent_actions
+            .insert(req.idempotency_key, result.clone());
+        *state = updated;
+        Ok(result)
+    }
+
+    async fn reap_expired_leases(&self) -> Result<usize, StoreError> {
+        let mut state = self.inner.lock().expect("store lock");
+        let ts_ms = now_ms();
+        Ok(state.reap_expired(ts_ms))
+    }
+
+    async fn list_agent_actions(&self, limit: usize) -> Result<Vec<AgentActionResult>, StoreError> {
+        let state = self.inner.lock().expect("store lock");
+        let mut actions: Vec<AgentActionResult> = state.agent_actions.values().cloned().collect();
+        actions.sort_by(|a, b| a.idempotency_key.cmp(&b.idempotency_key));
+        actions.truncate(limit);
+        Ok(actions)
+    }
+}
+
+impl InMemoryStore {
+    fn create(&self, req: CreateJobRequest, graph_v1: bool) -> Result<JobProgressView, StoreError> {
+        if !graph_v1 && req.workflow_mode.is_some() {
+            return Err(StoreError::InvalidInput(
+                "workflow_mode requires /v1/jobs".into(),
+            ));
+        }
+        let mut state = self.inner.lock().expect("store lock");
+        let intake_request = graph_v1.then(|| serde_json::json!(&req));
+        if let Some(existing) = state.jobs.get(&req.job_id) {
+            if intake_request.is_some() && existing.intake_request == intake_request {
+                return build_progress_views(&state)
+                    .into_iter()
+                    .find(|j| j.job_id == req.job_id)
+                    .ok_or(StoreError::NotFound(req.job_id));
+            }
+            return Err(StoreError::AlreadyExists(format!("job {}", req.job_id)));
+        }
+        let langs = if req.target_languages.is_empty() {
+            vec!["vi".to_string()]
+        } else {
+            req.target_languages
+        };
+        let job = JobRecord {
+            job_id: req.job_id.clone(),
+            source_url: req.source_url,
+            title: req.title,
+            status: JobStatus::Pending,
+            is_paused: false,
+            draining: false,
+            graph_v1,
+            intake_request,
+            mode: req.workflow_mode,
+            revision: 0,
+            target_languages: langs,
+            num_chunks: req.num_chunks,
+            remaining_chunks: req.num_chunks,
+            priority_boost: req.priority_boost,
+        };
+        let root = graph_v1.then(|| job.graph().root());
+        state.jobs.insert(req.job_id.clone(), job);
+        if let Some(root) = root {
+            if let Err(error) = state.insert_task(root, now_ms()) {
+                state.jobs.remove(&req.job_id);
+                return Err(error);
+            }
+        }
+        let jobs = build_progress_views(&state);
+        jobs.into_iter()
+            .find(|j| j.job_id == req.job_id)
+            .ok_or(StoreError::NotFound(req.job_id))
+    }
+}
+
+fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
+    let mut views: Vec<JobProgressView> = state
+        .jobs
+        .values()
+        .map(|job| {
+            let mut pending = 0;
+            let mut leased = 0;
+            let mut done = 0;
+            let mut failed = 0;
+            let mut thumbnail_state = "pending";
+            for t in state
+                .tasks
+                .values()
+                .filter(|t| t.job_id == job.job_id && (!job.graph_v1 || state.is_current(t)))
+            {
+                if t.stage == PipelineStage::Thumbnail {
+                    thumbnail_state = match t.status {
+                        TaskQueueStatus::Done => "done",
+                        TaskQueueStatus::Failed | TaskQueueStatus::DeadLetter => "failed",
+                        _ => "pending",
+                    };
+                }
+                match t.status {
+                    TaskQueueStatus::Pending => pending += 1,
+                    TaskQueueStatus::Leased => leased += 1,
+                    TaskQueueStatus::Done => done += 1,
+                    TaskQueueStatus::Failed | TaskQueueStatus::DeadLetter => failed += 1,
+                    TaskQueueStatus::Cancelled => {}
+                }
+            }
+            let completion_pct = if job.num_chunks == 0 {
+                0.0
+            } else {
+                let done_chunks = job.num_chunks.saturating_sub(job.remaining_chunks);
+                ((f64::from(done_chunks) / f64::from(job.num_chunks)) * 10000.0).round() / 100.0
+            };
+            JobProgressView {
+                job_id: job.job_id.clone(),
+                title: job.title.clone(),
+                status: job.status,
+                is_paused: job.is_paused,
+                draining: job.draining,
+                priority_boost: job.priority_boost,
+                num_chunks: job.num_chunks,
+                remaining_chunks: job.remaining_chunks,
+                completion_pct,
+                pending_tasks: pending,
+                leased_tasks: leased,
+                done_tasks: done,
+                failed_tasks: failed,
+                thumbnail_state: thumbnail_state.into(),
+            }
+        })
+        .collect();
+    views.sort_by(|a, b| {
+        a.remaining_chunks
+            .cmp(&b.remaining_chunks)
+            .then_with(|| b.priority_boost.cmp(&a.priority_boost))
+            .then_with(|| a.job_id.cmp(&b.job_id))
+    });
+    views
+}
