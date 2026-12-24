@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use ai_engines::inpaint::{choose_inpaint_backend, InpaintBackend};
 use ai_engines::separation::SeparationPreset;
-use ai_engines::vision::{vote_persistent_bands, Bbox, OcrDetection};
+use ai_engines::vision::{vote_persistent_regions, Bbox, OcrDetection};
 use serde_json::{json, Value};
 use worker_sdk::TaskContext;
 
@@ -339,7 +339,7 @@ impl MediaWorkerExecutor {
             .as_u64()
             .map(|v| v as u32)
             .unwrap_or(1280);
-        let (frames, video_width, _cleanup) = if let Some(frame_refs) = explicit_frames {
+        let (frames, video_width, video_height, _cleanup) = if let Some(frame_refs) = explicit_frames {
             if frame_refs.is_empty() {
                 // No sampled frames configured: skip watermark detection (empty plan).
                 return Ok(json!({ "kind": "watermark_plan", "regions": [] }));
@@ -350,7 +350,11 @@ impl MediaWorkerExecutor {
                     self.verify_artifact(&rel_frame, ctx.task.payload.get("input_artifacts"))?,
                 );
             }
-            (frames, payload_width, CleanupDir::default())
+            let payload_height = ctx.task.payload["video_height"]
+                .as_u64()
+                .map(|v| v as u32)
+                .unwrap_or(720);
+            (frames, payload_width, payload_height, CleanupDir::default())
         } else {
             let source_key = ctx.task.payload["source_artifact_path"]
                 .as_str()
@@ -381,6 +385,11 @@ impl MediaWorkerExecutor {
                 .as_ref()
                 .and_then(|v| v.width)
                 .unwrap_or(payload_width);
+            let video_height = probe
+                .video
+                .as_ref()
+                .and_then(|v| v.height)
+                .unwrap_or(720);
             let sample_dir = self.cfg.workspace_root.join(format!(
                 ".tmp_watermark_{}_{}",
                 std::process::id(),
@@ -391,7 +400,7 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             })?;
             let cleanup = CleanupDir(Some(sample_dir.clone()));
-            let samples = 5u64;
+            let samples = 16u64;
             let mut frames = Vec::with_capacity(samples as usize);
             for i in 1..=samples {
                 let ts_ms = probe.duration_ms.saturating_mul(i) / (samples + 1);
@@ -424,7 +433,7 @@ impl MediaWorkerExecutor {
                 })?;
                 frames.push(out_path);
             }
-            (frames, video_width, cleanup)
+            (frames, video_width, video_height, cleanup)
         };
         let ocr_bin = self
             .cfg
@@ -479,26 +488,43 @@ impl MediaWorkerExecutor {
                 }
             }
         }
-        let min_ratio = ctx.task.payload["min_vote_ratio"].as_f64().unwrap_or(0.4) as f32;
-        let min_score = ctx.task.payload["min_score"].as_f64().unwrap_or(0.5) as f32;
-        let max_regions = ctx.task.payload["max_regions"].as_u64().unwrap_or(8) as usize;
-        let bands = vote_persistent_bands(
+        let min_ratio = ctx.task.payload["min_vote_ratio"].as_f64().unwrap_or(0.3) as f32;
+        let min_score = ctx.task.payload["min_score"].as_f64().unwrap_or(0.6) as f32;
+        let max_regions = ctx.task.payload["max_regions"].as_u64().unwrap_or(6) as usize;
+        let bands = vote_persistent_regions(
             &all_detections,
             frames.len(),
             video_width,
+            video_height,
             min_ratio,
             min_score,
             max_regions,
         );
+        let rc = ctx.task.payload.get("render_config");
+        let remove_sub = rc
+            .and_then(|v| v.get("remove_sub"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let remove_watermark = rc
+            .and_then(|v| v.get("remove_watermark"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         let regions: Vec<Value> = bands
             .into_iter()
+            .filter(|b| {
+                if b.label == "subtitle" {
+                    remove_sub
+                } else {
+                    remove_watermark
+                }
+            })
             .map(|b| {
                 json!({
-                    "x": b.x0,
-                    "y": b.y0,
-                    "width": b.x1.saturating_sub(b.x0),
-                    "height": b.y1.saturating_sub(b.y0),
-                    "kind": "watermark",
+                    "x": b.bbox.x0,
+                    "y": b.bbox.y0,
+                    "width": b.bbox.x1.saturating_sub(b.bbox.x0),
+                    "height": b.bbox.y1.saturating_sub(b.bbox.y0),
+                    "kind": b.label,
                 })
             })
             .collect();

@@ -81,6 +81,104 @@ fn escape_ass_text(text: &str) -> String {
         .replace('\n', "\\N")
 }
 
+/// Splits long subtitle cues at sentence/clause punctuation (`, ; : . ! ? …` and
+/// CJK equivalents) and distributes the original interval proportionally by chars.
+pub fn split_subtitle_cues(cues: &[SubtitleCue], max_chars: usize) -> Vec<SubtitleCue> {
+    let max_chars = max_chars.max(24);
+    let mut out = Vec::new();
+    for cue in cues {
+        let text = cue.text.trim();
+        if text.is_empty() {
+            out.push(cue.clone());
+            continue;
+        }
+        let chars: Vec<char> = text.chars().collect();
+        if chars.len() <= 30 {
+            out.push(cue.clone());
+            continue;
+        }
+        let is_break = |c: char| {
+            matches!(
+                c,
+                ',' | ';' | ':' | '.' | '!' | '?' | '…' | '。' | '，' | '、' | '；' | '：' | '！' | '？'
+            )
+        };
+        let mut raw_pieces: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        for (i, &c) in chars.iter().enumerate() {
+            let prev = if i > 0 { Some(chars[i - 1]) } else { None };
+            let next = chars.get(i + 1).copied();
+            let decimal_or_thousand = matches!(c, '.' | ',')
+                && prev.is_some_and(|p| p.is_ascii_digit())
+                && next.is_some_and(|n| n.is_ascii_digit());
+            cur.push(c);
+            if is_break(c) && !decimal_or_thousand {
+                let trimmed = cur.trim();
+                if !trimmed.is_empty() {
+                    raw_pieces.push(trimmed.to_string());
+                }
+                cur.clear();
+            }
+        }
+        let trimmed = cur.trim();
+        if !trimmed.is_empty() {
+            raw_pieces.push(trimmed.to_string());
+        }
+        if raw_pieces.len() <= 1 {
+            out.push(cue.clone());
+            continue;
+        }
+        // Group small fragments so subtitles do not flash one word per cue.
+        let mut pieces: Vec<String> = Vec::new();
+        let mut buffer = String::new();
+        for piece in raw_pieces {
+            if buffer.is_empty() {
+                buffer = piece;
+                continue;
+            }
+            let combined_len = buffer.chars().count() + 1 + piece.chars().count();
+            if buffer.chars().count() < 24 || combined_len <= max_chars {
+                buffer.push(' ');
+                buffer.push_str(&piece);
+            } else {
+                pieces.push(std::mem::take(&mut buffer));
+                buffer = piece;
+            }
+        }
+        if !buffer.is_empty() {
+            pieces.push(buffer);
+        }
+        if pieces.len() <= 1 {
+            out.push(cue.clone());
+            continue;
+        }
+        let weights: Vec<usize> = pieces
+            .iter()
+            .map(|p| p.chars().filter(|c| !c.is_whitespace()).count().max(1))
+            .collect();
+        let total_weight: usize = weights.iter().sum();
+        let total_ms = cue.end_ms.saturating_sub(cue.start_ms).max(1);
+        let mut cursor = cue.start_ms;
+        for (idx, (piece, weight)) in pieces.iter().zip(weights.iter()).enumerate() {
+            let end_ms = if idx + 1 == pieces.len() {
+                cue.end_ms
+            } else {
+                let raw = cue.start_ms + (total_ms * (*weight as u64) / total_weight as u64);
+                raw.max(cursor + 80).min(cue.end_ms.saturating_sub(80))
+            };
+            if end_ms > cursor {
+                out.push(SubtitleCue {
+                    start_ms: cursor,
+                    end_ms,
+                    text: piece.clone(),
+                });
+                cursor = end_ms;
+            }
+        }
+    }
+    out
+}
+
 /// Generates valid UTF-8 ASS subtitle document preserving Unicode & CJK/Vietnamese glyphs.
 pub fn build_ass_subtitles(
     cues: &[SubtitleCue],
@@ -119,7 +217,8 @@ pub fn build_ass_subtitles(
         out,
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"
     );
-    for cue in cues {
+    let split_cues = split_subtitle_cues(cues, 52);
+    for cue in &split_cues {
         if cue.end_ms <= cue.start_ms || cue.text.trim().is_empty() {
             continue;
         }

@@ -297,6 +297,10 @@ impl MediaWorkerExecutor {
             .and_then(|v| v.get("remove_watermark"))
             .and_then(Value::as_bool)
             .unwrap_or(true);
+        let remove_sub = rc
+            .and_then(|v| v.get("remove_sub"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let zoom = rc
             .and_then(|v| v.get("zoom"))
             .and_then(Value::as_f64)
@@ -307,15 +311,21 @@ impl MediaWorkerExecutor {
             .and_then(|v| v.get("flip"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let blur_regions: Vec<crate::WatermarkRegion> = if remove_watermark {
-            ctx.task
-                .payload
-                .get("blur_regions")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or_default()
-        } else {
-            vec![]
-        };
+        let blur_regions: Vec<crate::WatermarkRegion> = ctx
+            .task
+            .payload
+            .get("blur_regions")
+            .and_then(|v| serde_json::from_value::<Vec<crate::WatermarkRegion>>(v.clone()).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| {
+                if r.kind.eq_ignore_ascii_case("subtitle") {
+                    remove_sub
+                } else {
+                    remove_watermark
+                }
+            })
+            .collect();
         let watermark_engine: WatermarkEngine = if !remove_watermark || blur_regions.is_empty() {
             WatermarkEngine::Skip
         } else {

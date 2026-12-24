@@ -4,6 +4,7 @@ use std::process::Command;
 use domain::AudioMode;
 use media::{
     build_ass_subtitles, build_audio_chunk_args, build_final_concat_args, build_overlay_chunk_args,
+    split_subtitle_cues,
     build_thumbnail_frame_args, coalesce_blur_regions, concat_chunks_with_verified_fallback,
     merge_overlap_segments, probe_media_sync, render_chunk_with_nvenc_fallback,
     validate_full_decode_sync, verify_stream_copy_compatible, AssStyleConfig, AudioChunkPlan,
@@ -450,4 +451,30 @@ fn worker_error_kinds_and_ai_cli_defaults() {
     assert_eq!(cfg.ocr_model_set, "ppocrv6-tiny");
     assert!(!cfg.allow_research_weights);
     assert!(!cfg.lama_gpu_enabled);
+}
+
+#[test]
+fn split_subtitle_cues_breaks_long_text_at_punctuation_proportionally() {
+    let cues = vec![SubtitleCue {
+        start_ms: 1_000,
+        end_ms: 5_000,
+        text: "Đó là nguyên văn trong tuyên bố bằng văn bản của Jensen Huang gửi Hạ viện ngày mười tháng mười hai; theo tôi, đây không phải Nvidia chịu nhún."
+            .into(),
+    }];
+    let split = split_subtitle_cues(&cues, 52);
+    assert!(split.len() >= 2, "{split:?}");
+    assert_eq!(split[0].start_ms, 1_000);
+    assert_eq!(split.last().unwrap().end_ms, 5_000);
+    for pair in split.windows(2) {
+        assert_eq!(pair[0].end_ms, pair[1].start_ms);
+    }
+    assert!(split.iter().all(|c| c.end_ms > c.start_ms));
+    assert!(split.iter().any(|c| c.text.contains("theo tôi")));
+    // Decimal numbers should not be split incorrectly.
+    let short = vec![SubtitleCue {
+        start_ms: 0,
+        end_ms: 2_000,
+        text: "Nvidia 2.0 và 1,35 lần".into(),
+    }];
+    assert_eq!(split_subtitle_cues(&short, 52), short);
 }

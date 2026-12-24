@@ -8,7 +8,8 @@ use ai_engines::stt::{
     SentenceSplitConfig,
 };
 use ai_engines::vision::{
-    build_bright_glyph_mask, detect_static_overlays, vote_persistent_bands, Bbox, OcrDetection,
+    build_bright_glyph_mask, detect_static_overlays, vote_persistent_bands,
+    vote_persistent_regions, Bbox, OcrDetection,
 };
 
 #[test]
@@ -273,4 +274,43 @@ fn separation_fold_residual_nan_and_license_policy() {
     assert!(SeparationPreset::CharonTigerDnr
         .validate_commercial_policy(false)
         .is_ok());
+}
+
+#[test]
+fn voted_regions_drop_middle_scene_text_and_classify_subtitle_vs_logo() {
+    let frame_count = 8;
+    let mut dets = Vec::new();
+    for f in 0..frame_count {
+        // Big middle title text that must not be blurred.
+        dets.push(OcrDetection {
+            frame_idx: f,
+            bbox: Bbox { x0: 300, y0: 420, x1: 1500, y1: 500 },
+            score: 0.95,
+        });
+        // Bottom wide subtitle band -> subtitle.
+        dets.push(OcrDetection {
+            frame_idx: f,
+            bbox: Bbox { x0: 450, y0: 980, x1: 1450, y1: 1030 },
+            score: 0.95,
+        });
+        // Small top-left channel logo -> logo.
+        dets.push(OcrDetection {
+            frame_idx: f,
+            bbox: Bbox { x0: 40, y0: 30, x1: 240, y1: 90 },
+            score: 0.95,
+        });
+        // One-off scene text -> dropped by vote.
+        if f == 0 {
+            dets.push(OcrDetection {
+                frame_idx: f,
+                bbox: Bbox { x0: 700, y0: 100, x1: 1200, y1: 160 },
+                score: 0.95,
+            });
+        }
+    }
+    let regions = vote_persistent_regions(&dets, frame_count, 1920, 1080, 0.3, 0.6, 6);
+    assert_eq!(regions.len(), 2, "{regions:?}");
+    assert!(regions.iter().any(|r| r.label == "subtitle" && r.bbox.y0 >= 900));
+    assert!(regions.iter().any(|r| r.label == "logo" && r.bbox.x0 <= 100 && r.bbox.y0 <= 100));
+    assert!(!regions.iter().any(|r| r.bbox.y0 >= 380 && r.bbox.y1 <= 560));
 }

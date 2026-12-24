@@ -644,7 +644,12 @@ impl PgStore {
                         payload["series_concat"] = series;
                     }
                 }
-                if matches!(stage, PipelineStage::OverlayChunk | PipelineStage::FinalConcat) {
+                if matches!(
+                    stage,
+                    PipelineStage::Watermark
+                        | PipelineStage::OverlayChunk
+                        | PipelineStage::FinalConcat
+                ) {
                     payload["render_config"] =
                         Self::resolve_render_config_tx(&mut tx, job, &payload["config"], &language)
                             .await?;

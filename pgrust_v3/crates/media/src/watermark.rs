@@ -68,7 +68,8 @@ pub fn coalesce_blur_regions(
     let mut merged: Vec<WatermarkRegion> = Vec::new();
     for item in clamped.drain(..) {
         if let Some(existing) = merged.iter_mut().find(|m| {
-            m.start_ms == item.start_ms
+            m.kind == item.kind
+                && m.start_ms == item.start_ms
                 && m.end_ms == item.end_ms
                 && boxes_overlap_or_near(m, &item, 16)
         }) {

@@ -310,6 +310,234 @@ fn connected_components(
     boxes
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct VotedRegion {
+    pub bbox: Bbox,
+    /// `"subtitle"` for bottom subtitle bands, `"logo"` for border watermarks/logos.
+    pub label: String,
+    pub votes: usize,
+}
+
+struct RegionCluster {
+    bbox: Bbox,
+    frames: std::collections::BTreeSet<usize>,
+    boxes: Vec<Bbox>,
+}
+
+fn boxes_match_legacy(a: Bbox, b: Bbox, width: u32, height: u32) -> bool {
+    let aw = a.width();
+    let ah = a.height();
+    let bw = b.width();
+    let bh = b.height();
+    let inter_x0 = a.x0.max(b.x0);
+    let inter_y0 = a.y0.max(b.y0);
+    let inter_x1 = a.x1.min(b.x1);
+    let inter_y1 = a.y1.min(b.y1);
+    let inter_w = inter_x1.saturating_sub(inter_x0);
+    let inter_h = inter_y1.saturating_sub(inter_y0);
+    let inter_area = inter_w as f64 * inter_h as f64;
+    if inter_area > 0.0 {
+        let union = aw as f64 * ah as f64 + bw as f64 * bh as f64 - inter_area;
+        if inter_area / union.max(1.0) >= 0.25 {
+            return true;
+        }
+    }
+    let tol_y = ((height as f64 * 0.04).round() as i64).max(8) as f64;
+    let tol_x = ((width as f64 * 0.05).round() as i64).max(10) as f64;
+    let ay = (a.y0 as f64 + a.y1 as f64) / 2.0;
+    let by = (b.y0 as f64 + b.y1 as f64) / 2.0;
+    let ax = (a.x0 as f64 + a.x1 as f64) / 2.0;
+    let bx = (b.x0 as f64 + b.x1 as f64) / 2.0;
+    (ay - by).abs() <= tol_y && (ax - bx).abs() <= tol_x
+}
+
+fn merge_overlapping_voted(regions: Vec<VotedRegion>) -> Vec<VotedRegion> {
+    let mut merged: Vec<VotedRegion> = Vec::new();
+    for region in regions {
+        if let Some(existing) = merged.iter_mut().find(|m| {
+            m.label == region.label
+                && m.bbox.x0 < region.bbox.x1
+                && m.bbox.x1 > region.bbox.x0
+                && m.bbox.y0 < region.bbox.y1
+                && m.bbox.y1 > region.bbox.y0
+        }) {
+            existing.bbox = Bbox {
+                x0: existing.bbox.x0.min(region.bbox.x0),
+                y0: existing.bbox.y0.min(region.bbox.y0),
+                x1: existing.bbox.x1.max(region.bbox.x1),
+                y1: existing.bbox.y1.max(region.bbox.y1),
+            };
+            existing.votes = existing.votes.max(region.votes);
+        } else {
+            merged.push(region);
+        }
+    }
+    merged
+}
+
+/// Port of legacy `WatermarkVisionService._vote_regions` + `_filter_target_regions`:
+/// clusters OCR boxes in 2D across frames, classifies bottom subtitle bands vs border
+/// logos, drops scene text in the middle, caps subtitle/logo regions, and merges overlaps.
+pub fn vote_persistent_regions(
+    detections: &[OcrDetection],
+    total_frames: usize,
+    video_width: u32,
+    video_height: u32,
+    min_vote_ratio: f32,
+    min_score: f32,
+    max_regions: usize,
+) -> Vec<VotedRegion> {
+    if total_frames == 0 || video_width == 0 || video_height == 0 {
+        return Vec::new();
+    }
+    let width = video_width as f64;
+    let height = video_height as f64;
+    let min_width = (width * 0.02).max(2.0);
+    let mut clusters: Vec<RegionCluster> = Vec::new();
+    for d in detections {
+        if d.score < min_score || (d.bbox.width() as f64) < min_width {
+            continue;
+        }
+        let y_center = (d.bbox.y0 as f64 + d.bbox.y1 as f64) / 2.0;
+        if y_center > height * 0.25
+            && y_center < height * 0.55
+            && (d.bbox.width() as f64) < width * 0.70
+        {
+            continue;
+        }
+        if let Some(cluster) = clusters
+            .iter_mut()
+            .find(|c| boxes_match_legacy(c.bbox, d.bbox, video_width, video_height))
+        {
+            cluster.frames.insert(d.frame_idx);
+            cluster.boxes.push(d.bbox);
+            cluster.bbox = Bbox {
+                x0: cluster.bbox.x0.min(d.bbox.x0),
+                y0: cluster.bbox.y0.min(d.bbox.y0),
+                x1: cluster.bbox.x1.max(d.bbox.x1),
+                y1: cluster.bbox.y1.max(d.bbox.y1),
+            };
+        } else {
+            let mut frames = std::collections::BTreeSet::new();
+            frames.insert(d.frame_idx);
+            clusters.push(RegionCluster {
+                bbox: d.bbox,
+                frames,
+                boxes: vec![d.bbox],
+            });
+        }
+    }
+    let min_votes = ((total_frames as f32 * min_vote_ratio).ceil() as usize).max(2);
+    let mut regions: Vec<VotedRegion> = Vec::new();
+    for cluster in clusters {
+        let votes = cluster.frames.len();
+        if votes < min_votes {
+            continue;
+        }
+        let x0 = cluster.boxes.iter().map(|b| b.x0).min().unwrap_or(0);
+        let x1 = cluster.boxes.iter().map(|b| b.x1).max().unwrap_or(0);
+        let y0 = cluster.boxes.iter().map(|b| b.y0).min().unwrap_or(0);
+        let y1 = cluster.boxes.iter().map(|b| b.y1).max().unwrap_or(0);
+        let pad_x = (width * 0.01) as u32;
+        let pad_y = (height * 0.01) as u32;
+        let mut rx0 = x0.saturating_sub(pad_x).min(video_width.saturating_sub(2));
+        let mut ry0 = y0.saturating_sub(pad_y).min(video_height.saturating_sub(2));
+        let rx1 = x1.saturating_add(pad_x).min(video_width);
+        let mut ry1 = y1.saturating_add(pad_y).min(video_height);
+        let mut rw = rx1.saturating_sub(rx0);
+        let mut rh = ry1.saturating_sub(ry0);
+        if rw < 2 || rh < 2 {
+            continue;
+        }
+        let y_center = ry0 as f64 + rh as f64 / 2.0;
+        let is_subtitle = y_center >= height * 0.55
+            && (rw as f64) >= width * 0.30
+            && rw > rh;
+        let max_allowed_h = ((height * if is_subtitle { 0.25 } else { 0.16 }).round() as u32).max(2);
+        if rh > max_allowed_h {
+            let y_mid = ry0 as f64 + rh as f64 / 2.0;
+            rh = max_allowed_h;
+            ry0 = ((y_mid - rh as f64 / 2.0).round() as i64).max(0) as u32;
+            ry1 = ry0 + rh;
+        }
+        let label = if is_subtitle {
+            let target_w = ((rw as f64).max(width * 0.70).min(width).round()) as u32;
+            rx0 = (((width - target_w as f64) / 2.0).round() as i64).max(0) as u32;
+            rx0 = rx0.min(video_width.saturating_sub(target_w));
+            rw = target_w;
+            "subtitle"
+        } else {
+            "logo"
+        };
+        regions.push(VotedRegion {
+            bbox: Bbox {
+                x0: rx0,
+                y0: ry0,
+                x1: (rx0 + rw).min(video_width),
+                y1: ry1.min(video_height),
+            },
+            label: label.to_string(),
+            votes,
+        });
+    }
+
+    // Legacy `_filter_target_regions`: keep real bottom subtitle bands + border logos.
+    let mut subtitles: Vec<VotedRegion> = Vec::new();
+    let mut logos: Vec<VotedRegion> = Vec::new();
+    for r in regions {
+        let w = r.bbox.width() as f64;
+        let h = r.bbox.height() as f64;
+        let y_center = r.bbox.y0 as f64 + h / 2.0;
+        if r.label == "subtitle" {
+            if y_center >= height * 0.55 && w >= width * 0.30 {
+                subtitles.push(r);
+            }
+            continue;
+        }
+        let border = y_center <= height * 0.25 || y_center >= height * 0.80;
+        if !border {
+            continue;
+        }
+        if w <= width * 0.75 && h <= height * 0.25 {
+            logos.push(r);
+        }
+    }
+    subtitles.sort_by(|a, b| {
+        let ay = a.bbox.y0 as f64 + a.bbox.height() as f64 / 2.0;
+        let by = b.bbox.y0 as f64 + b.bbox.height() as f64 / 2.0;
+        by.partial_cmp(&ay)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.votes.cmp(&a.votes))
+    });
+    let mut selected: Vec<VotedRegion> = Vec::new();
+    if let Some(first) = subtitles.first() {
+        selected.push(first.clone());
+        for candidate in subtitles.iter().skip(1) {
+            if selected.len() >= 3 {
+                break;
+            }
+            let last = selected.last().unwrap();
+            let last_top = last.bbox.y0 as i64;
+            let cand_bottom = candidate.bbox.y1 as i64;
+            if (last_top - cand_bottom) as f64 <= height * 0.08 {
+                selected.push(candidate.clone());
+            } else {
+                break;
+            }
+        }
+    }
+    logos.sort_by(|a, b| {
+        b.votes.cmp(&a.votes).then_with(|| {
+            (b.bbox.width() as u64 * b.bbox.height() as u64)
+                .cmp(&(a.bbox.width() as u64 * a.bbox.height() as u64))
+        })
+    });
+    let remaining = max_regions.saturating_sub(selected.len());
+    selected.extend(logos.into_iter().take(remaining));
+    selected.sort_by(|a, b| b.votes.cmp(&a.votes).then_with(|| b.bbox.width().cmp(&a.bbox.width())));
+    merge_overlapping_voted(selected)
+}
+
 #[derive(Debug, Clone)]
 pub struct OcrDetection {
     pub frame_idx: usize,
