@@ -440,13 +440,14 @@ impl PgStore {
             .map(|s| s.trim().to_string())
             .or_else(|| existing.as_ref().and_then(|r| r.try_get("business_asset_id").ok()))
             .unwrap_or_default();
-        let session_status: String = existing
-            .as_ref()
-            .and_then(|r| r.try_get("session_status").ok())
+        let session_status: String = non_empty(req.get("session_status"))
+            .or_else(|| non_empty(req.get("health")))
+            .or_else(|| existing.as_ref().and_then(|r| r.try_get("session_status").ok()))
             .unwrap_or_else(|| "unknown".into());
-        let cookies_valid: bool = existing
-            .as_ref()
-            .and_then(|r| r.try_get("cookies_valid").ok())
+        let cookies_valid: bool = req
+            .get("cookies_valid")
+            .and_then(Value::as_bool)
+            .or_else(|| existing.as_ref().and_then(|r| r.try_get("cookies_valid").ok()))
             .unwrap_or(false);
         let mut config: Value = existing
             .as_ref()
@@ -459,6 +460,15 @@ impl PgStore {
             for key in [
                 "channel_name",
                 "page_target",
+                "page_name",
+                "page_url",
+                "page_id",
+                "facebook_role",
+                "parent_profile_id",
+                "profile_path",
+                "fanpage_ready",
+                "has_cookies",
+                "cookies_valid",
                 "schedule",
                 "language",
                 "voice_id",
@@ -483,7 +493,8 @@ impl PgStore {
              VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now()) \
              ON CONFLICT (profile_id) DO UPDATE SET \
               name = EXCLUDED.name, platform = EXCLUDED.platform, profile_type = EXCLUDED.profile_type, \
-              business_asset_id = EXCLUDED.business_asset_id, config = EXCLUDED.config, updated_at = now()",
+              business_asset_id = EXCLUDED.business_asset_id, session_status = EXCLUDED.session_status, \
+              cookies_valid = EXCLUDED.cookies_valid, config = EXCLUDED.config, updated_at = now()",
         )
         .bind(&profile_id)
         .bind(&name)

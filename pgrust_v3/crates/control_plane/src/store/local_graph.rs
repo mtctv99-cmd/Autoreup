@@ -251,7 +251,7 @@ pub(super) fn validate_intake(req: &CreateJobRequest) -> Result<(), StoreError> 
             .iter()
             .enumerate()
             .any(|(i, lane)| !safe(lane, 24) || req.target_languages[..i].contains(lane))
-        || req.source_url.len() > 512
+        || (!remote && req.source_url.len() > 512)
         || (!remote
             && (!req
                 .source_url

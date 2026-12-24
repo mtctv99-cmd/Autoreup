@@ -137,7 +137,12 @@ def scan_space_list(url: str, cookie: str) -> list[dict[str, Any]]:
                     "sort_reverse": "false",
                 }
             )
-            payload = fetch_json(f"{endpoint}?{params}", cookie)
+            try:
+                payload = fetch_json(f"{endpoint}?{params}", cookie)
+            except RuntimeError as exc:
+                if "HTTP 404" in str(exc):
+                    break
+                raise
             if payload.get("code") != 0:
                 break
             data = payload.get("data") or {}

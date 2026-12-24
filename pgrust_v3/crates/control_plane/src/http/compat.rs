@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use super::{ApiError, AppState};
 use crate::{
     models::{
-        ActivateConfigRequest, CancelJobRequest, ConfigSnapshot, CreateJobRequest,
+        ActivateConfigRequest, CancelJobRequest, ConfigSnapshot, CreateJobRequest, DrainRequest,
         PipelineSettings, RollbackRequest,
     },
     settings,
@@ -64,7 +64,7 @@ pub(super) struct V2CreateJobBody {
     source_url: String,
     #[serde(default)]
     title: String,
-    #[serde(default)]
+    #[serde(default, alias = "languages")]
     target_languages: Option<Vec<String>>,
     #[serde(default)]
     num_chunks: Option<u32>,
@@ -72,6 +72,8 @@ pub(super) struct V2CreateJobBody {
     priority_boost: i32,
     #[serde(default)]
     workflow_mode: Option<crate::models::WorkflowMode>,
+    #[serde(default, alias = "video_type", alias = "content_type")]
+    download_type: Option<String>,
     #[serde(default)]
     source_id: Option<String>,
     #[serde(default)]
@@ -140,34 +142,128 @@ fn validate_channels(values: Option<Vec<String>>) -> Result<Vec<String>, StoreEr
     Ok(channels)
 }
 
+fn normalize_languages_opt(values: Option<Vec<String>>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for raw in values.unwrap_or_default() {
+        let lang = raw.trim().to_ascii_lowercase();
+        if !lang.is_empty() && seen.insert(lang.clone()) {
+            out.push(lang);
+        }
+    }
+    out
+}
+
+async fn resolve_target_languages(
+    state: &AppState,
+    explicit: Option<Vec<String>>,
+    target_channels: &[String],
+) -> Result<Vec<String>, StoreError> {
+    let normalized = normalize_languages_opt(explicit);
+    if !normalized.is_empty() {
+        return Ok(normalized);
+    }
+    if !target_channels.is_empty() {
+        let profiles = state.store.list_browser_profiles().await?;
+        let wanted: HashSet<&str> = target_channels.iter().map(String::as_str).collect();
+        let mut langs = std::collections::BTreeSet::new();
+        for profile in profiles {
+            let pid = profile_str(&profile, "profile_id")
+                .or_else(|| profile_str(&profile, "id"))
+                .unwrap_or("");
+            if wanted.contains(pid) {
+                if let Some(lang) = profile_str(&profile, "language") {
+                    let lower = lang.to_ascii_lowercase();
+                    if !lower.is_empty() {
+                        langs.insert(lower);
+                    }
+                }
+            }
+        }
+        if !langs.is_empty() {
+            return Ok(langs.into_iter().collect());
+        }
+    }
+    Ok(vec!["vi".to_string()])
+}
+
 pub(super) async fn v2_create_job(
     State(state): State<AppState>,
     Json(body): Json<V2CreateJobBody>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let source_url = body.source_url.trim().to_string();
+    let intro_trim_seconds = validate_intro_trim(body.intro_trim_seconds)?;
+    let target_channels = validate_channels(body.target_channels)?;
+    let target_languages =
+        resolve_target_languages(&state, body.target_languages, &target_channels).await?;
+    let voice_id = trim_opt(body.voice_id, "voice_id", 128)?;
+    let render_profile_id = trim_opt(body.render_profile_id, "render_profile_id", 128)?;
+    let kind = body
+        .download_type
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "video".into());
+
+    if kind == "short_film" || kind == "playlist" {
+        let wf = body
+            .workflow_mode
+            .unwrap_or(crate::models::WorkflowMode::TtsDubbed);
+        let source_req = json!({
+            "url": source_url,
+            "name": body.title.trim(),
+            "target_channels": target_channels,
+            "target_languages": target_languages,
+            "voice_id": voice_id,
+            "render_profile_id": render_profile_id,
+            "intro_trim_seconds": intro_trim_seconds,
+            "series_title_reuse": body.series_title_reuse,
+            "workflow_mode": wf,
+            "num_chunks": body.num_chunks.unwrap_or(0),
+        });
+        let created = state.store.compat_source_create(&kind, &source_req).await?;
+        state.notify_work();
+        let id = created["id"].as_str().unwrap_or("").to_string();
+        let mut data = created;
+        if let Some(obj) = data.as_object_mut() {
+            obj.insert("job_id".into(), json!(id));
+            obj.insert("source_id".into(), json!(id));
+            obj.insert("download_type".into(), json!(kind));
+        }
+        return Ok((StatusCode::CREATED, v2_ok(data)));
+    }
+    if kind != "video" && kind != "single" {
+        return Err(StoreError::InvalidInput(format!(
+            "invalid download_type '{kind}' (expected video, playlist, or short_film)"
+        ))
+        .into());
+    }
+
+    let is_remote = source_url.starts_with("http://") || source_url.starts_with("https://");
+    let workflow_mode = body
+        .workflow_mode
+        .or_else(|| is_remote.then_some(crate::models::WorkflowMode::TtsDubbed));
     let job_id = body
         .job_id
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| format!("ui_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
     let req = CreateJobRequest {
         job_id,
-        source_url: body.source_url,
+        source_url,
         title: body.title,
-        target_languages: body
-            .target_languages
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| vec!["vi".to_string()]),
+        target_languages,
         num_chunks: body.num_chunks.filter(|&n| n > 0).unwrap_or(1),
         priority_boost: body.priority_boost,
-        workflow_mode: body.workflow_mode,
+        workflow_mode,
         source_id: trim_opt(body.source_id, "source_id", 128)?,
-        voice_id: trim_opt(body.voice_id, "voice_id", 128)?,
-        target_channels: validate_channels(body.target_channels)?,
+        voice_id,
+        target_channels,
         series_key: trim_opt(body.series_key, "series_key", 128)?,
         episode_number: body.episode_number,
         subtitle_policy: trim_opt(body.subtitle_policy, "subtitle_policy", 64)?,
-        render_profile_id: trim_opt(body.render_profile_id, "render_profile_id", 128)?,
+        render_profile_id,
         series_title_reuse: body.series_title_reuse,
-        intro_trim_seconds: validate_intro_trim(body.intro_trim_seconds)?,
+        intro_trim_seconds,
     };
     let view = state.store.intake_local_job(req).await?;
     state.notify_work();
@@ -934,13 +1030,157 @@ pub(super) async fn v2_worker_control(
     )
 }
 
-pub(super) async fn v2_system_control(Path(action): Path<String>) -> Response {
-    control_not_implemented("all", &action, None)
+pub(super) async fn v2_system_control(
+    State(state): State<AppState>,
+    Path(action): Path<String>,
+) -> Result<Response, ApiError> {
+    let key = format!("ui-control-{}-{}", action, chrono_fallback_iso());
+    match action.to_ascii_lowercase().as_str() {
+        "pause" | "drain" => {
+            let res = state
+                .store
+                .set_drain(DrainRequest {
+                    idempotency_key: key,
+                    job_id: None,
+                    drain: true,
+                    reason: "ui_system_control".into(),
+                })
+                .await?;
+            Ok((
+                StatusCode::OK,
+                v2_ok(json!({ "action": "drain", "draining": true, "result": res })),
+            )
+                .into_response())
+        }
+        "resume" | "unpause" | "start" => {
+            let res = state
+                .store
+                .set_drain(DrainRequest {
+                    idempotency_key: key,
+                    job_id: None,
+                    drain: false,
+                    reason: "ui_system_control".into(),
+                })
+                .await?;
+            state.notify_work();
+            Ok((
+                StatusCode::OK,
+                v2_ok(json!({ "action": "resume", "draining": false, "result": res })),
+            )
+                .into_response())
+        }
+        "heal" | "reap" => {
+            let summary = state.store.doctor_heal(false, 3600, false).await?;
+            if summary["reaped_leases"].as_u64().unwrap_or(0) > 0
+                || !summary["rescued_jobs"].as_array().is_none_or(Vec::is_empty)
+            {
+                state.notify_work();
+            }
+            Ok((
+                StatusCode::OK,
+                v2_ok(json!({ "action": "heal", "doctor": summary })),
+            )
+                .into_response())
+        }
+        _ => Ok(control_not_implemented("all", &action, None)),
+    }
 }
 
 #[derive(Deserialize)]
 pub(super) struct LogsQuery {
     limit: Option<usize>,
+    source: Option<String>,
+}
+
+fn log_source_file(source: &str) -> Option<&'static str> {
+    match source {
+        "control_plane" => Some("control_plane.log"),
+        "render-1" | "worker-1" => Some("worker-1.log"),
+        "render-2" | "worker-2" => Some("worker-2.log"),
+        "download" | "download-worker" => Some("download-worker.log"),
+        "discovery" => Some("discovery.log"),
+        "browser" | "browser-tool" => Some("browser-tool.log"),
+        "ui" => Some("ui.log"),
+        "doctor_heal" => Some("doctor_heal.log"),
+        "backup" => Some("backup.log"),
+        _ => None,
+    }
+}
+
+fn redact_log_line(line: &str) -> String {
+    let mut out = line.to_string();
+    for marker in [
+        "Bearer ",
+        "api_key=",
+        "token=",
+        "SESSDATA=",
+        "bili_jct=",
+        "password=",
+        "secret=",
+    ] {
+        if let Some(pos) = out.find(marker) {
+            let start = pos + marker.len();
+            let end = out[start..]
+                .find(|c: char| c.is_whitespace() || c == ';' || c == '&' || c == '"' || c == '\'')
+                .map(|off| start + off)
+                .unwrap_or(out.len());
+            if end > start {
+                out.replace_range(start..end, "[REDACTED]");
+            }
+        }
+    }
+    out
+}
+
+fn read_log_tail(file_name: &str, limit: usize) -> Result<Vec<Value>, StoreError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let root = std::env::var("PGRUST_DEPLOY_ROOT")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let path = root.join("logs").join(file_name);
+    let mut file = std::fs::File::open(&path)
+        .map_err(|e| StoreError::NotFound(format!("log {file_name}: {e}")))?;
+    let len = file
+        .metadata()
+        .map_err(|e| StoreError::Unavailable(format!("log metadata: {e}")))?
+        .len();
+    const MAX_TAIL_BYTES: u64 = 65_536;
+    if len > MAX_TAIL_BYTES {
+        file.seek(SeekFrom::End(-(MAX_TAIL_BYTES as i64)))
+            .map_err(|e| StoreError::Unavailable(format!("log seek: {e}")))?;
+    }
+    let mut buf = Vec::new();
+    file.read_to_end(&mut buf)
+        .map_err(|e| StoreError::Unavailable(format!("log read: {e}")))?;
+    let text = String::from_utf8_lossy(&buf);
+    let mut lines: Vec<&str> = text.lines().collect();
+    if len > MAX_TAIL_BYTES && !lines.is_empty() {
+        lines.remove(0);
+    }
+    let start = lines.len().saturating_sub(limit);
+    let entries = lines[start..]
+        .iter()
+        .map(|line| {
+            let clean = redact_log_line(line);
+            let level = if clean.contains("ERROR") || clean.contains("PANIC") {
+                "ERROR"
+            } else if clean.contains("WARN") {
+                "WARN"
+            } else {
+                "INFO"
+            };
+            json!({
+                "timestamp": null,
+                "level": level,
+                "source": file_name,
+                "message": clean,
+            })
+        })
+        .collect();
+    Ok(entries)
 }
 
 pub(super) async fn v2_system_logs(
@@ -948,6 +1188,17 @@ pub(super) async fn v2_system_logs(
     Query(q): Query<LogsQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     let limit = q.limit.unwrap_or(50).clamp(1, 200);
+    let source = q.source.as_deref().unwrap_or("actions").trim();
+    if !source.is_empty() && source != "actions" {
+        let Some(file_name) = log_source_file(source) else {
+            return Err(StoreError::InvalidInput(format!("unknown log source: {source}")).into());
+        };
+        let entries = read_log_tail(file_name, limit)?;
+        return Ok((
+            StatusCode::OK,
+            v2_ok(json!({ "source": source, "logs": entries })),
+        ));
+    }
     let actions = state.store.list_agent_actions(limit).await?;
     let entries: Vec<Value> = actions
         .into_iter()
@@ -955,11 +1206,15 @@ pub(super) async fn v2_system_logs(
             json!({
                 "timestamp": chrono_fallback_iso(),
                 "level": "INFO",
+                "source": "actions",
                 "message": format!("{} ({}): {}", a.action_type, a.idempotency_key, a.detail),
             })
         })
         .collect();
-    Ok((StatusCode::OK, v2_ok(json!({ "logs": entries }))))
+    Ok((
+        StatusCode::OK,
+        v2_ok(json!({ "source": "actions", "logs": entries })),
+    ))
 }
 
 fn chrono_fallback_iso() -> u64 {
@@ -981,18 +1236,118 @@ pub(super) async fn v2_hardware_metrics(
 ) -> Result<impl IntoResponse, ApiError> {
     let health = state.store.health().await?;
     let (cpu_pct, ram_pct, used_gb, total_gb) = read_host_metrics();
+    let gpus = read_gpu_metrics();
+    let disks = read_disk_metrics();
     Ok((
         StatusCode::OK,
         v2_ok(json!({
             "cpu": { "percent": cpu_pct, "temp": null },
             "ram": { "percent": ram_pct, "used_gb": used_gb, "total_gb": total_gb },
-            "disks": [],
-            "gpus": [],
+            "disks": disks,
+            "gpus": gpus,
             "gpu_slots_total": health.gpu_slots_total,
             "gpu_slots_busy": health.gpu_slots_busy,
             "active_jobs": health.active_jobs,
         })),
     ))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_nvidia_smi_csv(raw: &str) -> Vec<Value> {
+    raw.lines()
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.split(',').map(str::trim).collect();
+            if cols.len() < 6 {
+                return None;
+            }
+            let index = cols[0].parse::<u32>().ok()?;
+            let util = cols[2].parse::<f64>().unwrap_or(0.0);
+            let mem_used = cols[3].parse::<u64>().unwrap_or(0);
+            let mem_total = cols[4].parse::<u64>().unwrap_or(0);
+            let temp = cols[5].parse::<f64>().ok();
+            Some(json!({
+                "index": index,
+                "name": cols[1],
+                "utilization": util,
+                "memory_used_mb": mem_used,
+                "memory_total_mb": mem_total,
+                "temp_c": temp,
+            }))
+        })
+        .collect()
+}
+
+fn read_gpu_metrics() -> Vec<Value> {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = std::process::Command::new("nvidia-smi")
+            .args([
+                "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ])
+            .output()
+        {
+            if out.status.success() {
+                return parse_nvidia_smi_csv(&String::from_utf8_lossy(&out.stdout));
+            }
+        }
+    }
+    Vec::new()
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_df_pb1(raw: &str) -> Vec<Value> {
+    let mut seen_mounts = HashSet::new();
+    let mut disks = Vec::new();
+    for line in raw.lines().skip(1) {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 6 {
+            continue;
+        }
+        let mount = cols[5];
+        if !seen_mounts.insert(mount.to_string()) {
+            continue;
+        }
+        let total_b = cols[1].parse::<f64>().unwrap_or(0.0);
+        let used_b = cols[2].parse::<f64>().unwrap_or(0.0);
+        let avail_b = cols[3].parse::<f64>().unwrap_or(0.0);
+        if total_b <= 0.0 {
+            continue;
+        }
+        const GIB: f64 = 1_073_741_824.0;
+        let round1 = |v: f64| (v * 10.0).round() / 10.0;
+        disks.push(json!({
+            "mount": mount,
+            "total_gb": round1(total_b / GIB),
+            "used_gb": round1(used_b / GIB),
+            "free_gb": round1(avail_b / GIB),
+            "percent": ((used_b / total_b) * 100.0).round(),
+        }));
+    }
+    disks
+}
+
+fn read_disk_metrics() -> Vec<Value> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut paths = vec!["/".to_string()];
+        if let Ok(art) = std::env::var("PGRUST_ARTIFACT_ROOT") {
+            let trimmed = art.trim();
+            if !trimmed.is_empty() && std::path::Path::new(trimmed).exists() {
+                paths.push(trimmed.to_string());
+            }
+        }
+        if let Ok(out) = std::process::Command::new("df")
+            .arg("-PB1")
+            .args(&paths)
+            .output()
+        {
+            if out.status.success() {
+                return parse_df_pb1(&String::from_utf8_lossy(&out.stdout));
+            }
+        }
+    }
+    Vec::new()
 }
 
 fn read_host_metrics() -> (f64, f64, f64, f64) {
@@ -1193,6 +1548,7 @@ pub(super) async fn v2_activate_settings(
     for (key, value) in incoming {
         obj.insert(key, value);
     }
+    settings::strip_derived_settings_keys(&mut merged);
     settings::scrub_secrets(&mut merged);
     let parsed = serde_json::from_value::<PipelineSettings>(merged)
         .map_err(|e| StoreError::InvalidInput(format!("invalid settings: {e}")))?;
@@ -1464,14 +1820,44 @@ pub(super) async fn v2_upload_queue_entries(
     Ok((StatusCode::OK, Json(json!({ "entries": entries }))))
 }
 
+#[derive(Deserialize, Default)]
+pub(super) struct BrowserProfilesQuery {
+    #[serde(rename = "type")]
+    profile_type: Option<String>,
+    platform: Option<String>,
+}
+
 pub(super) async fn v2_profiles_browser(
     State(state): State<AppState>,
+    Query(q): Query<BrowserProfilesQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let type_filter = q
+        .profile_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+    let platform_filter = q
+        .platform
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_lowercase);
+
     let profiles: Vec<Value> = state
         .store
         .list_browser_profiles()
         .await?
         .into_iter()
+        .filter(|p| {
+            let ptype = p["profile_type"]
+                .as_str()
+                .unwrap_or("upload")
+                .to_ascii_lowercase();
+            let plat = p["platform"].as_str().unwrap_or("").to_ascii_lowercase();
+            type_filter.as_ref().is_none_or(|t| &ptype == t)
+                && platform_filter.as_ref().is_none_or(|pl| &plat == pl)
+        })
         .map(|mut p| {
             if let Some(obj) = p.as_object_mut() {
                 if let Some(id) = obj.get("profile_id").cloned() {
@@ -1505,9 +1891,13 @@ fn browser_tool_base_url() -> String {
         .unwrap_or_else(|| "http://127.0.0.1:18092".into())
 }
 
-async fn browser_tool_post(path: &str, body: &Value) -> Result<(u16, Value), StoreError> {
+async fn browser_tool_post_timeout(
+    path: &str,
+    body: &Value,
+    timeout_secs: u64,
+) -> Result<(u16, Value), StoreError> {
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(timeout_secs))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| StoreError::Unavailable(format!("browser tool client: {e}")))?;
@@ -1521,6 +1911,10 @@ async fn browser_tool_post(path: &str, body: &Value) -> Result<(u16, Value), Sto
     let status = resp.status().as_u16();
     let parsed: Value = resp.json().await.unwrap_or_else(|_| json!({}));
     Ok((status, parsed))
+}
+
+async fn browser_tool_post(path: &str, body: &Value) -> Result<(u16, Value), StoreError> {
+    browser_tool_post_timeout(path, body, 20).await
 }
 
 fn profile_str<'a>(profile: &'a Value, key: &str) -> Option<&'a str> {
@@ -1644,6 +2038,21 @@ pub(super) async fn v2_browser_profile_status(
     if status >= 400 {
         return Ok(tool_error_response(status, &body));
     }
+    let valid = body
+        .get("cookies_valid")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let state_str = body
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or(if valid { "healthy" } else { "login_required" });
+    let _ = state
+        .store
+        .compat_browser_profile_upsert(
+            Some(&profile_id),
+            &json!({ "session_status": state_str, "cookies_valid": valid }),
+        )
+        .await;
     Ok((StatusCode::OK, v2_ok(body)).into_response())
 }
 
@@ -1760,6 +2169,13 @@ pub(super) async fn v2_browser_profile_facebook_readiness(
         .get("status")
         .and_then(Value::as_str)
         .unwrap_or(if logged_in { "healthy" } else { "login_required" });
+    let _ = state
+        .store
+        .compat_browser_profile_upsert(
+            Some(&profile_id),
+            &json!({ "session_status": state_str, "cookies_valid": logged_in }),
+        )
+        .await;
     Ok((
         StatusCode::OK,
         Json(json!({
@@ -1768,6 +2184,225 @@ pub(super) async fn v2_browser_profile_facebook_readiness(
             "logged_in": logged_in,
             "status": state_str,
         })),
+    )
+        .into_response())
+}
+
+fn require_facebook_login_profile(profile: &Value) -> Option<Response> {
+    let platform = profile_str(profile, "platform").unwrap_or("");
+    if !platform.eq_ignore_ascii_case("facebook") {
+        let msg = "Profile này không phải Facebook profile.";
+        return Some(
+            (
+                StatusCode::BAD_REQUEST,
+                Json(json!({
+                    "success": false,
+                    "data": { "status": "unsupported_platform", "message": msg, "pages": [] },
+                    "detail": msg,
+                    "message": msg,
+                })),
+            )
+                .into_response(),
+        );
+    }
+    if let Some(role) = profile_str(profile, "facebook_role") {
+        if !role.eq_ignore_ascii_case("login") {
+            let msg = "Chỉ thao tác Page từ Facebook login identity profile.";
+            return Some(
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({
+                        "success": false,
+                        "data": { "status": "login_identity_required", "message": msg, "pages": [] },
+                        "detail": msg,
+                        "message": msg,
+                    })),
+                )
+                    .into_response(),
+            );
+        }
+    }
+    None
+}
+
+fn normalize_facebook_page_candidates(raw: &[Value]) -> Vec<(String, String, String, String)> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in raw {
+        let name = item
+            .get("page_name")
+            .or_else(|| item.get("name"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        let url = item
+            .get("page_url")
+            .or_else(|| item.get("url"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        let explicit_id = item
+            .get("page_id")
+            .or_else(|| item.get("page_target"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        let page_id = if !explicit_id.is_empty() {
+            explicit_id.to_string()
+        } else if let Some(pos) = url.find("id=") {
+            url[pos + 3..]
+                .split('&')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        } else {
+            url.trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .to_string()
+        };
+        let target: String = page_id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            .take(96)
+            .collect();
+        if name.is_empty() || target.is_empty() || !seen.insert(target.clone()) {
+            continue;
+        }
+        let clean_url = if url.starts_with("http") {
+            url.to_string()
+        } else {
+            format!("https://www.facebook.com/{target}")
+        };
+        out.push((target.clone(), target, name.to_string(), clean_url));
+    }
+    out
+}
+
+pub(super) async fn v2_browser_profile_facebook_pages_scan(
+    State(state): State<AppState>,
+    Path(profile_id): Path<String>,
+) -> Result<Response, ApiError> {
+    let profile = browser_profile_or_404(&state, &profile_id).await?;
+    if let Some(err_resp) = require_facebook_login_profile(&profile) {
+        return Ok(err_resp);
+    }
+    let desc = browser_profile_descriptor(&profile_id, &profile);
+    let (status, body) = browser_tool_post_timeout("/facebook-pages/scan", &desc, 90).await?;
+    if status >= 400 {
+        return Ok(tool_error_response(status, &body));
+    }
+    let raw_pages = body
+        .get("pages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let pages: Vec<Value> = normalize_facebook_page_candidates(&raw_pages)
+        .into_iter()
+        .map(|(target, pid, name, url)| {
+            json!({
+                "page_target": target,
+                "page_id": pid,
+                "page_name": name,
+                "page_url": url,
+            })
+        })
+        .collect();
+    let scan_status = body
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or(if pages.is_empty() {
+            "no_pages_found"
+        } else {
+            "pages_found"
+        });
+    let ok = !pages.is_empty();
+    let msg = body
+        .get("message")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if ok {
+                format!("Tìm thấy {} Facebook Page.", pages.len())
+            } else {
+                "Không tìm thấy Page. Hãy đăng nhập Facebook, đóng cửa sổ trình duyệt rồi scan lại."
+                    .into()
+            }
+        });
+    Ok((
+        StatusCode::OK,
+        Json(json!({
+            "success": ok,
+            "data": { "status": scan_status, "message": msg, "pages": pages },
+            "pages": pages,
+            "status": scan_status,
+            "message": msg,
+        })),
+    )
+        .into_response())
+}
+
+pub(super) async fn v2_browser_profile_facebook_pages_save(
+    State(state): State<AppState>,
+    Path(profile_id): Path<String>,
+    Json(req): Json<Value>,
+) -> Result<Response, ApiError> {
+    let profile = browser_profile_or_404(&state, &profile_id).await?;
+    if let Some(err_resp) = require_facebook_login_profile(&profile) {
+        return Ok(err_resp);
+    }
+    let raw_pages = req
+        .get("pages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let normalized = normalize_facebook_page_candidates(&raw_pages);
+    if normalized.is_empty() {
+        let msg = "Danh sách pages rỗng hoặc không hợp lệ. Quét Pages trước.";
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "success": false, "detail": msg, "message": msg })),
+        )
+            .into_response());
+    }
+    let mut saved = Vec::new();
+    for (page_target, page_id, page_name, page_url) in normalized {
+        let payload = json!({
+            "id": page_target,
+            "profile_id": page_target,
+            "name": page_name,
+            "platform": "facebook",
+            "type": "upload",
+            "facebook_role": "page",
+            "parent_profile_id": profile_id,
+            "page_target": page_target,
+            "page_id": page_id,
+            "page_name": page_name,
+            "page_url": page_url,
+            "profile_path": format!("data/browser_profiles/{page_target}"),
+            "fanpage_ready": true,
+            "has_cookies": true,
+            "cookies_valid": true,
+            "session_status": "healthy",
+        });
+        state
+            .store
+            .compat_browser_profile_upsert(Some(&page_target), &payload)
+            .await?;
+        saved.push(json!({
+            "id": page_target,
+            "page_id": page_id,
+            "page_name": page_name,
+            "page_url": page_url,
+            "page_target": page_target,
+        }));
+    }
+    let msg = format!("Đã lưu {} Facebook Page.", saved.len());
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "success": true, "message": msg, "data": { "saved": saved } })),
     )
         .into_response())
 }
@@ -2153,5 +2788,50 @@ mod worker_inventory_tests {
         assert_eq!(tool_status(0, 2), "down");
         assert_eq!(tool_status(1, 2), "degraded");
         assert_eq!(tool_status(2, 2), "ok");
+    }
+
+    #[test]
+    fn parse_gpu_and_df_metrics() {
+        let gpus = parse_nvidia_smi_csv(
+            "0, NVIDIA GeForce RTX 3080, 12, 4402, 10240, 58\n\
+             1, NVIDIA GeForce RTX 3060 Ti, 0, 5485, 8192, 48\n",
+        );
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus[0]["index"], 0);
+        assert_eq!(gpus[0]["memory_used_mb"], 4402);
+        assert_eq!(gpus[1]["temp_c"], 48.0);
+
+        let df = parse_df_pb1(
+            "Filesystem 1B-blocks Used Available Capacity Mounted on\n\
+             /dev/nvme0n1p2 502511333376 364000000000 112000000000 77% /\n\
+             /dev/nvme1n1p2 1006097723392 435939180544 519691042816 46% /media/reup/Data_sv4\n\
+             /dev/nvme1n1p2 1006097723392 435939180544 519691042816 46% /media/reup/Data_sv4\n",
+        );
+        assert_eq!(df.len(), 2);
+        assert_eq!(df[0]["mount"], "/");
+        assert_eq!(df[1]["mount"], "/media/reup/Data_sv4");
+    }
+
+    #[test]
+    fn log_redaction_and_facebook_page_normalize() {
+        assert_eq!(
+            redact_log_line("GET /api Authorization: Bearer secret123 ok"),
+            "GET /api Authorization: Bearer [REDACTED] ok"
+        );
+        assert_eq!(
+            redact_log_line("cookie SESSDATA=abc123; bili_jct=xyz789; done"),
+            "cookie SESSDATA=[REDACTED]; bili_jct=[REDACTED]; done"
+        );
+        assert!(log_source_file("../../etc/passwd").is_none());
+        assert_eq!(log_source_file("render-1"), Some("worker-1.log"));
+
+        let pages = normalize_facebook_page_candidates(&[
+            json!({"name": "Page A", "url": "https://www.facebook.com/profile.php?id=123456&ref=abc"}),
+            json!({"name": "Dup", "url": "https://www.facebook.com/profile.php?id=123456"}),
+            json!({"page_name": "Page B", "page_url": "https://www.facebook.com/pages/MyPage/98765/"}),
+        ]);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].0, "123456");
+        assert_eq!(pages[1].0, "98765");
     }
 }

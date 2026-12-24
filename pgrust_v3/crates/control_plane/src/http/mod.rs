@@ -213,6 +213,14 @@ pub fn build_router(state: AppState) -> Router {
             post(compat::v2_browser_profile_facebook_readiness),
         )
         .route(
+            "/api/profiles/browser/{profile_id}/facebook-pages/scan",
+            post(compat::v2_browser_profile_facebook_pages_scan),
+        )
+        .route(
+            "/api/profiles/browser/{profile_id}/facebook-pages/save",
+            post(compat::v2_browser_profile_facebook_pages_save),
+        )
+        .route(
             "/api/providers",
             get(compat::v2_providers_list).post(compat::v2_provider_create),
         )

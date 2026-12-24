@@ -10,6 +10,43 @@ const SECRET_KEYS: &[&str] = &[
     "refresh_token",
 ];
 
+const DERIVED_SETTINGS_KEYS: &[&str] = &[
+    "translation_tiers",
+    "translate_tier_configs",
+    "metadata_tier_configs",
+    "ai_providers",
+    "providers",
+];
+
+const DERIVED_WORKER_KEYS: &[&str] = &[
+    "SHARED_TIER_CONFIGS",
+    "TRANSLATE_TIER_CONFIGS",
+    "METADATA_TIER_CONFIGS",
+];
+
+/// Drop view-only aliases injected by `hydrate_settings_view` so `config_versions`
+/// stores only canonical keys (`shared_tier_configs`, `defaults`, etc.).
+pub(crate) fn strip_derived_settings_keys(value: &mut Value) {
+    let Some(obj) = value.as_object_mut() else {
+        return;
+    };
+    for key in DERIVED_SETTINGS_KEYS {
+        obj.remove(*key);
+    }
+    let remove_workers = match obj.get_mut("workers").and_then(Value::as_object_mut) {
+        Some(workers) => {
+            for key in DERIVED_WORKER_KEYS {
+                workers.remove(*key);
+            }
+            workers.is_empty()
+        }
+        None => false,
+    };
+    if remove_workers {
+        obj.remove("workers");
+    }
+}
+
 pub(crate) fn env_lookup(name: &str) -> Option<String> {
     std::env::var(name)
         .ok()
@@ -513,5 +550,40 @@ mod tests {
         assert_eq!(tiers[1]["enabled"], false);
         assert!(tiers[1].get("provider_id").is_none());
         assert_eq!(view["workers"]["SHARED_TIER_CONFIGS"], json!(tiers));
+    }
+
+    #[test]
+    fn strip_derived_settings_keys_drops_aliases_and_keeps_custom_workers() {
+        let mut only_derived = json!({
+            "stt_profile": "funasr_local",
+            "shared_tier_configs": [{"model": "m1"}],
+            "translation_tiers": [{"model": "dup"}],
+            "translate_tier_configs": [{"model": "dup"}],
+            "metadata_tier_configs": [{"model": "dup"}],
+            "ai_providers": [{"id": "1"}],
+            "providers": [{"id": "1"}],
+            "workers": {
+                "SHARED_TIER_CONFIGS": [{"model": "dup"}],
+                "TRANSLATE_TIER_CONFIGS": [{"model": "dup"}],
+                "METADATA_TIER_CONFIGS": [{"model": "dup"}]
+            }
+        });
+        strip_derived_settings_keys(&mut only_derived);
+        assert_eq!(only_derived["shared_tier_configs"][0]["model"], "m1");
+        assert!(only_derived.get("translation_tiers").is_none());
+        assert!(only_derived.get("translate_tier_configs").is_none());
+        assert!(only_derived.get("metadata_tier_configs").is_none());
+        assert!(only_derived.get("ai_providers").is_none());
+        assert!(only_derived.get("providers").is_none());
+        assert!(only_derived.get("workers").is_none());
+
+        let mut with_custom = json!({
+            "workers": {
+                "SHARED_TIER_CONFIGS": [{"model": "dup"}],
+                "custom_flag": true
+            }
+        });
+        strip_derived_settings_keys(&mut with_custom);
+        assert_eq!(with_custom["workers"], json!({"custom_flag": true}));
     }
 }

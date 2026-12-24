@@ -995,7 +995,17 @@ async fn v2_settings_api_accepts_ui_payload_preserves_extra_and_scrubs_secrets()
                 "batch_size": 100,
                 "api_key": "sk-live-secret",
                 "base_url": "https://gateway.example/v1"
-            }]
+            }],
+            "translation_tiers": [{"model": "stale-dup"}],
+            "translate_tier_configs": [{"model": "stale-dup"}],
+            "metadata_tier_configs": [{"model": "stale-dup"}],
+            "ai_providers": [{"id": "999", "name": "stale-dup"}],
+            "providers": [{"id": "999", "name": "stale-dup"}],
+            "workers": {
+                "SHARED_TIER_CONFIGS": [{"model": "stale-dup"}],
+                "TRANSLATE_TIER_CONFIGS": [{"model": "stale-dup"}],
+                "METADATA_TIER_CONFIGS": [{"model": "stale-dup"}]
+            }
         },
         "actor": "admin_ui",
         "reason": "Update translation tiers"
@@ -1038,6 +1048,19 @@ async fn v2_settings_api_accepts_ui_payload_preserves_extra_and_scrubs_secrets()
     assert!(raw_snapshot["settings"]["shared_tier_configs"][0]
         .get("api_key")
         .is_none());
+    for derived_key in [
+        "translation_tiers",
+        "translate_tier_configs",
+        "metadata_tier_configs",
+        "ai_providers",
+        "providers",
+        "workers",
+    ] {
+        assert!(
+            raw_snapshot["settings"].get(derived_key).is_none(),
+            "derived key {derived_key} must not persist in config_versions"
+        );
+    }
     assert!(!raw_snapshot.to_string().contains("sk-live-secret"));
 
     let (st, stale) = send_json(

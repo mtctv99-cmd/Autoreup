@@ -521,6 +521,79 @@ class BrowserToolState:
             "running": bool(find_running_pids(profile_dir)),
         }
 
+    def scan_facebook_pages(self, profile_path: str, profile_id: str, requested_by: str) -> dict[str, Any]:
+        profile_dir, owner = self.resolve_profile(profile_path, profile_id)
+        with self.lock:
+            self._prune()
+            err = self._lease_check(owner, requested_by or "api")
+            if err:
+                raise RuntimeError(err)
+        if find_running_pids(profile_dir):
+            raise RuntimeError("profile busy: close browser window before scanning pages")
+        db = cookie_db_path(profile_dir)
+        if not is_cookie_db_valid(db, "facebook"):
+            return {"status": "login_required", "pages": [], "message": "Facebook profile chưa đăng nhập."}
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            raise RuntimeError("playwright not installed") from exc
+
+        skip_names = {
+            "Tạo Trang", "Lời mời", "Trang thích", "Xem thêm", "Cài đặt", "Trợ giúp",
+            "Đăng xuất", "Tìm kiếm Trang", "Trang của bạn", "Trang", "Khám phá",
+            "Trang đã thích", "Tạo Trang mới",
+        }
+
+        def normalize_url(href: str) -> str | None:
+            raw = (href or "").strip()
+            if not raw or "facebook.com" not in raw:
+                return None
+            if "/pages/" not in raw and "profile.php?id=" not in raw:
+                return None
+            url = ("https://www.facebook.com" + raw) if raw.startswith("/") else raw
+            url = url.replace("mbasic.facebook.com", "www.facebook.com").replace("m.facebook.com", "www.facebook.com")
+            if "?" in url:
+                if "profile.php" in url:
+                    base, qs = url.split("?", 1)
+                    id_parts = [p for p in qs.split("&") if p.startswith("id=")]
+                    url = f"{base}?{id_parts[0]}" if id_parts else base
+                else:
+                    url = url.split("?", 1)[0]
+            return url.rstrip("/")
+
+        deduped: list[dict[str, str]] = []
+        seen: set[str] = set()
+        cleanup_stale_locks(profile_dir)
+        with sync_playwright() as p:
+            context = p.chromium.launch_persistent_context(
+                user_data_dir=str(profile_dir),
+                headless=True,
+                viewport={"width": 1280, "height": 720},
+                args=[COOKIE_BACKEND_ARG],
+            )
+            try:
+                page = context.pages[0] if context.pages else context.new_page()
+                page.goto("https://mbasic.facebook.com/pages/", wait_until="networkidle", timeout=25000)
+                if "login" in page.url:
+                    return {"status": "login_required", "pages": [], "message": "Facebook session hết hạn."}
+                for link in page.query_selector_all("a"):
+                    url = normalize_url(link.get_attribute("href") or "")
+                    name = (link.inner_text() or "").strip()
+                    if url and name and name not in skip_names and len(name) >= 2 and url not in seen:
+                        seen.add(url)
+                        deduped.append({"name": name, "url": url})
+                page.goto("https://www.facebook.com/pages/?category=your_pages", wait_until="networkidle", timeout=35000)
+                page.wait_for_timeout(3000)
+                for link in page.query_selector_all("div[role='main'] a[href], a[href*='/pages/']"):
+                    url = normalize_url(link.get_attribute("href") or "")
+                    name = (link.inner_text() or "").strip()
+                    if url and name and name not in skip_names and len(name) >= 2 and url not in seen:
+                        seen.add(url)
+                        deduped.append({"name": name, "url": url})
+            finally:
+                context.close()
+        return {"status": "pages_found" if deduped else "no_pages_found", "pages": deduped}
+
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
             self._prune()
@@ -628,6 +701,14 @@ def make_handler(state: BrowserToolState):
                     return
                 if path == "/readiness":
                     res = state.readiness(profile_path, profile_id, platform)
+                    self._json(HTTPStatus.OK, res)
+                    return
+                if path == "/facebook-pages/scan":
+                    res = state.scan_facebook_pages(
+                        profile_path,
+                        profile_id,
+                        str(body.get("requested_by") or "api"),
+                    )
                     self._json(HTTPStatus.OK, res)
                     return
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})

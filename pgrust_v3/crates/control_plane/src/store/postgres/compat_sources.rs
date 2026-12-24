@@ -315,20 +315,59 @@ impl PgStore {
                 "unknown source kind {kind}"
             )));
         }
-        let url = req
-            .get("url")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.len() <= 1024)
-            .ok_or_else(|| StoreError::InvalidInput("source url is required".into()))?;
-        let lower = url.to_ascii_lowercase();
-        if !(lower.starts_with("http://") || lower.starts_with("https://"))
-            || !(lower.contains("bilibili.com") || lower.contains("b23.tv"))
-        {
-            return Err(StoreError::InvalidInput(
-                "only Bilibili source URLs are supported".into(),
-            ));
+        let raw_urls: Vec<String> = req
+            .get("urls")
+            .and_then(Value::as_array)
+            .map(|vals| {
+                vals.iter()
+                    .filter_map(|v| v.as_str().map(str::trim))
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let is_manual_urls = !raw_urls.is_empty();
+        let mut manual_urls = Vec::new();
+        if is_manual_urls {
+            if raw_urls.len() > 200 {
+                return Err(StoreError::InvalidInput("too many episode urls (max 200)".into()));
+            }
+            let mut seen = std::collections::HashSet::new();
+            for candidate in raw_urls {
+                if candidate.len() > 1024 {
+                    return Err(StoreError::InvalidInput("episode url too long".into()));
+                }
+                let desc = discovery::classify_source(&candidate)
+                    .map_err(|e| StoreError::InvalidInput(e.to_string()))?;
+                if !matches!(desc.provider, discovery::SourceProvider::Bilibili) {
+                    return Err(StoreError::InvalidInput(
+                        "only Bilibili source URLs are supported".into(),
+                    ));
+                }
+                if seen.insert(candidate.clone()) {
+                    manual_urls.push(candidate);
+                }
+            }
         }
+        let url = if is_manual_urls {
+            manual_urls[0].clone()
+        } else {
+            let single = req
+                .get("url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= 1024)
+                .ok_or_else(|| StoreError::InvalidInput("source url is required".into()))?;
+            let desc = discovery::classify_source(single)
+                .map_err(|e| StoreError::InvalidInput(e.to_string()))?;
+            if !matches!(desc.provider, discovery::SourceProvider::Bilibili) {
+                return Err(StoreError::InvalidInput(
+                    "only Bilibili source URLs are supported".into(),
+                ));
+            }
+            single.to_string()
+        };
+        let url = url.as_str();
         let prefix = if kind == "short_film" { "sf" } else { "pl" };
         let id = format!("{prefix}-{}", &Uuid::new_v4().simple().to_string()[..12]);
         let name = req
@@ -369,11 +408,20 @@ impl PgStore {
                     .collect()
             })
             .unwrap_or_default();
-        let intro_trim_seconds = req
-            .get("intro_trim_seconds")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-            .max(0.0);
+        let intro_trim_seconds = match req.get("intro_trim_seconds") {
+            None | Some(Value::Null) => 0.0,
+            Some(v) => {
+                let trim = v.as_f64().ok_or_else(|| {
+                    StoreError::InvalidInput("invalid intro_trim_seconds".into())
+                })?;
+                if !trim.is_finite() || !(0.0..=86_400.0).contains(&trim) {
+                    return Err(StoreError::InvalidInput(
+                        "invalid intro_trim_seconds (must be 0..=86400)".into(),
+                    ));
+                }
+                trim
+            }
+        };
         let voice_id = req
             .get("voice_id")
             .and_then(Value::as_str)
@@ -401,6 +449,7 @@ impl PgStore {
             .map_err(map_err)?;
             voice_id = found;
         }
+        let mut seen_langs = std::collections::HashSet::new();
         let mut target_languages: Vec<String> = req
             .get("target_languages")
             .and_then(Value::as_array)
@@ -413,6 +462,7 @@ impl PgStore {
                             && s.len() <= 24
                             && s.bytes()
                                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                            && seen_langs.insert(s.clone())
                     })
                     .collect()
             })
@@ -488,6 +538,20 @@ impl PgStore {
             "intro_trim_seconds": intro_trim_seconds,
             "name": name,
         });
+        let enabled = if is_manual_urls {
+            false
+        } else if kind == "short_film" {
+            true
+        } else {
+            active
+        };
+        let series_config = if is_manual_urls {
+            let mut cfg = series_config;
+            cfg["manual"] = json!(true);
+            cfg
+        } else {
+            series_config
+        };
         let mut tx = self.pool.begin().await.map_err(map_err)?;
         sqlx::query(
             "INSERT INTO series (series_key, title, content_type, subtitle_policy, config) \
@@ -500,7 +564,6 @@ impl PgStore {
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
-        let enabled = if kind == "short_film" { true } else { active };
         sqlx::query(
             "INSERT INTO discovery_cursors \
              (source_id, source_type, canonical_url, anchor_url, cursor_token, enabled, drip_interval_secs, next_scan_at, config) \
@@ -517,11 +580,65 @@ impl PgStore {
         .map_err(map_err)?;
         tx.commit().await.map_err(map_err)?;
 
+        let mut created_jobs = Vec::new();
+        if is_manual_urls {
+            let parsed_wf = match workflow_mode.as_str() {
+                "subtitle_only" => crate::WorkflowMode::SubtitleOnly,
+                "subtitle_translated" => crate::WorkflowMode::SubtitleTranslated,
+                "original_vocals" => crate::WorkflowMode::OriginalVocals,
+                _ => crate::WorkflowMode::TtsDubbed,
+            };
+            let series_title_reuse = req
+                .get("series_title_reuse")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            for (idx, ep_url) in manual_urls.iter().enumerate() {
+                let ep_num = (idx + 1) as i32;
+                let job_id = format!("sf_{}_{ep_num}", &Uuid::new_v4().simple().to_string()[..10]);
+                let job_req = crate::CreateJobRequest {
+                    job_id: job_id.clone(),
+                    source_url: ep_url.clone(),
+                    title: format!("{name} - Tập {ep_num}"),
+                    target_languages: target_languages.clone(),
+                    num_chunks: (num_chunks.max(1)) as u32,
+                    priority_boost: 0,
+                    workflow_mode: Some(parsed_wf),
+                    source_id: Some(id.clone()),
+                    voice_id: voice_id.clone(),
+                    target_channels: target_channels.clone(),
+                    series_key: Some(id.clone()),
+                    episode_number: Some(ep_num),
+                    subtitle_policy: Some("keep".into()),
+                    render_profile_id: Some(render_profile_id.clone()),
+                    series_title_reuse,
+                    intro_trim_seconds,
+                };
+                self.create(job_req, true).await?;
+                sqlx::query(
+                    "INSERT INTO discovery_items \
+                     (source_id, external_episode_id, episode_number, title, episode_url, subtitle_policy, status, job_id, payload) \
+                     VALUES ($1, $2, $3, $4, $5, 'keep', 'queued', $6, $7)",
+                )
+                .bind(&id)
+                .bind(format!("manual-{ep_num}"))
+                .bind(ep_num)
+                .bind(format!("Tập {ep_num}"))
+                .bind(ep_url)
+                .bind(&job_id)
+                .bind(sqlx::types::Json(json!({ "manual": true })))
+                .execute(&self.pool)
+                .await
+                .map_err(map_err)?;
+                created_jobs.push(job_id);
+            }
+        }
+
         Ok(json!({
             "id": id,
             "playlist_id": id,
             "name": name,
             "url": url,
+            "jobs_created": created_jobs,
             "message": if kind == "short_film" { "Short film created" } else { "Playlist created" },
         }))
     }

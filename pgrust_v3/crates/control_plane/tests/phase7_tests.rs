@@ -111,6 +111,51 @@ async fn t19_v2_api_compat_and_security_guards() {
     let v: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(v["data"]["job_id"], "v2_compat_job");
 
+    // UI AddJobPage remote video payload omits workflow_mode and sends download_type
+    let (st, raw) = call(
+        &app,
+        "POST",
+        "/api/v2/jobs",
+        Some(&operator),
+        Some(json!({
+            "job_id": "v2_ui_remote_job",
+            "source_url": "https://www.bilibili.com/video/BV1xx411c7mD",
+            "download_type": "video",
+            "languages": ["vi", "VI", "en"],
+            "target_channels": ["a554fc34"]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{raw}");
+    let v: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(v["data"]["job_id"], "v2_ui_remote_job");
+
+    // Reject unknown download_type and iQIYI policy violation
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/v2/jobs",
+        Some(&operator),
+        Some(json!({
+            "source_url": "https://www.bilibili.com/video/BV1xx411c7mD",
+            "download_type": "bogus_type"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = call(
+        &app,
+        "POST",
+        "/api/v2/jobs",
+        Some(&operator),
+        Some(json!({
+            "source_url": "https://www.iqiyi.com/v_12345.html",
+            "download_type": "video"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
     let (st, list_raw) = call(
         &app,
         "GET",
@@ -121,7 +166,7 @@ async fn t19_v2_api_compat_and_security_guards() {
     .await;
     assert_eq!(st, StatusCode::OK);
     let list_json: Value = serde_json::from_str(&list_raw).unwrap();
-    assert_eq!(list_json["data"]["total"], 1);
+    assert_eq!(list_json["data"]["total"], 2);
 
     let (st, sys_raw) = call(&app, "GET", "/api/v2/system/status", Some(&operator), None).await;
     assert_eq!(st, StatusCode::OK);
