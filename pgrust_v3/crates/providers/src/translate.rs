@@ -354,6 +354,7 @@ impl OpenAiTranslateClient {
         let mut sys = format!(
             "You are a professional dubbing/localization screenwriter. Translate each supplied segment from {} to {} for natural voiceover, not word-for-word. Return ONLY a JSON object {{\"translations\":[{{\"index\":0,\"translated\":\"...\"}}]}} with exactly the requested segment indices.\n\
              Rules:\n\
+             - Do not use chain-of-thought, internal reasoning, or explanations; output the final JSON immediately.\n\
              - Keep every segment self-contained: translate only its own text; never merge neighboring/context segments or invent missing clauses.\n\
              - Keep character names, places and confirmed glossary terms consistent; preserve negation exactly (không/chưa/đừng/chớ/not/never) and never flip its meaning.\n\
              - Use title and read-only context for continuity of speaker relationships, pronouns and names; context_before/context_after are NOT translation targets and must not appear in the output.\n\
