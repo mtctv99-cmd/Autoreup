@@ -162,7 +162,7 @@ fn ass_and_ffmpeg_argv_preserve_native_geometry_and_unicode() {
     assert_eq!(ov_fc.matches("drawtext=").count(), 4);
     assert!(ov_fc.contains("16+ | Nội dung được tạo bởi AI"));
     assert!(ov_fc.contains("min(main_w,-106+"));
-    assert!(ov_fc.contains("y='h-60/2-text_h/2'"));
+    assert!(ov_fc.contains("y='h-text_h-4'"));
     assert!(
         ov_fc
             .find("16+ | Nội dung được tạo bởi AI")

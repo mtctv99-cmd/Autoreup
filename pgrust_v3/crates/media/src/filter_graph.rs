@@ -576,7 +576,7 @@ pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
                 let x_expr = format!(
                     "min(main_w,-{truck_w}+(main_w+{truck_w})*(t-{start:.3})/{travel:.3}-text_w-{gap})"
                 );
-                let y_expr = format!("h-{truck_h}/2-text_h/2");
+                let y_expr = format!("h-text_h-4");
                 let next_lbl = format!("vb{i}");
                 fc_parts.push(format!(
                     "[{vlabel}]drawtext={font_opt}text='{text_esc}':fontcolor=white:fontsize={fs}:borderw=2:bordercolor=black@0.88:x='{x_expr}':y='{y_expr}':enable='gte(t,{start:.3})'[{next_lbl}]"
