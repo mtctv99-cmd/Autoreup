@@ -99,6 +99,9 @@ pub struct MediaWorkerConfig {
     pub ytdlp_bin: String,
     pub download_engine: String, // "auto" | "aria2" | "bbdown" | "ytdlp"
     pub bilibili_cookie_file: Option<PathBuf>,
+    pub thumbnail_ai_url: String,
+    pub thumbnail_ai_model: String,
+    pub thumbnail_ai_secret_env: String,
 }
 
 impl MediaWorkerConfig {
@@ -141,6 +144,9 @@ impl MediaWorkerConfig {
             ytdlp_bin: "yt-dlp".into(),
             download_engine: "auto".into(),
             bilibili_cookie_file: None,
+            thumbnail_ai_url: "http://127.0.0.1:18080/v1".into(),
+            thumbnail_ai_model: "gemini-image".into(),
+            thumbnail_ai_secret_env: "PGRUST_THUMBNAIL_AI_KEY".into(),
         }
     }
 }

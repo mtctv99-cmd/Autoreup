@@ -250,11 +250,21 @@ pub async fn thumbnail_failure_does_not_invalidate_final(app: &Router) {
             .0,
         StatusCode::OK
     );
+    let tracked = claim(app, &["metadata"], 1).await;
+    assert_eq!(tracked.len(), 1);
+    for task in tracked {
+        assert_eq!(task.stage, domain::PipelineStage::Metadata);
+        let artifact = json!({"kind":"metadata","duration_ms":1000});
+        assert_eq!(
+            complete(app, output(&task, artifact)).await.0,
+            StatusCode::OK
+        );
+    }
     finish_watermark(app, json!([])).await;
     let poster = claim(app, &["thumbnail"], 1)
         .await
         .pop()
-        .expect("thumbnail starts independently of final");
+        .expect("thumbnail starts after metadata independently of final");
     assert_eq!(
         send(
             app,
@@ -299,17 +309,6 @@ pub async fn thumbnail_failure_does_not_invalidate_final(app: &Router) {
     );
     let (_, progress) = send(app, "GET", "/jobs/progress", Value::Null).await;
     assert_eq!(progress[0]["status"], "ready_local");
-    let tracked = claim(app, &["metadata"], 1).await;
-    assert_eq!(tracked.len(), 1);
-    for task in tracked {
-        assert_eq!(task.stage, domain::PipelineStage::Metadata);
-        let artifact = json!({"kind":"metadata","duration_ms":1000});
-        assert_eq!(
-            complete(app, output(&task, artifact)).await.0,
-            StatusCode::OK
-        );
-    }
-    let (_, progress) = send(app, "GET", "/jobs/progress", Value::Null).await;
     assert_eq!(progress[0]["pending_tasks"], 0);
     assert_eq!(progress[0]["thumbnail_state"], "failed");
     assert_eq!(

@@ -7,6 +7,7 @@ use domain::AudioMode;
 use serde_json::{json, Value};
 use worker_sdk::{SdkError, TaskContext};
 
+use super::ai_cli::{decode_base64, encode_base64};
 use super::{extract_pcm16_data, write_pcm16_wav, MediaWorkerExecutor, Segment, WorkerExecError};
 use crate::{
     build_ass_subtitles, build_final_overlays_args, build_overlay_chunk_args,
@@ -22,6 +23,70 @@ fn png_dimensions(path: &Path) -> Option<(u32, u32)> {
         let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
         if w > 0 && h > 0 {
             return Some((w, h));
+        }
+    }
+    None
+}
+
+fn is_image_bytes(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xff, 0xd8, 0xff])
+        || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || (bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || bytes.starts_with(b"GIF8")
+}
+
+fn detect_image_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        "image/png"
+    } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else {
+        "image/jpeg"
+    }
+}
+
+fn decode_image_url(url: &str) -> Option<Vec<u8>> {
+    if !url.starts_with("data:image/") {
+        return None;
+    }
+    let idx = url.find("base64,")?;
+    decode_base64(&url[idx + 7..])
+}
+
+fn extract_generated_image_ref(parsed: &Value) -> Option<(Option<Vec<u8>>, Option<String>)> {
+    let message = parsed.pointer("/choices/0/message")?;
+    if let Some(images) = message.get("images").and_then(Value::as_array) {
+        for image in images {
+            let url = image
+                .pointer("/image_url/url")
+                .or_else(|| image.pointer("/url"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if let Some(bytes) = decode_image_url(url) {
+                return Some((Some(bytes), None));
+            }
+            if url.starts_with("http://") || url.starts_with("https://") || url.starts_with('/') {
+                return Some((None, Some(url.to_string())));
+            }
+        }
+    }
+    let content = message.get("content").and_then(Value::as_str).unwrap_or("");
+    if let Some(idx) = content.find("data:image/") {
+        let tail = &content[idx..];
+        let end = tail.find(')').unwrap_or(tail.len());
+        let url = tail[..end].trim().trim_matches('"');
+        if let Some(bytes) = decode_image_url(url) {
+            return Some((Some(bytes), None));
+        }
+    }
+    if let Some(idx) = content.find("](/") {
+        let tail = &content[idx + 2..];
+        let end = tail.find(')').unwrap_or(tail.len());
+        let url = tail[..end].trim();
+        if url.starts_with('/') {
+            return Some((None, Some(url.to_string())));
         }
     }
     None
@@ -1051,18 +1116,248 @@ impl MediaWorkerExecutor {
         let src_path = self.verify_artifact(src_key, ctx.task.payload.get("source_artifacts"))?;
         let (rel, final_path, staging) = self.prepare_attempt_output(out_rel)?;
         let pending = staging.join("output.jpg");
-        let args = build_thumbnail_frame_args(
-            &src_path.to_string_lossy(),
-            &pending.to_string_lossy(),
-            500,
-            self.cfg.threads,
-        );
-        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-        ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &refs, &staging, 8 * 1024)
+
+        let metadata_thumb_url = ctx.task.payload["metadata_thumbnail_url"]
+            .as_str()
+            .map(str::trim)
+            .filter(|u| u.starts_with("http://") || u.starts_with("https://"));
+        let title = ctx.task.payload["metadata_title"]
+            .as_str()
+            .or_else(|| ctx.task.payload["title"].as_str())
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(240)
+            .collect::<String>();
+
+        let frame_path = staging.join("frame.jpg");
+        let mut base_bytes: Option<Vec<u8>> = None;
+        let mut from_metadata_thumbnail = false;
+        if let Some(url) = metadata_thumb_url {
+            if let Some(bytes) = self.download_thumbnail_bytes(url).await {
+                base_bytes = Some(bytes);
+                from_metadata_thumbnail = true;
+            }
+        }
+        let base_path = if let Some(bytes) = base_bytes.as_ref() {
+            let p = staging.join("base.img");
+            fs::write(&p, bytes).map_err(|e| WorkerExecError::Permanent {
+                code: "io_error",
+                msg: e.to_string(),
+            })?;
+            p
+        } else {
+            let args = build_thumbnail_frame_args(
+                &src_path.to_string_lossy(),
+                &frame_path.to_string_lossy(),
+                500,
+                self.cfg.threads,
+            );
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &refs, &staging, 8 * 1024)
+                .await?;
+            let bytes = fs::read(&frame_path).map_err(|e| WorkerExecError::Permanent {
+                code: "io_error",
+                msg: e.to_string(),
+            })?;
+            base_bytes = Some(bytes);
+            frame_path
+        };
+
+        let prompt = if from_metadata_thumbnail {
+            format!(
+                "Edit this video thumbnail for a Vietnamese YouTube channel. \
+If the thumbnail contains Chinese text, translate ALL Chinese text into natural Vietnamese and redraw the translated text in the same position with matching style, size and colors; preserve the artwork, subject, layout and branding. \
+If there is no Chinese text, add a short punchy Vietnamese title/hook of 4-8 words suited to this video; keep the design clean. \
+Video title: {title}. Do not invent extra text. Output only the final edited 16:9 thumbnail image at 1280x720."
+            )
+        } else {
+            format!(
+                "Use this video frame as reference and create a polished high-CTR Vietnamese YouTube thumbnail in 16:9. \
+Preserve the main subject and context, improve lighting/contrast/composition, and add a short punchy Vietnamese title/hook of 4-8 words suited to this video. Remove or translate any Chinese text; do not use Chinese characters. \
+Video title: {title}. Do not invent extra text. Output only the final 16:9 thumbnail image at 1280x720."
+            )
+        };
+
+        let ai_input_path = staging.join("ai_input.jpg");
+        let ai_input = {
+            let base_s = base_path.to_string_lossy().into_owned();
+            let out_s = ai_input_path.to_string_lossy().into_owned();
+            let scale_args = vec![
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-nostdin",
+                "-y",
+                "-i",
+                base_s.as_str(),
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale=w='min(1024,iw)':h=-2:flags=lanczos",
+                "-q:v",
+                "4",
+                out_s.as_str(),
+            ];
+            if ctx
+                .run_command_guarded(&self.cfg.ffmpeg_bin, &scale_args, &staging, 8 * 1024)
+                .await
+                .is_ok()
+            {
+                fs::read(&ai_input_path).ok()
+            } else {
+                None
+            }
+        };
+        let ai_payload = ai_input.as_deref().or(base_bytes.as_deref());
+        let mut input_for_encode = base_path.clone();
+        if let Some(base) = ai_payload {
+            if let Some(ai_bytes) = self.generate_thumbnail_with_ai(ctx, base, &prompt).await {
+                let ai_path = staging.join("ai_thumb.img");
+                if fs::write(&ai_path, &ai_bytes).is_ok() {
+                    input_for_encode = ai_path;
+                }
+            }
+        }
+
+        let input_s = input_for_encode.to_string_lossy().into_owned();
+        let pending_s = pending.to_string_lossy().into_owned();
+        let convert_args = vec![
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-y",
+            "-i",
+            input_s.as_str(),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=w=1280:h=720:force_original_aspect_ratio=decrease:flags=lanczos,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=black",
+            "-c:v",
+            "mjpeg",
+            "-q:v",
+            "3",
+            pending_s.as_str(),
+        ];
+        ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &convert_args, &staging, 8 * 1024)
             .await?;
         Self::finalize_file(ctx, &pending, &final_path, &staging)?;
         Ok(json!({ "kind": "thumbnail", "path": rel }))
     }
+
+    async fn download_thumbnail_bytes(&self, url: &str) -> Option<Vec<u8>> {
+        let mut req = self
+            .http
+            .get(url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+            .timeout(Duration::from_secs(20));
+        if url.to_ascii_lowercase().contains("bilibili") || url.to_ascii_lowercase().contains("hdslb") {
+            req = req.header("Referer", "https://www.bilibili.com/");
+        }
+        let resp = req.send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        let bytes = resp.bytes().await.ok()?;
+        if bytes.len() < 64 || bytes.len() > 16 * 1024 * 1024 || !is_image_bytes(&bytes) {
+            return None;
+        }
+        Some(bytes.to_vec())
+    }
+
+    async fn generate_thumbnail_with_ai(
+        &self,
+        ctx: &TaskContext,
+        base: &[u8],
+        prompt: &str,
+    ) -> Option<Vec<u8>> {
+        let base_url = self.cfg.thumbnail_ai_url.trim().trim_end_matches('/');
+        if base_url.is_empty() {
+            return None;
+        }
+        let endpoint = if base_url.ends_with("/chat/completions") {
+            base_url.to_string()
+        } else {
+            format!("{base_url}/chat/completions")
+        };
+        let secret = std::env::var(&self.cfg.thumbnail_ai_secret_env).unwrap_or_default();
+        let data_url = format!(
+            "data:{};base64,{}",
+            detect_image_mime(base),
+            encode_base64(base)
+        );
+        let body = json!({
+            "model": self.cfg.thumbnail_ai_model,
+            "stream": false,
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {"type": "image_url", "image_url": {"url": data_url}}
+                ]
+            }]
+        });
+        let backoffs_secs = [1u64, 2, 4, 8, 16];
+        for attempt in 0..=backoffs_secs.len() {
+            let request = {
+                let client = self.http.clone();
+                let endpoint = endpoint.clone();
+                let body = body.clone();
+                let secret = secret.clone();
+                let base_url = base_url.to_string();
+                async move {
+                    let mut req = client
+                        .post(&endpoint)
+                        .timeout(Duration::from_secs(125))
+                        .json(&body);
+                    if !secret.is_empty() {
+                        req = req.bearer_auth(&secret);
+                    }
+                    let resp = req.send().await.ok()?;
+                    if !resp.status().is_success() {
+                        return None;
+                    }
+                    let parsed: Value = resp.json().await.ok()?;
+                    let (data_bytes, image_url) = extract_generated_image_ref(&parsed)?;
+                    if let Some(bytes) = data_bytes {
+                        return is_image_bytes(&bytes).then_some(bytes);
+                    }
+                    let url = image_url?;
+                    let full_url = if url.starts_with("http://") || url.starts_with("https://") {
+                        url
+                    } else if url.starts_with('/') {
+                        let origin = base_url
+                            .find("/v1")
+                            .map(|idx| &base_url[..idx])
+                            .unwrap_or(base_url.as_str());
+                        format!("{origin}{url}")
+                    } else {
+                        return None;
+                    };
+                    let mut get = client.get(&full_url).timeout(Duration::from_secs(30));
+                    if !secret.is_empty() {
+                        get = get.bearer_auth(&secret);
+                    }
+                    let img_resp = get.send().await.ok()?;
+                    if !img_resp.status().is_success() {
+                        return None;
+                    }
+                    let bytes = img_resp.bytes().await.ok()?;
+                    (bytes.len() <= 24 * 1024 * 1024 && is_image_bytes(&bytes))
+                        .then(|| bytes.to_vec())
+                }
+            };
+            if let Ok(Some(bytes)) = ctx.run_with_heartbeat(Duration::from_secs(5), request).await {
+                return Some(bytes);
+            }
+            if let Some(delay) = backoffs_secs.get(attempt) {
+                tokio::time::sleep(Duration::from_secs(*delay)).await;
+            }
+        }
+        None
+    }
+
 }
 
 #[cfg(test)]

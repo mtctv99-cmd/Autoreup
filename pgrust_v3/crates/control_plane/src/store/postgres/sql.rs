@@ -14,9 +14,9 @@ SELECT t.id, t.job_id, j.remaining_chunks, t.run_after, t.created_at,
            WHEN 'audio_chunk' THEN 400.0
            WHEN 'watermark' THEN 300.0
            WHEN 'download' THEN 200.0
-           WHEN 'metadata' THEN 150.0
+           WHEN 'metadata' THEN 450.0
            WHEN 'job_init' THEN 100.0
-           WHEN 'thumbnail' THEN 25.0
+           WHEN 'thumbnail' THEN 900.0
            ELSE 0.0
          END
          + ((GREATEST(j.num_chunks, 1) - LEAST(GREATEST(j.remaining_chunks, 0), GREATEST(j.num_chunks, 1)))::float8

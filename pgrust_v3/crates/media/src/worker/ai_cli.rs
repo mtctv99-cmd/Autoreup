@@ -23,7 +23,7 @@ impl Drop for CleanupDir {
 }
 
 
-fn encode_base64(input: &[u8]) -> String {
+pub(super) fn encode_base64(input: &[u8]) -> String {
     const TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
@@ -45,6 +45,31 @@ fn encode_base64(input: &[u8]) -> String {
         });
     }
     out
+}
+
+pub(super) fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in input.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' => break,
+            b if b.is_ascii_whitespace() => continue,
+            _ => return None,
+        };
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Some(out)
 }
 
 fn parse_ai_json(content: &str) -> Option<Value> {
@@ -866,9 +891,156 @@ impl MediaWorkerExecutor {
                 code: "metadata_probe_failed",
                 msg: e.to_string(),
             })?;
+        let source_url = ctx.task.payload["source_url"]
+            .as_str()
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let mut thumbnail_url = None;
+        let mut source_title = None;
+        if source_url.starts_with("http://") || source_url.starts_with("https://") {
+            let cookie_header = self
+                .cfg
+                .bilibili_cookie_file
+                .as_deref()
+                .and_then(load_netscape_cookie_header);
+            let bili = if source_url.to_ascii_lowercase().contains("bilibili.com")
+                || source_url.to_ascii_lowercase().contains("b23.tv")
+            {
+                fetch_bilibili_meta(&self.http, &source_url, cookie_header.as_deref()).await
+            } else {
+                None
+            };
+            if let Some((url, title)) = match bili {
+                Some(v) => Some(v),
+                None => fetch_ytdlp_meta(ctx, &self.cfg, &source_url).await,
+            } {
+                thumbnail_url = Some(url);
+                if !title.trim().is_empty() {
+                    source_title = Some(title);
+                }
+            }
+        }
         Ok(json!({
             "kind": "metadata",
             "duration_ms": probe.duration_ms,
+            "thumbnail_url": thumbnail_url,
+            "source_title": source_title,
         }))
     }
+}
+
+fn load_netscape_cookie_header(path: &Path) -> Option<String> {
+    let raw = fs::read_to_string(path).ok()?;
+    let mut pairs = Vec::new();
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() >= 7 {
+            let name = cols[5].trim();
+            let value = cols[6].trim();
+            if !name.is_empty() {
+                pairs.push(format!("{name}={value}"));
+            }
+        }
+    }
+    (!pairs.is_empty()).then(|| pairs.join("; "))
+}
+
+fn extract_bvid(url: &str) -> Option<String> {
+    let idx = url.find("BV")?;
+    let tail = &url[idx..];
+    let end = tail
+        .find(|c: char| !c.is_ascii_alphanumeric())
+        .unwrap_or(tail.len());
+    let bv = &tail[..end];
+    (bv.len() >= 10).then(|| bv.to_string())
+}
+
+async fn fetch_bilibili_meta(
+    http: &reqwest::Client,
+    source_url: &str,
+    cookie_header: Option<&str>,
+) -> Option<(String, String)> {
+    let bvid = extract_bvid(source_url)?;
+    let mut req = http
+        .get("https://api.bilibili.com/x/web-interface/view")
+        .query(&[("bvid", bvid.as_str())])
+        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        .header("Referer", "https://www.bilibili.com/")
+        .timeout(Duration::from_secs(15));
+    if let Some(cookie) = cookie_header.filter(|c| !c.is_empty()) {
+        req = req.header("Cookie", cookie);
+    }
+    let resp = req.send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: Value = resp.json().await.ok()?;
+    if body.get("code").and_then(Value::as_i64).unwrap_or(-1) != 0 {
+        return None;
+    }
+    let data = body.get("data")?;
+    let pic = data.get("pic").and_then(Value::as_str)?.trim().to_string();
+    let title = data
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if pic.is_empty() || !pic.starts_with("http") {
+        return None;
+    }
+    Some((pic, title))
+}
+
+async fn fetch_ytdlp_meta(
+    ctx: &TaskContext,
+    cfg: &MediaWorkerConfig,
+    source_url: &str,
+) -> Option<(String, String)> {
+    let mut cmd = tokio::process::Command::new(&cfg.ytdlp_bin);
+    cmd.arg("--skip-download")
+        .arg("--no-warnings")
+        .arg("--no-playlist")
+        .arg("--print")
+        .arg("thumbnail")
+        .arg("--print")
+        .arg("title");
+    if let Some(cookie) = cfg
+        .bilibili_cookie_file
+        .as_deref()
+        .filter(|p| p.is_file())
+    {
+        cmd.arg("--cookies").arg(cookie);
+    }
+    cmd.arg(source_url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    let _ = ctx;
+    let out = tokio::time::timeout(Duration::from_secs(25), cmd.output())
+        .await
+        .ok()?
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut thumb = None;
+    let mut title = None;
+    for line in stdout.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if line.starts_with("http://") || line.starts_with("https://") {
+            if thumb.is_none() {
+                thumb = Some(line.to_string());
+            }
+        } else if line != "NA" && title.is_none() {
+            title = Some(line.to_string());
+        }
+    }
+    Some((thumb?, title.unwrap_or_default()))
 }

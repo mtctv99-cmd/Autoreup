@@ -52,6 +52,10 @@ enum Output<'a> {
     },
     Metadata {
         duration_ms: u64,
+        #[serde(default, rename = "thumbnail_url")]
+        _thumbnail_url: Option<&'a str>,
+        #[serde(default, rename = "source_title")]
+        _source_title: Option<&'a str>,
     },
     WatermarkPlan {
         #[serde(default)]
@@ -135,7 +139,7 @@ pub(super) fn validate_output(
                 path, size_bytes, ..
             }),
         ) => expected.as_deref() == Some(path) && (1..=8 * 1024_u64.pow(3)).contains(&size_bytes),
-        (Metadata, Ok(Output::Metadata { duration_ms })) => real && duration_ms > 0,
+        (Metadata, Ok(Output::Metadata { duration_ms, .. })) => real && duration_ms > 0,
         (Watermark, Ok(Output::WatermarkPlan { regions })) => real && regions.len() <= 64,
         (JobInit, Ok(Output::Initialized)) => !real,
         (
@@ -289,6 +293,7 @@ pub(super) fn transient_retry(previous: u32) -> (u32, Option<i64>) {
     (count, (count < 5).then(|| 1_000_i64 << count))
 }
 
+#[derive(Clone)]
 pub(super) struct Task {
     pub stage: PipelineStage,
     pub lane: String,
@@ -395,6 +400,29 @@ impl Graph<'_> {
     fn thumbnail(&self, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
         let mut payload = self.source_payload();
         payload["source_artifact_path"] = json!(self.probe(tasks)?.1);
+        payload["title"] = json!(self.title);
+        if let Some(meta) = tasks
+            .iter()
+            .find(|t| t.stage == Metadata)
+            .and_then(|t| t.output.as_ref())
+        {
+            if let Some(url) = meta
+                .get("thumbnail_url")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|u| !u.is_empty())
+            {
+                payload["metadata_thumbnail_url"] = json!(url);
+            }
+            if let Some(title) = meta
+                .get("source_title")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+            {
+                payload["metadata_title"] = json!(title);
+            }
+        }
         Some(self.task(Thumbnail, "", None, payload))
     }
 
@@ -406,6 +434,8 @@ impl Graph<'_> {
             json!({
                 "source_artifact_path": self.probe(tasks)?.1,
                 "workflow_mode": self.mode,
+                "source_url": self.source,
+                "title": self.title,
             }),
         ))
     }
@@ -648,7 +678,6 @@ impl Graph<'_> {
                     .collect();
                 out.extend(self.metadata(tasks));
                 out.extend(self.watermark(tasks));
-                out.extend(self.thumbnail(tasks));
                 out
             }
             JobInit => self
@@ -709,6 +738,7 @@ impl Graph<'_> {
             {
                 self.final_task(lane, tasks).into_iter().collect()
             }
+            Metadata if self.mode.is_some() => self.thumbnail(tasks).into_iter().collect(),
             _ => vec![],
         }
     }
@@ -937,7 +967,28 @@ mod tests {
         assert!(next.iter().any(|t| t.stage == Metadata));
         assert!(next.iter().any(|t| t.stage == Watermark));
         assert!(next.iter().any(|t| t.stage == AudioChunk));
-        assert!(next.iter().any(|t| t.stage == Thumbnail));
+        assert!(!next.iter().any(|t| t.stage == Thumbnail));
+        let mut meta_tasks = tasks.clone();
+        meta_tasks.push(Task {
+            stage: Metadata,
+            lane: String::new(),
+            chunk: None,
+            output: Some(json!({
+                "kind": "metadata",
+                "duration_ms": 2000,
+                "thumbnail_url": "https://i0.hdslb.com/test.jpg",
+                "source_title": "Nguồn"
+            })),
+            failed: false,
+        });
+        let thumb_next = graph.successors(Metadata, "", None, &meta_tasks);
+        assert_eq!(thumb_next.len(), 1);
+        assert_eq!(thumb_next[0].stage, Thumbnail);
+        assert_eq!(
+            thumb_next[0].payload["metadata_thumbnail_url"],
+            "https://i0.hdslb.com/test.jpg"
+        );
+        assert_eq!(thumb_next[0].payload["metadata_title"], "Nguồn");
 
         let mut render_tasks = tasks;
         render_tasks.push(Task {

@@ -133,6 +133,15 @@ async fn main() {
         .unwrap_or_else(|| "auto".into());
     media_cfg.bilibili_cookie_file =
         arg_or_env(&args, "--bilibili-cookie", "PGRUST_BILIBILI_COOKIE").map(PathBuf::from);
+    media_cfg.thumbnail_ai_url =
+        arg_or_env(&args, "--thumbnail-ai-url", "PGRUST_THUMBNAIL_AI_URL")
+            .unwrap_or_else(|| "http://127.0.0.1:18080/v1".into());
+    media_cfg.thumbnail_ai_model =
+        arg_or_env(&args, "--thumbnail-ai-model", "PGRUST_THUMBNAIL_AI_MODEL")
+            .unwrap_or_else(|| "gemini-image".into());
+    media_cfg.thumbnail_ai_secret_env =
+        arg_or_env(&args, "--thumbnail-ai-secret-env", "PGRUST_THUMBNAIL_AI_SECRET_ENV")
+            .unwrap_or_else(|| "PGRUST_THUMBNAIL_AI_KEY".into());
     media_cfg.allow_research_weights = has_flag(&args, "--allow-research-weights")
         || std::env::var("PGRUST_ALLOW_RESEARCH_WEIGHTS").as_deref() == Ok("1");
 
