@@ -1212,14 +1212,28 @@ Video title: {title}. Do not invent extra text. Output only the final 16:9 thumb
         let ai_payload = ai_input.as_deref().or(base_bytes.as_deref());
         let mut input_for_encode = base_path.clone();
         if let Some(base) = ai_payload {
-            let check_backoffs = [1u64, 2, 4];
+            let check_backoffs = [2u64];
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(210);
             let mut prompt_try = prompt.clone();
             let mut chosen_ai: Option<PathBuf> = None;
             let mut last_ai: Option<PathBuf> = None;
+            let mut quality_status = "fallback_base";
             for attempt in 0..=check_backoffs.len() {
-                let Some(ai_bytes) =
-                    self.generate_thumbnail_with_ai(ctx, base, &prompt_try).await
+                if tokio::time::Instant::now() >= deadline {
+                    quality_status = if last_ai.is_some() {
+                        "deadline_exceeded"
+                    } else {
+                        "fallback_base"
+                    };
+                    break;
+                }
+                let Some(ai_bytes) = self
+                    .generate_thumbnail_with_ai(ctx, base, &prompt_try, deadline)
+                    .await
                 else {
+                    if last_ai.is_none() {
+                        quality_status = "ai_failed";
+                    }
                     break;
                 };
                 let candidate = staging.join(format!("ai_thumb_{attempt}.img"));
@@ -1229,13 +1243,24 @@ Video title: {title}. Do not invent extra text. Output only the final 16:9 thumb
                 match check_thumbnail_quality(ctx, &self.cfg, &candidate, &title).await {
                     Some((true, _)) => {
                         chosen_ai = Some(candidate);
+                        quality_status = "pass";
                         break;
                     }
                     Some((false, issues)) => {
+                        eprintln!(
+                            "[thumbnail] task={} attempt={} quality_fail: {}",
+                            ctx.task.task_id, attempt, issues
+                        );
                         last_ai = Some(candidate);
+                        quality_status = "failed_max_retries";
                         let Some(delay) = check_backoffs.get(attempt) else {
                             break;
                         };
+                        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                        if remaining <= Duration::from_secs(*delay + 5) {
+                            quality_status = "deadline_exceeded";
+                            break;
+                        }
                         let note = if issues.is_empty() {
                             "fix Vietnamese spelling/diacritics and remove any remaining Chinese characters".to_string()
                         } else {
@@ -1250,10 +1275,15 @@ Previous image failed quality review: {note}. Regenerate the final thumbnail and
                     }
                     None => {
                         chosen_ai = Some(candidate);
+                        quality_status = "check_skipped";
                         break;
                     }
                 }
             }
+            eprintln!(
+                "[thumbnail] task={} final quality_status={quality_status}",
+                ctx.task.task_id
+            );
             if let Some(path) = chosen_ai.or(last_ai) {
                 input_for_encode = path;
             }
@@ -1310,6 +1340,7 @@ Previous image failed quality review: {note}. Regenerate the final thumbnail and
         ctx: &TaskContext,
         base: &[u8],
         prompt: &str,
+        deadline: tokio::time::Instant,
     ) -> Option<Vec<u8>> {
         let base_url = self.cfg.thumbnail_ai_url.trim().trim_end_matches('/');
         if base_url.is_empty() {
@@ -1339,6 +1370,11 @@ Previous image failed quality review: {note}. Regenerate the final thumbnail and
         });
         let backoffs_secs = [1u64, 2, 4, 8, 16];
         for attempt in 0..=backoffs_secs.len() {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return None;
+            }
+            let req_timeout = remaining.min(Duration::from_secs(125));
             let request = {
                 let client = self.http.clone();
                 let endpoint = endpoint.clone();
@@ -1348,7 +1384,7 @@ Previous image failed quality review: {note}. Regenerate the final thumbnail and
                 async move {
                     let mut req = client
                         .post(&endpoint)
-                        .timeout(Duration::from_secs(125))
+                        .timeout(req_timeout)
                         .json(&body);
                     if !secret.is_empty() {
                         req = req.bearer_auth(&secret);
@@ -1391,6 +1427,10 @@ Previous image failed quality review: {note}. Regenerate the final thumbnail and
                 return Some(bytes);
             }
             if let Some(delay) = backoffs_secs.get(attempt) {
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                if remaining <= Duration::from_secs(*delay) {
+                    return None;
+                }
                 tokio::time::sleep(Duration::from_secs(*delay)).await;
             }
         }
