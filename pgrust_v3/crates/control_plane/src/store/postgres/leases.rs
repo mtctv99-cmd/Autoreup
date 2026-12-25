@@ -25,7 +25,7 @@ fn legacy_default_render_config() -> Value {
     json!({
         "zoom": 1.0,
         "platform_zoom": {
-            "youtube": 1.35,
+            "youtube": 1.0,
             "tiktok": 1.0,
             "facebook": 1.0
         },
