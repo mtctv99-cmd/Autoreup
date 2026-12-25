@@ -7,7 +7,7 @@ use domain::AudioMode;
 use serde_json::{json, Value};
 use worker_sdk::{SdkError, TaskContext};
 
-use super::ai_cli::{decode_base64, encode_base64};
+use super::ai_cli::{check_thumbnail_quality, decode_base64, encode_base64};
 use super::{extract_pcm16_data, write_pcm16_wav, MediaWorkerExecutor, Segment, WorkerExecError};
 use crate::{
     build_ass_subtitles, build_final_overlays_args, build_overlay_chunk_args,
@@ -1212,11 +1212,50 @@ Video title: {title}. Do not invent extra text. Output only the final 16:9 thumb
         let ai_payload = ai_input.as_deref().or(base_bytes.as_deref());
         let mut input_for_encode = base_path.clone();
         if let Some(base) = ai_payload {
-            if let Some(ai_bytes) = self.generate_thumbnail_with_ai(ctx, base, &prompt).await {
-                let ai_path = staging.join("ai_thumb.img");
-                if fs::write(&ai_path, &ai_bytes).is_ok() {
-                    input_for_encode = ai_path;
+            let check_backoffs = [1u64, 2, 4];
+            let mut prompt_try = prompt.clone();
+            let mut chosen_ai: Option<PathBuf> = None;
+            let mut last_ai: Option<PathBuf> = None;
+            for attempt in 0..=check_backoffs.len() {
+                let Some(ai_bytes) =
+                    self.generate_thumbnail_with_ai(ctx, base, &prompt_try).await
+                else {
+                    break;
+                };
+                let candidate = staging.join(format!("ai_thumb_{attempt}.img"));
+                if fs::write(&candidate, &ai_bytes).is_err() {
+                    break;
                 }
+                match check_thumbnail_quality(ctx, &self.cfg, &candidate, &title).await {
+                    Some((true, _)) => {
+                        chosen_ai = Some(candidate);
+                        break;
+                    }
+                    Some((false, issues)) => {
+                        last_ai = Some(candidate);
+                        let Some(delay) = check_backoffs.get(attempt) else {
+                            break;
+                        };
+                        let note = if issues.is_empty() {
+                            "fix Vietnamese spelling/diacritics and remove any remaining Chinese characters".to_string()
+                        } else {
+                            issues
+                        };
+                        prompt_try = format!(
+                            "{prompt}
+
+Previous image failed quality review: {note}. Regenerate the final thumbnail and fix every listed issue. Use natural, grammatically correct Vietnamese with exact diacritics; do not leave any Chinese characters."
+                        );
+                        tokio::time::sleep(Duration::from_secs(*delay)).await;
+                    }
+                    None => {
+                        chosen_ai = Some(candidate);
+                        break;
+                    }
+                }
+            }
+            if let Some(path) = chosen_ai.or(last_ai) {
+                input_for_encode = path;
             }
         }
 

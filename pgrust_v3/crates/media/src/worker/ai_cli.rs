@@ -208,6 +208,28 @@ async fn vision_json(
     None
 }
 
+pub(super) async fn check_thumbnail_quality(
+    ctx: &TaskContext,
+    cfg: &MediaWorkerConfig,
+    image_path: &Path,
+    title: &str,
+) -> Option<(bool, String)> {
+    let prompt = format!(
+        "Inspect this Vietnamese YouTube thumbnail. Return ONLY valid JSON: {{\"pass\": true|false, \"issues\": \"short concrete problems; empty string when pass\"}}. Pass only when: (1) no Chinese characters remain anywhere in the image; (2) all visible Vietnamese words are legible, grammatically natural, and correctly spelled with correct diacritics; (3) the main text is relevant to this video title: {title}. Ignore art style and English brand names like NVIDIA. Be strict about Vietnamese spelling, diacritics and awkward phrasing."
+    );
+    let v = vision_json(ctx, cfg, image_path, &prompt, 220).await?;
+    let pass = v.get("pass").and_then(Value::as_bool)?;
+    let issues = v
+        .get("issues")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(300)
+        .collect::<String>();
+    Some((pass, issues))
+}
+
 async fn vision_confirm_region(
     ctx: &TaskContext,
     cfg: &MediaWorkerConfig,
