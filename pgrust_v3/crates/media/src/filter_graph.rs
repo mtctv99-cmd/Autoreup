@@ -471,6 +471,7 @@ pub struct FinalOverlayPlan {
     pub truck_spacing_secs: f32,
     pub truck_travel_secs: f32,
     pub truck_height_px: u32,
+    pub truck_width_px: u32,
     pub ai_badge_enabled: bool,
     pub ai_badge_text: String,
     pub ai_badge_label: String,
@@ -490,7 +491,7 @@ fn escape_drawtext(text: &str) -> String {
 }
 
 /// Builds single-pass FFmpeg argv applying legacy final_concat overlays:
-/// corner logo, scrolling garbage-truck sprites, bottom-left AI badge, and optional speed.
+/// corner logo, garbage-truck sprites with trailing AI disclosure, and optional speed.
 pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
     let mut args = vec![
         "-hide_banner".into(),
@@ -536,22 +537,23 @@ pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
         vlabel = "vlogo".to_string();
     }
 
-    if plan.ai_badge_enabled {
+    let badge_text = if plan.ai_badge_text.trim().is_empty() {
+        "16+ | Nội dung được tạo bởi AI"
+    } else {
+        plan.ai_badge_text.trim()
+    };
+    let font_opt = plan
+        .font_file
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(|f| format!("fontfile='{}':", f.replace('\\', "/").replace(':', "\\:")))
+        .unwrap_or_default();
+    if plan.ai_badge_enabled && truck_idx.is_none() {
         let bh = plan.ai_badge_bar_height.clamp(22, 64);
         let fs = ((bh as f32 * 0.52).round() as u32).max(13);
         let mx = plan.ai_badge_margin_x;
         let my = plan.ai_badge_margin_y;
-        let font_opt = plan
-            .font_file
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(|f| format!("fontfile='{}':", f.replace('\\', "/").replace(':', "\\:")))
-            .unwrap_or_default();
-        let text_esc = escape_drawtext(if plan.ai_badge_text.trim().is_empty() {
-            "Nội dung được tạo bởi AI"
-        } else {
-            plan.ai_badge_text.trim()
-        });
+        let text_esc = escape_drawtext(badge_text);
         let badge_filter = format!(
             "drawtext={font_opt}text='{text_esc}':fontcolor=white:fontsize={fs}:borderw=2:bordercolor=black@0.88:x={mx}:y=h-{my}-{bh}+({bh}-text_h)/2"
         );
@@ -564,6 +566,24 @@ pub fn build_final_overlays_args(plan: &FinalOverlayPlan) -> Vec<String> {
         let spacing = plan.truck_spacing_secs.clamp(0.1, 30.0);
         let travel = plan.truck_travel_secs.clamp(0.5, 30.0);
         let truck_h = (plan.truck_height_px.max(18) / 2 * 2).max(18);
+        let truck_w = (plan.truck_width_px.max(2) / 2 * 2).max(2);
+        if plan.ai_badge_enabled {
+            let fs = ((truck_h as f32 * 0.42).round() as u32).max(13);
+            let gap = (truck_h / 6).max(8);
+            let text_esc = escape_drawtext(badge_text);
+            for i in 0..count {
+                let start = i as f32 * spacing;
+                let x_expr = format!(
+                    "min(main_w,-{truck_w}+(main_w+{truck_w})*(t-{start:.3})/{travel:.3}-text_w-{gap})"
+                );
+                let y_expr = format!("h-{truck_h}/2-text_h/2");
+                let next_lbl = format!("vb{i}");
+                fc_parts.push(format!(
+                    "[{vlabel}]drawtext={font_opt}text='{text_esc}':fontcolor=white:fontsize={fs}:borderw=2:bordercolor=black@0.88:x='{x_expr}':y='{y_expr}':enable='gte(t,{start:.3})'[{next_lbl}]"
+                ));
+                vlabel = next_lbl;
+            }
+        }
         let split_labels: Vec<String> = (0..count).map(|i| format!("[tk{i}]")).collect();
         fc_parts.push(format!(
             "[{idx}:v]scale=-2:{truck_h}:flags=lanczos,format=rgba,split={count}{}",

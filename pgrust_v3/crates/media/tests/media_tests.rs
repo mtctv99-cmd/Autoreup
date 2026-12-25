@@ -140,8 +140,9 @@ fn ass_and_ffmpeg_argv_preserve_native_geometry_and_unicode() {
         truck_spacing_secs: 4.0,
         truck_travel_secs: 6.0,
         truck_height_px: 60,
+        truck_width_px: 106,
         ai_badge_enabled: true,
-        ai_badge_text: "Nội dung được tạo bởi AI".into(),
+        ai_badge_text: "16+ | Nội dung được tạo bởi AI".into(),
         ai_badge_label: "AI".into(),
         ai_badge_color: "#0066FF".into(),
         ai_badge_bar_height: 34,
@@ -158,9 +159,15 @@ fn ass_and_ffmpeg_argv_preserve_native_geometry_and_unicode() {
     assert!(ov_fc.contains("[logo]"));
     assert!(ov_fc.contains("split=4"));
     assert!(!ov_fc.contains("drawbox="));
-    assert!(ov_fc.contains("Nội dung được tạo bởi AI"));
+    assert_eq!(ov_fc.matches("drawtext=").count(), 4);
+    assert!(ov_fc.contains("16+ | Nội dung được tạo bởi AI"));
+    assert!(ov_fc.contains("min(main_w,-106+"));
+    assert!(ov_fc.contains("y='h-60/2-text_h/2'"));
     assert!(
-        ov_fc.find("Nội dung được tạo bởi AI").unwrap() < ov_fc.find("][tk0]overlay").unwrap(),
+        ov_fc
+            .find("16+ | Nội dung được tạo bởi AI")
+            .unwrap()
+            < ov_fc.find("][tk0]overlay").unwrap(),
         "AI text must be drawn behind the truck overlay"
     );
     assert!(ov.windows(2).any(|w| w == ["-c:a", "copy"]));

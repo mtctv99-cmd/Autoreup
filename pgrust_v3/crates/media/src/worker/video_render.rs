@@ -15,6 +15,18 @@ use crate::{
     WatermarkEngine,
 };
 
+fn png_dimensions(path: &Path) -> Option<(u32, u32)> {
+    let bytes = fs::read(path).ok()?;
+    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+        let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+        if w > 0 && h > 0 {
+            return Some((w, h));
+        }
+    }
+    None
+}
+
 #[derive(Debug, Clone)]
 struct SeriesEpisodePlan {
     path: Option<String>,
@@ -873,6 +885,13 @@ impl MediaWorkerExecutor {
             .unwrap_or(1.88);
         let truck_height_px =
             ((scaled_sticker_font as f64 * sprite_ratio).round() as u32).max(18);
+        let (sprite_w, sprite_h) = truck_sprite_path
+            .as_deref()
+            .and_then(|p| png_dimensions(Path::new(p)))
+            .unwrap_or((144, 82));
+        let truck_width_px = ((truck_height_px as f64 * sprite_w as f64 / sprite_h as f64).round()
+            as u32)
+            .max(2);
         let logo_size_px = logo_cfg
             .and_then(|v| v.get("size"))
             .and_then(Value::as_u64)
@@ -949,11 +968,12 @@ impl MediaWorkerExecutor {
                 .and_then(Value::as_f64)
                 .unwrap_or(6.0) as f32,
             truck_height_px,
+            truck_width_px,
             ai_badge_enabled,
             ai_badge_text: ai_cfg
                 .and_then(|v| v.get("text"))
                 .and_then(Value::as_str)
-                .unwrap_or("Nội dung được tạo bởi AI")
+                .unwrap_or("16+ | Nội dung được tạo bởi AI")
                 .to_string(),
             ai_badge_label: ai_cfg
                 .and_then(|v| v.get("badge_text"))

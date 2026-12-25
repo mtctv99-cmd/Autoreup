@@ -53,7 +53,7 @@ fn legacy_default_render_config() -> Value {
         },
         "ai_badge": {
             "enabled": true,
-            "text": "Nội dung được tạo bởi AI",
+            "text": "16+ | Nội dung được tạo bởi AI",
             "badge_text": "AI",
             "badge_color": "#0066FF",
             "bar_height": 34,
