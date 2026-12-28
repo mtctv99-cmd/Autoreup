@@ -9,6 +9,7 @@ async fn main() {
     let bind = std::env::var("PGRUST_BIND").unwrap_or_else(|_| "127.0.0.1:8088".to_string());
     let addr: SocketAddr = bind.parse().expect("invalid PGRUST_BIND socket address");
 
+    let cfg = domain::BackpressureConfig::from_env().expect("invalid scheduler settings");
     let (store, backend): (Arc<dyn ControlPlaneStore>, &str) =
         match std::env::var("PGRUST_STORE").as_deref() {
             Ok("memory") => {
@@ -20,7 +21,7 @@ async fn main() {
                     std::env::var_os("PGRUST_DATABASE_URL").is_none(),
                     "memory mode does not accept PGRUST_DATABASE_URL"
                 );
-                (Arc::new(InMemoryStore::new()), "memory")
+                (Arc::new(InMemoryStore::with_backpressure(cfg)), "memory")
             }
             Ok("postgres") | Err(std::env::VarError::NotPresent) => {
                 let dsn = std::env::var("PGRUST_DATABASE_URL")
@@ -35,12 +36,24 @@ async fn main() {
                     panic!("failed to connect PGRUST_DATABASE_URL");
                 };
                 let pg = pg
+                    .with_backpressure(cfg)
                     .with_artifact_root(std::path::Path::new(&root))
                     .expect("invalid PGRUST_ARTIFACT_ROOT");
                 assert!(
                     pg.verify_schema().await.is_ok(),
-                    "apply PostgreSQL migrations through 0015"
+                    "apply PostgreSQL migrations through {:04}",
+                    control_plane::store::postgres::migrations::CURRENT_SCHEMA_VERSION
                 );
+                let pg = match std::env::var_os("PGRUST_ARTIFACT_VOLUME_ID") {
+                    Some(value) => pg.with_artifact_recovery(
+                        value.to_string_lossy().parse().expect("invalid PGRUST_ARTIFACT_VOLUME_ID"),
+                        std::env::var_os("PGRUST_SOURCE_ROOT").map(std::path::PathBuf::from),
+                    ),
+                    None => pg,
+                };
+                let integrity = pg.artifact_integrity(true).await.expect("startup integrity check");
+                eprintln!("artifact integrity: {integrity}");
+                assert_ne!(integrity["status"], "mount_mismatch", "artifact volume unavailable");
                 (Arc::new(pg), "postgres")
             }
             _ => panic!("PGRUST_STORE must be postgres or memory"),

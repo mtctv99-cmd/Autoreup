@@ -252,7 +252,8 @@ pub(super) async fn v2_create_job(
         source_url,
         title: body.title,
         target_languages,
-        num_chunks: body.num_chunks.filter(|&n| n > 0).unwrap_or(1),
+        // Zero means automatic only for the media graph. Legacy local jobs need a count.
+        num_chunks: body.num_chunks.unwrap_or(0).max(u32::from(workflow_mode.is_none())),
         priority_boost: body.priority_boost,
         workflow_mode,
         source_id: trim_opt(body.source_id, "source_id", 128)?,
@@ -310,6 +311,7 @@ pub(super) async fn v2_job_detail(
             "job_id": detail.job.job_id,
             "title": detail.job.title,
             "status": detail.job.status,
+            "current_stage": detail.job.current_stage,
             "is_paused": detail.job.is_paused,
             "draining": detail.job.draining,
             "num_chunks": detail.job.num_chunks,
@@ -533,9 +535,7 @@ fn proc_rss_and_uptime(pid: u32) -> (Option<f64>, Option<u64>) {
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn proc_flag(args: &[String], flag: &str) -> Option<String> {
-    args.windows(2)
-        .find(|w| w[0] == flag)
-        .map(|w| w[1].clone())
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
 
 fn scan_local_processes() -> Vec<LocalProcInfo> {
@@ -600,18 +600,24 @@ fn scan_local_processes() -> Vec<LocalProcInfo> {
                     proc_flag(&args, "--worker-id").or_else(|| Some("download_worker".into())),
                     vec!["download".into()],
                 )),
+                "upload_worker" => Some((
+                    "upload".into(),
+                    proc_flag(&args, "--worker-id").or_else(|| Some(format!("upload-worker-{pid}"))),
+                    vec!["upload".into()],
+                )),
                 "discovery_worker" => Some((
                     "discovery".into(),
                     Some("discovery_worker".into()),
                     vec!["discovery".into()],
                 )),
-                "control_plane" => Some((
-                    "control_plane".into(),
-                    Some("control_plane".into()),
-                    vec![],
-                )),
+                "control_plane" => {
+                    Some(("control_plane".into(), Some("control_plane".into()), vec![]))
+                }
                 _ => {
-                    if args.iter().any(|a| a == "browser_tool.py" || a.ends_with("/browser_tool.py")) {
+                    if args
+                        .iter()
+                        .any(|a| a == "browser_tool.py" || a.ends_with("/browser_tool.py"))
+                    {
                         Some((
                             "browser".into(),
                             Some("browser_tool".into()),
@@ -695,9 +701,18 @@ fn build_tool_entry_from_procs(
         .filter_map(|p| p.worker_id.clone())
         .collect();
     let rss_vals: Vec<f64> = matched.iter().filter_map(|p| p.rss_mb).collect();
-    let total_rss_mb = (!rss_vals.is_empty())
-        .then(|| (rss_vals.into_iter().sum::<f64>() * 10.0).round() / 10.0);
-    build_tool_entry(name, kind, pids.len(), expected, workers, pids, total_rss_mb, detail)
+    let total_rss_mb =
+        (!rss_vals.is_empty()).then(|| (rss_vals.into_iter().sum::<f64>() * 10.0).round() / 10.0);
+    build_tool_entry(
+        name,
+        kind,
+        pids.len(),
+        expected,
+        workers,
+        pids,
+        total_rss_mb,
+        detail,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -786,14 +801,15 @@ async fn build_worker_inventory(
             "last_seen_ms": w.last_seen_ms,
             "heartbeat_age_sec": age_sec,
             "active_leases": w.active_leases,
+            "current_job_id": w.current_job_id.filter(|_| status == "running"),
+            "stage": w.stage.filter(|_| status == "running"),
             "status": status,
             "running": usize::from(status == "running"),
             "expected": 1,
             "pool_running": pool_running,
             "pool_expected": pool_expected,
             "stale_instances": usize::from(status == "stale"),
-            "queue_size": 0,
-            "processed": 0,
+            "queue_size": w.stages.iter().collect::<HashSet<_>>().into_iter().filter_map(|stage| health.stage_queues.get(stage)).map(|q| q.pending).sum::<usize>(),
             "pid": proc.map(|p| p.pid),
             "rss_mb": proc.and_then(|p| p.rss_mb),
             "uptime_sec": proc.and_then(|p| p.uptime_sec),
@@ -803,7 +819,7 @@ async fn build_worker_inventory(
     }
 
     for p in &procs {
-        if matches!(p.kind.as_str(), "discovery" | "browser" | "ui") {
+        if matches!(p.kind.as_str(), "discovery" | "browser" | "ui" | "upload") {
             let wid = p.worker_id.clone().unwrap_or_else(|| p.kind.clone());
             if seen_ids.insert(wid.clone()) {
                 workers.push(json!({
@@ -813,17 +829,18 @@ async fn build_worker_inventory(
                     "kind": p.kind,
                     "tool": p.kind,
                     "stages": p.stages,
-                    "last_seen_ms": now_ms,
-                    "heartbeat_age_sec": 0,
+                    "last_seen_ms": null,
+                    "heartbeat_age_sec": null,
                     "active_leases": 0,
+                    "current_job_id": null,
+                    "stage": null,
                     "status": "running",
                     "running": 1,
                     "expected": 1,
                     "pool_running": 1,
                     "pool_expected": 1,
                     "stale_instances": 0,
-                    "queue_size": 0,
-                    "processed": 0,
+                    "queue_size": null,
                     "pid": p.pid,
                     "rss_mb": p.rss_mb,
                     "uptime_sec": p.uptime_sec,
@@ -882,13 +899,7 @@ async fn build_worker_inventory(
             &procs,
             discovery_detail,
         ),
-        build_tool_entry_from_procs(
-            "browser",
-            "tool",
-            expected_browser,
-            &procs,
-            browser_detail,
-        ),
+        build_tool_entry_from_procs("browser", "tool", expected_browser, &procs, browser_detail),
         build_tool_entry(
             "provider_18080",
             "external",
@@ -909,13 +920,7 @@ async fn build_worker_inventory(
             None,
             json!({"database": "pgrust_prod", "status": health.status}),
         ),
-        build_tool_entry_from_procs(
-            "ui",
-            "service",
-            expected_ui,
-            &procs,
-            json!({"port": 15173}),
-        ),
+        build_tool_entry_from_procs("ui", "service", expected_ui, &procs, json!({"port": 15173})),
     ];
 
     Ok((
@@ -932,13 +937,14 @@ async fn build_worker_inventory(
 pub(super) async fn v2_workers(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let (workers, _, _) = build_worker_inventory(&state).await?;
-    Ok((StatusCode::OK, v2_ok(json!({ "workers": workers }))))
+    let (workers, _, meta) = build_worker_inventory(&state).await?;
+    Ok((
+        StatusCode::OK,
+        v2_ok(json!({ "workers": workers, "health": meta["health"], "control_mode": "drain" })),
+    ))
 }
 
-pub(super) async fn v2_tools(
-    State(state): State<AppState>,
-) -> Result<impl IntoResponse, ApiError> {
+pub(super) async fn v2_tools(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
     let (_, tools, meta) = build_worker_inventory(&state).await?;
     Ok((
         StatusCode::OK,
@@ -1020,14 +1026,20 @@ fn control_not_implemented(worker_id: &str, action: &str, body: Option<&Value>) 
 }
 
 pub(super) async fn v2_worker_control(
+    State(state): State<AppState>,
     Path((worker_id, action)): Path<(String, String)>,
     body: Option<Json<Value>>,
-) -> Response {
-    control_not_implemented(
-        &worker_id,
-        &action,
-        body.as_ref().map(|Json(v)| v),
-    )
+) -> Result<Response, ApiError> {
+    if action == "scale" {
+        let mut value = body.map(|Json(v)| v).filter(Value::is_object)
+            .ok_or_else(|| crate::StoreError::InvalidInput("scale request required".into()))?;
+        value["stage"] = json!(worker_id);
+        let request = serde_json::from_value(value)
+            .map_err(|e| crate::StoreError::InvalidInput(e.to_string()))?;
+        let Json(result) = super::scheduler::set_scale(State(state), Json(request)).await?;
+        return Ok(v2_ok(result).into_response());
+    }
+    Ok(control_not_implemented(&worker_id, &action, body.as_ref().map(|Json(v)| v)))
 }
 
 pub(super) async fn v2_system_control(
@@ -1217,7 +1229,7 @@ pub(super) async fn v2_system_logs(
     ))
 }
 
-fn chrono_fallback_iso() -> u64 {
+pub(super) fn chrono_fallback_iso() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -1228,7 +1240,9 @@ pub(super) async fn v2_system_status(
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, ApiError> {
     let health = state.store.health().await?;
-    Ok((StatusCode::OK, v2_ok(json!(health))))
+    let mut status = json!(health);
+    status["version"] = json!(env!("CARGO_PKG_VERSION"));
+    Ok((StatusCode::OK, v2_ok(status)))
 }
 
 pub(super) async fn v2_hardware_metrics(
@@ -1418,17 +1432,24 @@ pub(super) async fn ws_status(
         loop {
             tokio::select! {
                 _ = ticker.tick() => {
-                    let workers = state.store.list_workers().await.unwrap_or_default();
+                    let Ok(workers) = state.store.list_workers().await else { continue };
+                    let now_ms = chrono_fallback_iso() as i64;
                     let mapped: Vec<Value> = workers
                         .into_iter()
-                        .map(|w| json!({
+                        .map(|w| {
+                            let age = (now_ms - w.last_seen_ms).max(0) / 1000;
+                            json!({
                             "worker_id": w.worker_id,
                             "name": w.worker_id,
-                            "status": "running",
-                            "running": 1,
+                            "status": if age <= 60 { "running" } else { "stale" },
+                            "running": usize::from(age <= 60),
                             "expected": 1,
+                            "heartbeat_age_sec": age,
+                            "last_seen_ms": w.last_seen_ms,
                             "active_leases": w.active_leases,
-                        }))
+                            "current_job_id": w.current_job_id.filter(|_| age <= 60),
+                            "stage": w.stage.filter(|_| age <= 60),
+                        })})
                         .collect();
                     let payload = json!({ "workers": mapped }).to_string();
                     let frame = encode_ws_text(payload.as_bytes());
@@ -1472,10 +1493,7 @@ fn encode_ws_text(payload: &[u8]) -> Vec<u8> {
     frame
 }
 
-async fn settings_view(
-    state: &AppState,
-    cfg: ConfigSnapshot,
-) -> Result<Value, StoreError> {
+async fn settings_view(state: &AppState, cfg: ConfigSnapshot) -> Result<Value, StoreError> {
     let providers = state.store.compat_providers_list().await?;
     let raw = serde_json::to_value(&cfg.settings)
         .map_err(|e| StoreError::Unavailable(format!("serialize settings: {e}")))?;
@@ -1533,17 +1551,13 @@ pub(super) async fn v2_activate_settings(
         None | Some(Value::Null) => serde_json::Map::new(),
         Some(Value::Object(map)) => map,
         Some(_) => {
-            return Err(
-                StoreError::InvalidInput("settings must be an object".into()).into(),
-            )
+            return Err(StoreError::InvalidInput("settings must be an object".into()).into())
         }
     };
     let mut merged = serde_json::to_value(&active.settings)
         .map_err(|e| StoreError::Unavailable(format!("serialize settings: {e}")))?;
     let Some(obj) = merged.as_object_mut() else {
-        return Err(
-            StoreError::Unavailable("active settings is not an object".into()).into(),
-        );
+        return Err(StoreError::Unavailable("active settings is not an object".into()).into());
     };
     for (key, value) in incoming {
         obj.insert(key, value);
@@ -1553,10 +1567,9 @@ pub(super) async fn v2_activate_settings(
     let parsed = serde_json::from_value::<PipelineSettings>(merged)
         .map_err(|e| StoreError::InvalidInput(format!("invalid settings: {e}")))?;
     if !(1..=16).contains(&parsed.render_threads) {
-        return Err(StoreError::InvalidInput(
-            "invalid render_threads (must be 1..=16)".into(),
-        )
-        .into());
+        return Err(
+            StoreError::InvalidInput("invalid render_threads (must be 1..=16)".into()).into(),
+        );
     }
     let expected_version_id =
         parse_version_id(&body.expected_version_id)?.unwrap_or(active.version_id);
@@ -1599,9 +1612,7 @@ fn parse_version_id(value: &Option<Value>) -> Result<Option<i64>, StoreError> {
             .filter(|&id| id > 0)
             .map(Some)
             .ok_or_else(|| StoreError::InvalidInput("invalid target version id".into())),
-        Some(_) => Err(StoreError::InvalidInput(
-            "invalid target version id".into(),
-        )),
+        Some(_) => Err(StoreError::InvalidInput("invalid target version id".into())),
     }
 }
 
@@ -1615,8 +1626,7 @@ pub(super) async fn v2_rollback_settings(
         serde_json::from_slice(&body)
             .map_err(|_| StoreError::InvalidInput("invalid rollback request body".into()))?
     };
-    let target =
-        parse_version_id(&req.target_version_id)?.or(parse_version_id(&req.version_id)?);
+    let target = parse_version_id(&req.target_version_id)?.or(parse_version_id(&req.version_id)?);
     let cfg = state.store.rollback_config(target).await?;
     Ok((StatusCode::OK, v2_ok(json!(cfg))))
 }
@@ -1693,7 +1703,11 @@ fn tts_gateway_secret() -> Option<String> {
 }
 
 fn voice_test_error(status: StatusCode, message: &str) -> Response {
-    (status, Json(json!({ "success": false, "detail": message, "message": message }))).into_response()
+    (
+        status,
+        Json(json!({ "success": false, "detail": message, "message": message })),
+    )
+        .into_response()
 }
 
 pub(super) async fn v2_test_voice(
@@ -1759,9 +1773,7 @@ pub(super) async fn v2_test_voice(
     }
     let resp = match request.send().await {
         Ok(resp) => resp,
-        Err(_) => {
-            return voice_test_error(StatusCode::BAD_GATEWAY, "TTS gateway unavailable")
-        }
+        Err(_) => return voice_test_error(StatusCode::BAD_GATEWAY, "TTS gateway unavailable"),
     };
     let status = resp.status();
     if !status.is_success() {
@@ -1773,13 +1785,13 @@ pub(super) async fn v2_test_voice(
     let bytes = match resp.bytes().await {
         Ok(bytes) if !bytes.is_empty() && bytes.len() <= 20 * 1024 * 1024 => bytes,
         _ => {
-            return voice_test_error(StatusCode::BAD_GATEWAY, "TTS gateway returned invalid audio")
+            return voice_test_error(
+                StatusCode::BAD_GATEWAY,
+                "TTS gateway returned invalid audio",
+            )
         }
     };
-    let mime = if bytes.len() >= 12
-        && &bytes[0..4] == b"RIFF"
-        && &bytes[8..12] == b"WAVE"
-    {
+    let mime = if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
         "audio/wav"
     } else {
         "audio/mpeg"
@@ -2168,7 +2180,11 @@ pub(super) async fn v2_browser_profile_facebook_readiness(
     let state_str = body
         .get("status")
         .and_then(Value::as_str)
-        .unwrap_or(if logged_in { "healthy" } else { "login_required" });
+        .unwrap_or(if logged_in {
+            "healthy"
+        } else {
+            "login_required"
+        });
     let _ = state
         .store
         .compat_browser_profile_upsert(
@@ -2497,7 +2513,9 @@ pub(super) async fn v2_provider_delete(
     }
     Ok((
         StatusCode::OK,
-        Json(json!({ "success": true, "data": { "id": provider_id, "deleted": true }, "error": null })),
+        Json(
+            json!({ "success": true, "data": { "id": provider_id, "deleted": true }, "error": null }),
+        ),
     ))
 }
 
@@ -2579,8 +2597,14 @@ pub(super) async fn v2_browser_profile_create(
     State(state): State<AppState>,
     Json(req): Json<Value>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let profile = state.store.compat_browser_profile_upsert(None, &req).await?;
-    Ok((StatusCode::OK, Json(json!({ "success": true, "data": profile, "profile": profile, "error": null }))))
+    let profile = state
+        .store
+        .compat_browser_profile_upsert(None, &req)
+        .await?;
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "success": true, "data": profile, "profile": profile, "error": null })),
+    ))
 }
 
 pub(super) async fn v2_browser_profile_update(
@@ -2592,7 +2616,10 @@ pub(super) async fn v2_browser_profile_update(
         .store
         .compat_browser_profile_upsert(Some(&profile_id), &req)
         .await?;
-    Ok((StatusCode::OK, Json(json!({ "success": true, "data": profile, "profile": profile, "error": null }))))
+    Ok((
+        StatusCode::OK,
+        Json(json!({ "success": true, "data": profile, "profile": profile, "error": null })),
+    ))
 }
 
 pub(super) async fn v2_browser_profile_delete(
@@ -2608,7 +2635,9 @@ pub(super) async fn v2_browser_profile_delete(
     }
     Ok((
         StatusCode::OK,
-        Json(json!({ "success": true, "data": { "id": profile_id, "deleted": true }, "error": null })),
+        Json(
+            json!({ "success": true, "data": { "id": profile_id, "deleted": true }, "error": null }),
+        ),
     ))
 }
 
@@ -2783,7 +2812,10 @@ mod worker_inventory_tests {
 
     #[test]
     fn parse_vm_rss_and_tool_status() {
-        assert_eq!(parse_vm_rss_mb("Name:\tx\nVmRSS:\t   25684 kB\n"), Some(25.1));
+        assert_eq!(
+            parse_vm_rss_mb("Name:\tx\nVmRSS:\t   25684 kB\n"),
+            Some(25.1)
+        );
         assert_eq!(parse_vm_rss_mb("Name:\tx\n"), None);
         assert_eq!(tool_status(0, 2), "down");
         assert_eq!(tool_status(1, 2), "degraded");

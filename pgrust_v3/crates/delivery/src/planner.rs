@@ -113,6 +113,68 @@ pub async fn plan_delivery_items(
         ));
     }
     let mut tx = pool.begin().await?;
+    let result = plan_tx(
+        &mut tx,
+        job_id,
+        final_revision,
+        final_artifact_key,
+        destinations,
+        series,
+        false,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// Record operator-review drafts only for explicitly selected and opted-in channels.
+/// No worker may promote a draft as a side effect of another episode finishing.
+pub async fn plan_final_for_review(
+    tx: &mut Transaction<'_, Postgres>,
+    job_id: &str,
+    language: &str,
+    revision: i64,
+    key: &str,
+) -> Result<(), PlannerError> {
+    let rows = sqlx::query("SELECT p.profile_id,p.platform,j.series_key,j.episode_number
+        FROM jobs j JOIN browser_profiles p ON j.target_channels @> jsonb_build_array(p.profile_id)
+        WHERE j.job_id=$1 AND p.profile_type='upload' AND trim(p.profile_id)<>'' AND trim(p.platform)<>''
+        AND p.config->'delivery_plan_enabled'='true'::jsonb AND p.config->>'language'=$2
+        ORDER BY p.profile_id")
+        .bind(job_id).bind(language).fetch_all(&mut **tx).await?;
+    for row in rows {
+        let profile: String = row.try_get("profile_id")?;
+        let dest = DeliveryDestination {
+            destination: profile.clone(),
+            profile_id: profile,
+            platform: row.try_get("platform")?,
+            publication_intent: format!("review:{language}"),
+        };
+        let series = match (
+            row.try_get::<Option<String>, _>("series_key")?,
+            row.try_get::<Option<i32>, _>("episode_number")?,
+        ) {
+            (Some(series_key), Some(episode_number)) => Some(SeriesContext {
+                series_key,
+                episode_number,
+            }),
+            (None, None) => None,
+            _ => continue,
+        };
+        plan_tx(tx, job_id, revision, key, &[dest], series.as_ref(), true).await?;
+    }
+    Ok(())
+}
+
+async fn plan_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    job_id: &str,
+    final_revision: i64,
+    final_artifact_key: &str,
+    destinations: &[DeliveryDestination],
+    series: Option<&SeriesContext>,
+    review_only: bool,
+) -> Result<Vec<DeliveryItemRow>, PlannerError> {
     let mut out = Vec::with_capacity(destinations.len());
 
     for dest in destinations {
@@ -123,19 +185,22 @@ pub async fn plan_delivery_items(
         };
         let intent_key = format!("{job_id}:{}", intent.canonical());
 
-        let ready = match series {
-            Some(s) => {
-                previous_episode_confirmed(
-                    &mut tx,
-                    &dest.destination,
-                    &s.series_key,
-                    s.episode_number,
-                )
-                .await?
-            }
-            None => true,
-        };
-        let initial_state = if ready {
+        let ready = !review_only
+            && match series {
+                Some(s) => {
+                    previous_episode_confirmed(
+                        tx,
+                        &dest.destination,
+                        &s.series_key,
+                        s.episode_number,
+                    )
+                    .await?
+                }
+                None => true,
+            };
+        let initial_state = if review_only {
+            DeliveryState::Planned
+        } else if ready {
             DeliveryState::Ready
         } else {
             DeliveryState::Blocked
@@ -160,7 +225,7 @@ pub async fn plan_delivery_items(
         .bind(&dest.publication_intent)
         .bind(&intent_key)
         .bind(state_str)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
         let row = sqlx::query(
@@ -170,7 +235,7 @@ pub async fn plan_delivery_items(
              FROM delivery_items WHERE intent_key = $1",
         )
         .bind(&intent_key)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
 
         let delivery_id: i64 = row.get("delivery_id");
@@ -187,7 +252,7 @@ pub async fn plan_delivery_items(
             "platform": dest.platform,
             "state": row.get::<String, _>("state"),
         }))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
 
         out.push(DeliveryItemRow {
@@ -207,6 +272,5 @@ pub async fn plan_delivery_items(
         });
     }
 
-    tx.commit().await?;
     Ok(out)
 }

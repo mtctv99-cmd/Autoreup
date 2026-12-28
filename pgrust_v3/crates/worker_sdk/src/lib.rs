@@ -186,7 +186,16 @@ impl ControlPlaneClient {
     }
 
     pub async fn claim(&self, cfg: &WorkerConfig) -> Result<Vec<ClaimedTask>, SdkError> {
+        self.claim_with_identity(cfg, None).await
+    }
+
+    pub async fn claim_with_identity(
+        &self,
+        cfg: &WorkerConfig,
+        identity: Option<&serde_json::Value>,
+    ) -> Result<Vec<ClaimedTask>, SdkError> {
         let payload = serde_json::json!({
+            "identity":identity,
             "worker_id": cfg.worker_id,
             "node_id": cfg.node_id,
             "stages": cfg.stages,
@@ -309,6 +318,37 @@ fn error_message(json: &Value, fallback: &str) -> String {
         .unwrap_or_else(|| fallback.to_string())
 }
 
+fn lease_budget(task: &ClaimedTask, expiry: i64) -> i64 {
+    expiry
+        .saturating_sub(now_ms())
+        .clamp(0, task.lease_ttl_secs.min(3600) as i64 * 1000)
+}
+
+struct RenewalGuard(Arc<AtomicBool>, tokio::task::JoinHandle<()>);
+impl Drop for RenewalGuard {
+    fn drop(&mut self) {
+        self.1.abort();
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+// Parent cancellation can drop the command without polling its timeout branch.
+struct ProcessTree(Option<u32>);
+impl Drop for ProcessTree {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            #[cfg(unix)]
+            let _ = std::process::Command::new("kill")
+                .args(["-KILL", "--", &format!("-{pid}")])
+                .status();
+            #[cfg(windows)]
+            let _ = std::process::Command::new("taskkill.exe")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .output();
+        }
+    }
+}
+
 /// Context for one claimed task; carries a monotonic local deadline updated
 /// on heartbeat plus an abort flag set when a heartbeat loses fencing (409).
 #[derive(Clone)]
@@ -317,20 +357,30 @@ pub struct TaskContext {
     pub task: ClaimedTask,
     pub worker_id: String,
     pub safety_margin_ms: i64,
-    deadline_epoch_ms: Arc<AtomicI64>,
+    origin: Instant,
+    deadline_ms: Arc<AtomicI64>,
+    renewing: Arc<AtomicBool>,
     aborted: Arc<AtomicBool>,
+    last_gpu: Arc<AtomicI64>,
 }
 
 impl TaskContext {
     pub fn new(client: ControlPlaneClient, task: ClaimedTask, cfg: &WorkerConfig) -> Self {
-        let initial_deadline = task.lease_expires_at_ms;
+        let origin = Instant::now();
+        let initial_deadline = lease_budget(&task, task.lease_expires_at_ms);
+        let margin = cfg
+            .safety_margin_ms
+            .clamp(0, task.lease_ttl_secs.min(3600) as i64 * 250);
         Self {
             client,
             task,
             worker_id: cfg.worker_id.clone(),
-            safety_margin_ms: cfg.safety_margin_ms,
-            deadline_epoch_ms: Arc::new(AtomicI64::new(initial_deadline)),
+            safety_margin_ms: margin,
+            origin,
+            deadline_ms: Arc::new(AtomicI64::new(initial_deadline)),
+            renewing: Arc::new(AtomicBool::new(false)),
             aborted: Arc::new(AtomicBool::new(false)),
+            last_gpu: Arc::new(AtomicI64::new(-1)),
         }
     }
 
@@ -338,10 +388,10 @@ impl TaskContext {
         self.aborted.load(Ordering::Acquire) || self.remaining().is_zero()
     }
 
-    /// Remaining wall-clock before the local deadline watchdog aborts work.
+    /// Remaining monotonic time before the local deadline watchdog aborts work.
     pub fn remaining(&self) -> Duration {
-        let deadline = self.deadline_epoch_ms.load(Ordering::Acquire);
-        let budget = deadline - self.safety_margin_ms - now_ms();
+        let deadline = self.deadline_ms.load(Ordering::Acquire);
+        let budget = deadline - self.safety_margin_ms - self.origin.elapsed().as_millis() as i64;
         if budget <= 0 {
             Duration::ZERO
         } else {
@@ -406,6 +456,7 @@ impl TaskContext {
             .spawn()
             .map_err(|e| SdkError::Transport(format!("spawn {program}: {e}")))?;
 
+        let mut tree = ProcessTree(child.id());
         let mut stdout_pipe = child.stdout.take();
         let mut stderr_pipe = child.stderr.take();
         let stdout_task = tokio::spawn(async move {
@@ -430,18 +481,12 @@ impl TaskContext {
         let status = loop {
             tokio::select! {
                 res = child.wait() => {
+                    tree.0 = None;
                     break res.map_err(|e| SdkError::Transport(format!("wait {program}: {e}")))?;
                 }
                 _ = tick.tick() => {
                     if self.is_aborted() {
-                        #[cfg(unix)]
-                        if let Some(pid) = child.id() {
-                            // Signal whole process group first on Unix before kill().
-                            let _ = Command::new("kill")
-                                .args(["-KILL", &format!("-{pid}")])
-                                .status()
-                                .await;
-                        }
+                        drop(tree);
                         let _ = child.kill().await;
                         let _ = child.wait().await;
                         return Err(if self.aborted.load(Ordering::Acquire) {
@@ -466,6 +511,10 @@ impl TaskContext {
     }
 
     pub async fn heartbeat(&self, progress_pct: f32) -> Result<Value, SdkError> {
+        if self.aborted.load(Ordering::Acquire) {
+            return Err(SdkError::LeaseConflict("lease aborted".into()));
+        }
+        let sent_ms = self.origin.elapsed().as_millis() as i64;
         let res = self
             .client
             .heartbeat(
@@ -479,7 +528,14 @@ impl TaskContext {
         match &res {
             Ok(val) => {
                 if let Some(new_exp) = val.get("lease_expires_at_ms").and_then(Value::as_i64) {
-                    self.deadline_epoch_ms.store(new_exp, Ordering::Release);
+                    let deadline = (self.origin.elapsed().as_millis() as i64
+                        + lease_budget(&self.task, new_exp))
+                    .min(sent_ms + self.task.lease_ttl_secs.min(3600) as i64 * 1000);
+                    self.deadline_ms.store(deadline, Ordering::Release);
+                } else {
+                    return Err(SdkError::InvalidResponse(
+                        "heartbeat missing lease expiry".into(),
+                    ));
                 }
             }
             Err(SdkError::LeaseConflict(_)) => {
@@ -495,30 +551,37 @@ impl TaskContext {
     where
         F: Future<Output = T>,
     {
-        let ctx_hb = self.clone();
-        let done = Arc::new(AtomicBool::new(false));
-        let done_hb = Arc::clone(&done);
-        let started = Instant::now();
-        let hb_handle = tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(interval);
-            ticker.tick().await;
-            while !done_hb.load(Ordering::Acquire) {
-                ticker.tick().await;
-                if done_hb.load(Ordering::Acquire) {
-                    break;
+        // Nested phase guards share one renewal loop for the whole task.
+        if self.renewing.swap(true, Ordering::AcqRel) {
+            return self.run_guarded(fut).await;
+        }
+        let ctx = self.clone();
+        let period = interval
+            .max(Duration::from_millis(10))
+            .min((ctx.remaining() / 3).max(Duration::from_millis(10)));
+        let _guard = RenewalGuard(
+            self.renewing.clone(),
+            tokio::spawn(async move {
+                let mut delay = period;
+                loop {
+                    tokio::time::sleep(delay).await;
+                    let remaining = ctx.remaining();
+                    if ctx.is_aborted() {
+                        break;
+                    }
+                    match tokio::time::timeout(remaining, ctx.heartbeat(0.0)).await {
+                        Ok(Ok(_)) => delay = period,
+                        Ok(Err(SdkError::LeaseConflict(_))) => break,
+                        Ok(Err(err)) => {
+                            eprintln!("heartbeat task={} failed: {err}", ctx.task.task_id);
+                            delay = period.min(Duration::from_secs(1));
+                        }
+                        Err(_) => break,
+                    }
                 }
-                let _ = ctx_hb
-                    .heartbeat((started.elapsed().as_secs_f32() % 99.0).min(99.0))
-                    .await;
-                if ctx_hb.aborted.load(Ordering::Acquire) {
-                    break;
-                }
-            }
-        });
-        let result = self.run_guarded(fut).await;
-        done.store(true, Ordering::Release);
-        hb_handle.abort();
-        result
+            }),
+        );
+        self.run_guarded(fut).await
     }
 
     pub async fn acquire_gpu(
@@ -527,7 +590,11 @@ impl TaskContext {
         preferred_gpu: Option<u32>,
         lease_ttl_secs: Option<u64>,
     ) -> Result<GpuSlotAllocation, SdkError> {
-        self.client
+        if self.is_aborted() {
+            return Err(SdkError::DeadlineExceeded);
+        }
+        let slot = self
+            .client
             .acquire_gpu(
                 self.task.task_id,
                 self.task.lease_id,
@@ -537,7 +604,10 @@ impl TaskContext {
                 preferred_gpu,
                 lease_ttl_secs,
             )
-            .await
+            .await?;
+        self.last_gpu
+            .store(slot.gpu_index as i64, Ordering::Release);
+        Ok(slot)
     }
 
     pub async fn release_gpu(&self) -> Result<usize, SdkError> {
@@ -557,6 +627,9 @@ impl TaskContext {
         set_remaining_chunks: Option<u32>,
         set_job_status: Option<&str>,
     ) -> Result<Value, SdkError> {
+        if self.is_aborted() {
+            return Err(SdkError::DeadlineExceeded);
+        }
         self.client
             .commit(
                 &self.task,
@@ -576,6 +649,16 @@ impl TaskContext {
         error_message: &str,
         gpu_index: Option<u32>,
     ) -> Result<Value, SdkError> {
+        if self.is_aborted() {
+            return Err(SdkError::DeadlineExceeded);
+        }
+        let gpu_index = gpu_index.or_else(|| {
+            if error_code == "gpu_oom" {
+                u32::try_from(self.last_gpu.load(Ordering::Acquire)).ok()
+            } else {
+                None
+            }
+        });
         self.client
             .fail(&self.task, error_kind, error_code, error_message, gpu_index)
             .await

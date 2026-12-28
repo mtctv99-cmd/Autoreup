@@ -16,6 +16,16 @@ impl PgStore {
         req: CreateJobRequest,
         graph_v1: bool,
     ) -> Result<JobProgressView, StoreError> {
+        self.create_with_seq(req, graph_v1, None).await
+    }
+
+    pub(super) async fn create_with_seq(
+        &self,
+        req: CreateJobRequest,
+        graph_v1: bool,
+        enqueue_seq: Option<i64>,
+    ) -> Result<JobProgressView, StoreError> {
+        self.require_configured_volume()?;
         if !graph_v1 && req.workflow_mode.is_some() {
             return Err(StoreError::InvalidInput(
                 "workflow_mode requires /v1/jobs".into(),
@@ -75,18 +85,20 @@ impl PgStore {
             .map_err(map_err)?;
         }
 
+        // Keep zero in immutable intake JSON only. Counts reflect one pending probe until commit.
         let intake_request = graph_v1.then(|| json!(&req));
+        let chunks = req.num_chunks.max(u32::from(graph_v1));
         let inserted = sqlx::query(
-            "INSERT INTO jobs (job_id, source_url, title, target_languages, num_chunks, remaining_chunks, priority_boost, graph_v1, workflow_mode, intake_request, config_version_id, source_id, voice_id, target_channels, render_profile_id, series_key, episode_number, subtitle_policy, series_title_reuse, intro_trim_seconds) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT version_id FROM active_config WHERE $8 AND singleton), $11, $12, $13, $14, $15, $16, $17, $18, $19) \
+            "INSERT INTO jobs (job_id, source_url, title, target_languages, num_chunks, remaining_chunks, priority_boost, graph_v1, workflow_mode, intake_request, config_version_id, source_id, voice_id, target_channels, render_profile_id, series_key, episode_number, subtitle_policy, series_title_reuse, intro_trim_seconds, enqueue_seq) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (SELECT version_id FROM active_config WHERE $8 AND singleton), $11, $12, $13, $14, $15, $16, $17, $18, $19, COALESCE($20::bigint, nextval('job_intake_seq') * 256)) \
              ON CONFLICT (job_id) DO NOTHING",
         )
         .bind(&req.job_id)
         .bind(&req.source_url)
         .bind(&req.title)
         .bind(sqlx::types::Json(&target_json))
-        .bind(req.num_chunks as i32)
-        .bind(req.num_chunks as i32)
+        .bind(chunks as i32)
+        .bind(chunks as i32)
         .bind(req.priority_boost)
         .bind(graph_v1)
         .bind(req.workflow_mode.map(WorkflowMode::as_str))
@@ -100,6 +112,7 @@ impl PgStore {
         .bind(subtitle_policy)
         .bind(req.series_title_reuse)
         .bind(req.intro_trim_seconds)
+        .bind(enqueue_seq)
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
@@ -111,7 +124,7 @@ impl PgStore {
                         .fetch_one(&mut *tx)
                         .await
                         .map_err(map_err)?;
-                if stored == intake_request {
+                if local_graph::matches_intake(stored.as_ref(), intake_request.as_ref()) {
                     return Self::load_job_progress_tx(&mut tx, &req.job_id).await;
                 }
             }
@@ -136,7 +149,8 @@ impl PgStore {
                 source: &req.source_url,
                 title: &req.title,
                 source_language: "zh",
-                chunks: req.num_chunks,
+                chunks,
+                auto_chunks: req.num_chunks == 0,
                 lanes: &langs,
                 mode: req.workflow_mode,
                 voice_id: voice_id.as_deref(),
@@ -155,6 +169,7 @@ impl PgStore {
     ) -> Result<JobProgressView, StoreError> {
         let status_raw: String = row.try_get("status").map_err(map_err)?;
         Ok(JobProgressView {
+            current_stage: row.try_get("current_stage").map_err(map_err)?,
             job_id: row.try_get("job_id").map_err(map_err)?,
             title: row.try_get("title").map_err(map_err)?,
             status: parse_job_status(&status_raw)?,
@@ -179,12 +194,13 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         job_id: &str,
     ) -> Result<JobProgressView, StoreError> {
-        let row = sqlx::query(
-            "SELECT job_id, title, status, is_paused, draining, priority_boost, num_chunks, \
+        let row = sqlx::query(&format!(
+            "{} SELECT current_stage, job_id, title, status, is_paused, draining, priority_boost, num_chunks, \
              remaining_chunks, completion_pct, pending_tasks, leased_tasks, done_tasks, failed_tasks, \
              (SELECT thumbnail_state FROM jobs WHERE jobs.job_id = $1) AS thumbnail_state \
-             FROM v_job_progress WHERE job_id = $1",
-        )
+             FROM v_job_progress LEFT JOIN job_activity USING (job_id) WHERE job_id = $1",
+            super::sql::JOB_ACTIVITY_SQL
+        ))
         .bind(job_id)
         .fetch_optional(&mut **tx)
         .await
@@ -299,7 +315,7 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         job: &str,
     ) -> Result<sqlx::postgres::PgRow, StoreError> {
-        sqlx::query("SELECT job_id, source_url, title, source_language, target_languages, num_chunks, graph_v1, workflow_mode, voice_id, intro_trim_seconds FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE")
+        sqlx::query("SELECT job_id, source_url, title, source_language, target_languages, num_chunks, graph_v1, workflow_mode, voice_id, intro_trim_seconds, COALESCE(intake_request->>'num_chunks' = '0', false) AS auto_chunks FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE")
             .bind(job).fetch_optional(&mut **tx).await.map_err(map_err)?
             .ok_or_else(|| StoreError::NotFound(format!("job {job}")))
     }
@@ -308,7 +324,7 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         task: u64,
     ) -> Result<sqlx::postgres::PgRow, StoreError> {
-        sqlx::query("SELECT j.job_id, j.source_url, j.title, j.source_language, j.target_languages, j.num_chunks, j.graph_v1, j.workflow_mode, j.voice_id, j.intro_trim_seconds FROM jobs j JOIN stage_tasks t USING (job_id) WHERE t.id = $1 FOR NO KEY UPDATE OF j")
+        sqlx::query("SELECT j.job_id, j.source_url, j.title, j.source_language, j.target_languages, j.num_chunks, j.graph_v1, j.workflow_mode, j.voice_id, j.intro_trim_seconds, COALESCE(j.intake_request->>'num_chunks' = '0', false) AS auto_chunks FROM jobs j JOIN stage_tasks t USING (job_id) WHERE t.id = $1 FOR NO KEY UPDATE OF j")
             .bind(task as i64).fetch_optional(&mut **tx).await.map_err(map_err)?
             .ok_or_else(|| StoreError::NotFound(format!("task {task}")))
     }
@@ -329,33 +345,73 @@ impl PgStore {
         tx: &mut Transaction<'_, Postgres>,
         job: &Graph<'_>,
         tasks: &[Task],
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
         let (status, remaining) = job.progress(tasks);
         let status = serde_json::to_value(status).expect("serializable job status");
-        // Only claim admits pending jobs; rollback can refresh an unclaimed root.
-        sqlx::query("UPDATE jobs SET status = CASE WHEN status = 'pending' AND $1 = 'running' THEN status ELSE $1 END, \
-                     remaining_chunks = $2, thumbnail_state = $4, updated_at = now() WHERE job_id = $3")
-            .bind(status.as_str()).bind(remaining as i32).bind(job.job).bind(local_graph::thumbnail_state(tasks))
-            .execute(&mut **tx).await.map_err(map_err)?;
+        let thumb = local_graph::thumbnail_state(tasks);
+        let current: Option<(String, i32, String)> = sqlx::query_as(
+            "SELECT status, remaining_chunks, COALESCE(thumbnail_state, '') FROM jobs WHERE job_id = $1",
+        )
+        .bind(job.job)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(map_err)?;
+        let mut changed = false;
+        if let Some((old_status, old_remaining, old_thumb)) = current {
+            if old_status == "cancelled" {
+                return Ok(false);
+            }
+            let next_status = if old_status == "pending" && status == "running" {
+                old_status.clone()
+            } else {
+                status.as_str().unwrap_or_default().to_string()
+            };
+            if next_status != old_status || old_remaining != remaining as i32 || old_thumb != thumb {
+                sqlx::query(
+                    "UPDATE jobs SET status = $1, remaining_chunks = $2, thumbnail_state = $3, updated_at = now() \
+                     WHERE job_id = $4",
+                )
+                .bind(&next_status)
+                .bind(remaining as i32)
+                .bind(&thumb)
+                .bind(job.job)
+                .execute(&mut **tx)
+                .await
+                .map_err(map_err)?;
+                changed = true;
+            }
+        }
         for lane in job.lanes {
             let (state, path) = job.lane_result(lane, tasks);
-            sqlx::query("UPDATE job_language_states SET final_concat_state = $1, final_video_rel_path = $2, updated_at = now() WHERE job_id = $3 AND language = $4")
-                .bind(state).bind(path).bind(job.job).bind(lane).execute(&mut **tx).await.map_err(map_err)?;
+            let existing: Option<(String, Option<String>)> = sqlx::query_as(
+                "SELECT final_concat_state, final_video_rel_path FROM job_language_states \
+                 WHERE job_id = $1 AND language = $2",
+            )
+            .bind(job.job)
+            .bind(lane)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(map_err)?;
+            if existing.as_ref().map(|(s, p)| (s.as_str(), p.as_deref())) != Some((state, path)) {
+                sqlx::query("UPDATE job_language_states SET final_concat_state = $1, final_video_rel_path = $2, updated_at = now() WHERE job_id = $3 AND language = $4")
+                    .bind(state).bind(path).bind(job.job).bind(lane).execute(&mut **tx).await.map_err(map_err)?;
+                changed = true;
+            }
         }
-        Ok(())
+        Ok(changed)
     }
 
     pub(super) async fn refresh_graph_job(
         tx: &mut Transaction<'_, Postgres>,
         job: &str,
-    ) -> Result<(), StoreError> {
+    ) -> Result<bool, StoreError> {
         let row = Self::lock_job(tx, job).await?;
         if row.try_get::<bool, _>("graph_v1").map_err(map_err)? {
             let record = GraphJob::from_row(&row)?;
             let tasks = Self::graph_tasks(tx, job).await?;
-            Self::refresh_graph(tx, &record.graph(), &tasks).await?;
+            return Self::refresh_graph(tx, &record.graph(), &tasks).await;
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -365,6 +421,7 @@ pub(super) struct GraphJob {
     title: String,
     source_language: String,
     pub(super) chunks: u32,
+    auto_chunks: bool,
     pub(super) lanes: Vec<String>,
     pub(super) mode: Option<WorkflowMode>,
     voice_id: Option<String>,
@@ -391,6 +448,7 @@ impl GraphJob {
             title: row.try_get("title").map_err(map_err)?,
             source_language: row.try_get("source_language").map_err(map_err)?,
             chunks: row.try_get::<i32, _>("num_chunks").map_err(map_err)? as u32,
+            auto_chunks: row.try_get("auto_chunks").map_err(map_err)?,
             lanes: row
                 .try_get::<sqlx::types::Json<Vec<String>>, _>("target_languages")
                 .map_err(map_err)?
@@ -415,6 +473,7 @@ impl GraphJob {
             title: &self.title,
             source_language: &self.source_language,
             chunks: self.chunks,
+            auto_chunks: self.auto_chunks,
             lanes: &self.lanes,
             mode: self.mode,
             voice_id: self.voice_id.as_deref(),

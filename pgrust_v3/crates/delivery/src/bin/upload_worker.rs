@@ -7,8 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use delivery::{
-    acquire_profile_lease, execute_delivery_item, release_profile_lease, CommandUploadAdapter,
-    DryRunUploadAdapter, UploadAdapter,
+    executor::execute_with_ttl, CommandUploadAdapter, DryRunUploadAdapter, UploadAdapter,
 };
 use serde_json::json;
 use sqlx::{PgPool, Row};
@@ -26,14 +25,18 @@ fn has_flag(args: &[String], flag: &str) -> bool {
 
 struct DueItem {
     delivery_id: i64,
-    profile_id: String,
 }
 
 async fn fetch_due(pool: &PgPool, limit: i64) -> Result<Vec<DueItem>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT delivery_id, profile_id FROM delivery_items \
-         WHERE state IN ('ready', 'retry_wait', 'unknown') \
-           AND (next_retry_at IS NULL OR next_retry_at <= clock_timestamp()) \
+        "SELECT d.delivery_id FROM delivery_items d JOIN jobs j USING(job_id)
+         JOIN browser_profiles p ON p.profile_id=d.profile_id AND p.platform=d.platform AND p.profile_type='upload'
+         WHERE d.state IN ('ready', 'retry_wait', 'unknown','submitting')
+           AND NOT j.is_paused AND j.status NOT IN ('cancelled','failed')
+           AND (d.state IN ('submitting','unknown') OR (NOT j.draining AND NOT EXISTS (SELECT 1 FROM control_plane_flags WHERE key='draining_all' AND value='true'::jsonb)))
+           AND NOT EXISTS (SELECT 1 FROM profile_leases l WHERE l.profile_id=d.profile_id AND l.expires_at>clock_timestamp())
+           AND (d.scheduled_at IS NULL OR d.scheduled_at <= clock_timestamp())
+           AND (d.next_retry_at IS NULL OR d.next_retry_at <= clock_timestamp())
          ORDER BY delivery_id ASC LIMIT $1",
     )
     .bind(limit)
@@ -43,7 +46,6 @@ async fn fetch_due(pool: &PgPool, limit: i64) -> Result<Vec<DueItem>, sqlx::Erro
         .into_iter()
         .map(|r| DueItem {
             delivery_id: r.get("delivery_id"),
-            profile_id: r.get("profile_id"),
         })
         .collect())
 }
@@ -63,17 +65,20 @@ async fn main() {
         .unwrap_or(120);
     let once = has_flag(&args, "--once");
 
-    let adapter: Arc<dyn UploadAdapter> =
-        match arg_or_env(&args, "--adapter-cmd", "PGRUST_UPLOAD_ADAPTER_CMD") {
-            Some(program) => {
-                let timeout =
-                    arg_or_env(&args, "--adapter-timeout", "PGRUST_UPLOAD_ADAPTER_TIMEOUT")
-                        .and_then(|v| v.parse().ok())
-                        .unwrap_or(300);
-                Arc::new(CommandUploadAdapter::new(program, Vec::new(), timeout))
-            }
-            None => Arc::new(DryRunUploadAdapter),
-        };
+    let adapter: Arc<dyn UploadAdapter> = match (has_flag(&args, "--live")
+        && !has_flag(&args, "--dry-run"))
+    .then(|| {
+        arg_or_env(&args, "--adapter-cmd", "PGRUST_UPLOAD_ADAPTER_CMD")
+            .expect("--live requires adapter command")
+    }) {
+        Some(program) => {
+            let timeout = arg_or_env(&args, "--adapter-timeout", "PGRUST_UPLOAD_ADAPTER_TIMEOUT")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(300);
+            Arc::new(CommandUploadAdapter::new(program, Vec::new(), timeout))
+        }
+        None => Arc::new(DryRunUploadAdapter),
+    };
 
     let pool = PgPool::connect(&database_url)
         .await
@@ -84,68 +89,24 @@ async fn main() {
         match fetch_due(&pool, 16).await {
             Ok(items) => {
                 for item in items {
-                    let profile_lease = if item.profile_id.trim().is_empty() {
-                        None
-                    } else {
-                        let exists: bool = sqlx::query_scalar(
-                            "SELECT EXISTS(SELECT 1 FROM browser_profiles WHERE profile_id = $1)",
-                        )
-                        .bind(&item.profile_id)
-                        .fetch_one(&pool)
-                        .await
-                        .unwrap_or(false);
-                        if !exists {
-                            None
-                        } else {
-                            match acquire_profile_lease(
-                                &pool,
-                                &item.profile_id,
-                                &worker_id,
-                                lease_ttl_secs,
-                            )
-                            .await
-                            {
-                                Ok(Some(lease)) => Some(lease),
-                                Ok(None) => {
-                                    // Another upload worker holds this profile; try again next poll.
-                                    continue;
-                                }
-                                Err(err) => {
-                                    eprintln!(
-                                        "[{worker_id}] profile lease error profile={}: {err}",
-                                        item.profile_id
-                                    );
-                                    continue;
-                                }
-                            }
-                        }
-                    };
-
-                    let result = execute_delivery_item(
+                    let result = execute_with_ttl(
                         &pool,
                         adapter.as_ref(),
                         item.delivery_id,
                         &worker_id,
+                        lease_ttl_secs,
                     )
                     .await;
-                    if let Some(lease) = &profile_lease {
-                        if let Err(err) = release_profile_lease(&pool, lease).await {
-                            eprintln!(
-                                "[{worker_id}] release profile lease error profile={}: {err}",
-                                item.profile_id
-                            );
-                        }
-                    }
                     match result {
                         Ok(state) => {
                             processed += 1;
                             println!(
                                 "{}",
                                 json!({
-                                    "worker": "upload",
+                                    "worker": "upload", "dry_run": adapter.dry_run(),
                                     "worker_id": worker_id,
                                     "delivery_id": item.delivery_id,
-                                    "state": format!("{state:?}").to_ascii_lowercase(),
+                                    "state": state.as_str(),
                                 })
                             );
                         }

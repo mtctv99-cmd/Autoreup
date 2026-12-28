@@ -88,11 +88,7 @@ impl RuntimeTts {
         if let Some(map) = obj.get("voice_map").and_then(Value::as_object) {
             for (lang, voice) in map {
                 let lang = lang.trim();
-                if let Some(voice) = voice
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                {
+                if let Some(voice) = voice.as_str().map(str::trim).filter(|v| !v.is_empty()) {
                     if !lang.is_empty() {
                         out.voice_map.insert(lang.to_string(), voice.to_string());
                     }
@@ -115,10 +111,7 @@ impl RuntimeTts {
                     .unwrap_or("")
                     .trim()
                     .to_string();
-                let enabled = item
-                    .get("enabled")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
+                let enabled = item.get("enabled").and_then(Value::as_bool).unwrap_or(true);
                 out.voices.push(RuntimeVoice {
                     voice_id: voice_id.to_string(),
                     language,
@@ -594,12 +587,24 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             })?;
             if body.get("segments").is_some() {
-                serde_json::from_value(body["segments"].clone()).map_err(|e| {
-                    WorkerExecError::Permanent {
-                        code: "stt_bad_segments",
-                        msg: e.to_string(),
+                let mut segments: Vec<Segment> = serde_json::from_value(body["segments"].clone())
+                    .map_err(|e| WorkerExecError::Permanent {
+                    code: "stt_bad_segments",
+                    msg: e.to_string(),
+                })?;
+                // Only HTTP segments can be relative. CLI and token offsets are absolute.
+                let relative = match body["time_base"].as_str() {
+                    Some("absolute") => false,
+                    Some("relative") => true,
+                    _ => segments.iter().all(|s| s.end_ms <= end_ms - start_ms),
+                };
+                if relative {
+                    for s in &mut segments {
+                        s.start_ms = start_ms.saturating_add(s.start_ms);
+                        s.end_ms = start_ms.saturating_add(s.end_ms);
                     }
-                })?
+                }
+                segments
             } else if let (Some(toks_v), Some(ts_v)) = (body.get("tokens"), body.get("timestamps"))
             {
                 let tokens: Vec<String> = serde_json::from_value(toks_v.clone()).map_err(|e| {
@@ -644,16 +649,10 @@ impl MediaWorkerExecutor {
         if raw_segs.is_empty() {
             return Ok(json!({ "kind": "no_speech" }));
         }
-        let duration = end_ms - start_ms;
         let mut prev_end = start_ms;
         let mut norm = Vec::with_capacity(raw_segs.len());
         for s in raw_segs {
-            // Normalize either chunk-relative [0..duration] or already absolute [start_ms..end_ms] offsets.
-            let (s_lo, s_hi) = if s.end_ms <= duration && start_ms > 0 {
-                (start_ms + s.start_ms, start_ms + s.end_ms)
-            } else {
-                (s.start_ms, s.end_ms)
-            };
+            let (s_lo, s_hi) = (s.start_ms, s.end_ms);
             let t = s.text.trim();
             if t.is_empty() || s_lo < prev_end || s_hi <= s_lo || s_hi > end_ms {
                 return Err(WorkerExecError::Permanent {
@@ -828,8 +827,7 @@ impl MediaWorkerExecutor {
         out_rel: Option<&str>,
     ) -> Result<Value, WorkerExecError> {
         let runtime_config = ctx.client.runtime_config().await.ok();
-        let rt_tts =
-            RuntimeTts::from_value(runtime_config.as_ref().and_then(|v| v.get("tts")));
+        let rt_tts = RuntimeTts::from_value(runtime_config.as_ref().and_then(|v| v.get("tts")));
         let tr = &ctx.task.payload["transcript"];
         if tr["kind"].as_str() == Some("no_speech") {
             return Ok(json!({ "kind": "no_speech" }));
@@ -1140,11 +1138,9 @@ mod runtime_config_tests {
         }
 
         cfg.translate_tiers.clear();
-        let tiers = build_translate_tier_cfgs(
-            &cfg,
-            Some(&json!({"translate": {"tiers": "not-an-array"}})),
-        )
-        .unwrap();
+        let tiers =
+            build_translate_tier_cfgs(&cfg, Some(&json!({"translate": {"tiers": "not-an-array"}})))
+                .unwrap();
         assert_eq!(tiers.len(), 1);
         assert_eq!(tiers[0].tier_id, "default");
         assert_eq!(tiers[0].base_url, "http://cfg.example/v1");

@@ -13,7 +13,6 @@ use crate::{
     build_ass_subtitles, build_final_overlays_args, build_overlay_chunk_args,
     build_thumbnail_frame_args, concat_chunks_with_verified_fallback, probe_media_sync,
     validate_full_decode_sync, AssStyleConfig, FinalOverlayPlan, OverlayChunkPlan, SubtitleCue,
-    WatermarkEngine,
 };
 
 fn png_dimensions(path: &Path) -> Option<(u32, u32)> {
@@ -178,6 +177,44 @@ fn parse_series_concat_plan(payload: &Value) -> Result<Option<SeriesConcatPlan>,
 }
 
 impl MediaWorkerExecutor {
+    async fn render_overlay_attempt(
+        &self,
+        ctx: &TaskContext,
+        plan: &OverlayChunkPlan,
+        staging: &Path,
+        lama_fps: Option<&str>,
+        gpu: Option<u32>,
+    ) -> Result<(Vec<u8>, String), SdkError> {
+        if let Some(fps) = lama_fps {
+            let (Some(bin), Some(model)) = (&self.cfg.lama_bin, &self.cfg.lama_model) else {
+                return Err(SdkError::InvalidResponse("LaMa binary and model are required".into()));
+            };
+            let payload = &ctx.task.payload;
+            let rc = &payload["render_config"];
+            let segments: Vec<_> = payload["transcript"]["segments"].as_array().into_iter().flatten()
+                .map(|s| json!({"start_ms":s["start_ms"], "end_ms":s["end_ms"]}))
+                .collect();
+            let spec = json!({
+                "segments": segments,
+                "detect_sub": rc["remove_sub"].as_bool().unwrap_or(true),
+                "detect_logo": rc["remove_watermark"].as_bool().unwrap_or(true),
+                "explicit_regions": !rc["inpaint_regions"].is_null(),
+                "width": plan.video_width, "height": plan.video_height,
+                "source": plan.source_video, "start_ms": plan.start_ms,
+                "duration_ms": plan.duration_ms, "fps": fps, "regions": plan.blur_regions,
+                "ffmpeg": self.cfg.ffmpeg_bin, "gpu": self.cfg.lama_gpu_enabled,
+                "encode_args": select_device(crate::filter_graph::overlay_output_args(plan, "1:a:0?"),gpu),
+            });
+            fs::write(staging.join("lama.json"), spec.to_string())
+                .map_err(|e| SdkError::Transport(e.to_string()))?;
+            let model = model.to_string_lossy();
+            return ctx.run_command_guarded(bin, &[&model, "--video", "lama.json"], staging, 16384).await;
+        }
+        let args = select_device(build_overlay_chunk_args(plan), gpu);
+        let refs: Vec<_> = args.iter().map(String::as_str).collect();
+        ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &refs, staging, 16384).await
+    }
+
     pub(super) async fn run_overlay_chunk(
         &self,
         ctx: &TaskContext,
@@ -352,14 +389,22 @@ impl MediaWorkerExecutor {
             }
         }
 
-        let mut acquired_gpu = false;
+        let (watermark_engine, blur_regions, lama) = crate::watermark::cleanup_plan(
+            &ctx.task.payload,
+            width,
+            height,
+            self.cfg.lama_bin.is_some() && self.cfg.lama_model.is_some(),
+        ).map_err(|msg| WorkerExecError::Permanent { code: "invalid_cleanup", msg })?;
+        let lama_fps = lama.then(|| video.r_frame_rate.as_deref().unwrap_or(""));
+        let cleanup_engine = if lama { json!("lama") } else { json!(watermark_engine) };
+        let mut acquired_gpu = None;
         let encoder = if self.cfg.video_encoder == "h264_nvenc" {
             match ctx
                 .acquire_gpu("nvenc", None, Some(ctx.task.lease_ttl_secs))
                 .await
             {
-                Ok(_) => {
-                    acquired_gpu = true;
+                Ok(slot) => {
+                    acquired_gpu = Some(slot.gpu_index);
                     "h264_nvenc".to_string()
                 }
                 Err(SdkError::GpuBusy(_)) => "libx264".to_string(),
@@ -370,14 +415,6 @@ impl MediaWorkerExecutor {
         };
 
         let rc = ctx.task.payload.get("render_config");
-        let remove_watermark = rc
-            .and_then(|v| v.get("remove_watermark"))
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        let remove_sub = rc
-            .and_then(|v| v.get("remove_sub"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
         let zoom = rc
             .and_then(|v| v.get("zoom"))
             .and_then(Value::as_f64)
@@ -388,30 +425,6 @@ impl MediaWorkerExecutor {
             .and_then(|v| v.get("flip"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        let blur_regions: Vec<crate::WatermarkRegion> = ctx
-            .task
-            .payload
-            .get("blur_regions")
-            .and_then(|v| serde_json::from_value::<Vec<crate::WatermarkRegion>>(v.clone()).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|r| {
-                if r.kind.eq_ignore_ascii_case("subtitle") {
-                    remove_sub
-                } else {
-                    remove_watermark
-                }
-            })
-            .collect();
-        let watermark_engine: WatermarkEngine = if blur_regions.is_empty() {
-            WatermarkEngine::Skip
-        } else {
-            ctx.task
-                .payload
-                .get("watermark_engine")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or(WatermarkEngine::Boxblur)
-        };
         let plan = OverlayChunkPlan {
             source_video: src_path.to_string_lossy().into_owned(),
             output_path: pending.to_string_lossy().into_owned(),
@@ -433,51 +446,51 @@ impl MediaWorkerExecutor {
             flip,
         };
 
-        let args = build_overlay_chunk_args(&plan);
-        let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let render_res = ctx
             .run_with_heartbeat(
                 Duration::from_secs(5),
-                ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &arg_refs, &staging, 16 * 1024),
+                self.render_overlay_attempt(ctx, &plan, &staging, lama_fps, acquired_gpu),
             )
             .await;
 
-        let final_res: Result<(), WorkerExecError> = match render_res {
-            Ok(Ok(_)) => Ok(()),
+        let final_res: Result<Vec<u8>, WorkerExecError> = match render_res {
+            Ok(Ok((stdout, _))) => Ok(stdout),
+            Ok(Err(SdkError::SubprocessFailed { stderr, .. }))
+                if nvenc_oom(acquired_gpu, &stderr) =>
+            {
+                // Keep the slot until fail_task records the cooldown and releases it atomically.
+                return Err(WorkerExecError::GpuOom { code: "gpu_oom", msg: stderr });
+            }
             Ok(Err(_)) if plan.video_encoder == "h264_nvenc" => {
                 let mut cpu_plan = plan;
                 cpu_plan.video_encoder = "libx264".into();
-                let cpu_args = build_overlay_chunk_args(&cpu_plan);
-                let cpu_refs: Vec<&str> = cpu_args.iter().map(String::as_str).collect();
                 ctx.run_with_heartbeat(
                     Duration::from_secs(5),
-                    ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &cpu_refs, &staging, 16 * 1024),
+                    self.render_overlay_attempt(ctx, &cpu_plan, &staging, lama_fps, None),
                 )
-                .await?
-                .map(|_| ())
+                .await
+                .and_then(|result| result)
+                .map(|(stdout, _)| stdout)
                 .map_err(WorkerExecError::from)
-            }
-            Ok(Err(SdkError::SubprocessFailed { ref stderr, .. }))
-                if stderr.to_ascii_lowercase().contains("out of memory")
-                    || stderr
-                        .to_ascii_lowercase()
-                        .contains("cuda_error_out_of_memory") =>
-            {
-                Err(WorkerExecError::GpuOom {
-                    code: "gpu_oom",
-                    msg: stderr.clone(),
-                })
             }
             Ok(Err(e)) => Err(WorkerExecError::from(e)),
             Err(e) => Err(WorkerExecError::from(e)),
         };
 
-        if acquired_gpu {
+        if acquired_gpu.is_some() {
             let _ = ctx.release_gpu().await;
         }
-        final_res?;
+        let stdout = final_res?;
+        let cleanup = if lama {
+            serde_json::from_slice::<Value>(&stdout).map_err(|e| WorkerExecError::Transient {
+                code: "lama_report_invalid",
+                msg: e.to_string(),
+            })?
+        } else {
+            json!({"engine":cleanup_engine})
+        };
         Self::finalize_file(ctx, &pending, &final_path, &staging)?;
-        Ok(json!({ "kind": "rendered_chunk", "path": rel }))
+        Ok(json!({ "kind": "rendered_chunk", "path": rel, "cleanup": cleanup }))
     }
 
     pub(super) async fn run_final_concat(
@@ -677,12 +690,25 @@ impl MediaWorkerExecutor {
                 msg: "series concat produced an empty file".into(),
             });
         }
+        let sync_failure = |err: std::io::Error| WorkerExecError::Transient {
+            code: "series_sync_failed",
+            msg: err.to_string(),
+        };
+        fs::OpenOptions::new().write(true).open(&temp)
+            .and_then(|file| file.sync_all()).map_err(sync_failure)?;
+        if ctx.is_aborted() {
+            return Err(WorkerExecError::LeaseLost("lease expired during series sync".into()));
+        }
         if let Err(err) = fs::rename(&temp, &target) {
             let _ = fs::remove_file(&temp);
             return Err(WorkerExecError::Transient {
                 code: "series_concat_failed",
                 msg: format!("rename series output: {err}"),
             });
+        }
+        #[cfg(unix)]
+        if let Some(parent) = target.parent() {
+            fs::File::open(parent).and_then(|dir| dir.sync_all()).map_err(sync_failure)?;
         }
         Ok(plan.output_path)
     }
@@ -727,15 +753,33 @@ impl MediaWorkerExecutor {
             })?;
         let duration_ms = probe.duration_ms;
 
+        let invalid_window = || WorkerExecError::Permanent {
+            code: "bad_dubbed_item",
+            msg: "dubbed chunk coverage differs from probe timeline".into(),
+        };
+        if dubbed_arr.is_empty() || transcripts.len() != dubbed_arr.len() {
+            return Err(invalid_window());
+        }
+        let bounds = if let Some(plan) = ctx.task.payload.get("boundaries_ms") {
+            let times: Vec<u64> =
+                serde_json::from_value(plan.clone()).map_err(|_| invalid_window())?;
+            if times.len() != dubbed_arr.len() + 1
+                || !domain::chunking::valid_automatic_boundaries(duration_ms, &times)
+            {
+                return Err(invalid_window());
+            }
+            times
+        } else {
+            (0..=dubbed_arr.len())
+                .map(|i| duration_ms * i as u64 / dubbed_arr.len() as u64)
+                .collect()
+        };
         let mut full_pcm: Vec<u8> = Vec::new();
         for (idx, item) in dubbed_arr.iter().enumerate() {
-            let lo = item["start_ms"]
-                .as_u64()
-                .unwrap_or_else(|| duration_ms * (idx as u64) / (dubbed_arr.len() as u64));
-            let hi = item["end_ms"]
-                .as_u64()
-                .unwrap_or_else(|| duration_ms * (idx as u64 + 1) / (dubbed_arr.len() as u64));
-            let chunk_bytes = (hi.saturating_sub(lo) as usize) * 32;
+            let chunk_bytes = ((bounds[idx + 1] - bounds[idx]) as usize) * 32;
+            if (item["kind"] == "no_speech") != (transcripts[idx]["kind"] == "no_speech") {
+                return Err(invalid_window());
+            }
             if item["kind"].as_str() == Some("no_speech") {
                 full_pcm.resize(full_pcm.len() + chunk_bytes, 0);
             } else {
@@ -751,6 +795,9 @@ impl MediaWorkerExecutor {
                     msg: e.to_string(),
                 })?;
                 let pcm = extract_pcm16_data(&wav_bytes)?;
+                if pcm.len() != chunk_bytes {
+                    return Err(invalid_window());
+                }
                 full_pcm.extend_from_slice(pcm);
             }
         }
@@ -974,14 +1021,14 @@ impl MediaWorkerExecutor {
         .find(|p| Path::new(p).is_file())
         .map(str::to_string);
 
-        let mut acquired_gpu = false;
+        let mut acquired_gpu = None;
         let encoder = if self.cfg.video_encoder == "h264_nvenc" {
             match ctx
                 .acquire_gpu("nvenc", None, Some(ctx.task.lease_ttl_secs))
                 .await
             {
-                Ok(_) => {
-                    acquired_gpu = true;
+                Ok(slot) => {
+                    acquired_gpu = Some(slot.gpu_index);
                     "h264_nvenc".to_string()
                 }
                 Err(SdkError::GpuBusy(_)) => "libx264".to_string(),
@@ -1038,7 +1085,7 @@ impl MediaWorkerExecutor {
             ai_badge_text: ai_cfg
                 .and_then(|v| v.get("text"))
                 .and_then(Value::as_str)
-                .unwrap_or("16+ | Nội dung được tạo bởi AI")
+                .unwrap_or("16+ | NÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢i dung ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã¢â‚¬Â Ãƒâ€šÃ‚Â°ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â£c tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€¦Ã‚Â¸i AI")
                 .to_string(),
             ai_badge_label: ai_cfg
                 .and_then(|v| v.get("badge_text"))
@@ -1065,7 +1112,7 @@ impl MediaWorkerExecutor {
             font_file,
             final_speed,
         };
-        let args = build_final_overlays_args(&plan);
+        let args = select_device(build_final_overlays_args(&plan), acquired_gpu);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let res = ctx
             .run_with_heartbeat(
@@ -1075,6 +1122,12 @@ impl MediaWorkerExecutor {
             .await;
         let final_res: Result<(), WorkerExecError> = match res {
             Ok(Ok(_)) => Ok(()),
+            Ok(Err(SdkError::SubprocessFailed { stderr, .. }))
+                if nvenc_oom(acquired_gpu, &stderr) =>
+            {
+                // Keep the slot until fail_task records the cooldown and releases it atomically.
+                return Err(WorkerExecError::GpuOom { code: "gpu_oom", msg: stderr });
+            }
             Ok(Err(_)) if plan.video_encoder == "h264_nvenc" => {
                 let mut cpu = plan;
                 cpu.video_encoder = "libx264".into();
@@ -1091,7 +1144,7 @@ impl MediaWorkerExecutor {
             Ok(Err(e)) => Err(WorkerExecError::from(e)),
             Err(e) => Err(WorkerExecError::from(e)),
         };
-        if acquired_gpu {
+        if acquired_gpu.is_some() {
             let _ = ctx.release_gpu().await;
         }
         final_res?;
@@ -1513,4 +1566,33 @@ mod series_concat_tests {
             assert_eq!(err.code_str(), "series_concat_invalid");
         }
     }
+}
+
+fn nvenc_oom(gpu: Option<u32>, stderr: &str) -> bool {
+    let msg = stderr.to_ascii_lowercase();
+    gpu.is_some() && (msg.contains("out of memory") || msg.contains("cuda_error_out_of_memory"))
+}
+
+#[test]
+fn nvenc_oom_is_device_scoped() {
+    assert!(nvenc_oom(Some(3), "CUDA_ERROR_OUT_OF_MEMORY"));
+    assert!(nvenc_oom(Some(0), "OpenEncodeSessionEx failed: out of memory"));
+    assert!(!nvenc_oom(None, "out of memory"));
+    assert!(!nvenc_oom(Some(0), "unknown encoder"));
+}
+
+// Both builders place the output filename last. -gpu is an encoder output option.
+fn select_device(mut args: Vec<String>, gpu: Option<u32>) -> Vec<String> {
+    if let Some(index) = gpu {
+        let pos = args.len().saturating_sub(1);
+        args.splice(pos..pos, ["-gpu".into(), index.to_string()]);
+    }
+    args
+}
+
+#[test]
+fn encoder_device_precedes_output_only_for_gpu() {
+    let args = vec!["-y".to_string(), "out.mp4".to_string()];
+    assert_eq!(select_device(args.clone(), None), args);
+    assert_eq!(select_device(args, Some(3)), ["-y", "-gpu", "3", "out.mp4"]);
 }

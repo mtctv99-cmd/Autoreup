@@ -1,4 +1,5 @@
 pub mod backpressure;
+pub mod chunking;
 pub mod delivery;
 pub mod fencing;
 pub mod fingerprint;

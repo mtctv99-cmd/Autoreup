@@ -15,6 +15,12 @@ use sqlx::postgres::PgPoolOptions;
 
 async fn test_pool() -> Option<sqlx::PgPool> {
     let url = std::env::var("PGRUST_TEST_DATABASE_URL").ok()?;
+    let options = url.parse::<sqlx::postgres::PgConnectOptions>().unwrap();
+    assert_eq!(
+        options.get_host(),
+        "127.0.0.1",
+        "disposable local database only"
+    );
     Some(
         PgPoolOptions::new()
             .max_connections(4)
@@ -77,6 +83,7 @@ async fn t11_unknown_reconciliation_prevents_duplicate_upload_and_series_unblock
         publication_intent: "default".into(),
     };
 
+    sqlx::query("INSERT INTO browser_profiles(profile_id,name,platform) VALUES ($1,'Test','youtube') ON CONFLICT DO NOTHING").bind(&dest.profile_id).execute(&pool).await.unwrap();
     // Plan episode 1 (Ready) and episode 2 (Blocked behind episode 1)
     let ep1 = plan_delivery_items(
         &pool,
@@ -136,10 +143,52 @@ async fn t11_unknown_reconciliation_prevents_duplicate_upload_and_series_unblock
         submits: AtomicUsize::new(0),
         reconciles: AtomicUsize::new(0),
     });
+    let id = ep1[0].delivery_id;
+    assert_eq!(
+        execute_delivery_item(&pool, &dry, id, "up1").await.unwrap(),
+        DeliveryState::Ready
+    );
+    sqlx::query("UPDATE jobs SET draining=true WHERE job_id=$1")
+        .bind(&j1)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        execute_delivery_item(&pool, adapter.as_ref(), id, "up1")
+            .await
+            .unwrap(),
+        DeliveryState::Ready
+    );
+    sqlx::query("UPDATE jobs SET draining=false WHERE job_id=$1")
+        .bind(&j1)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO control_plane_flags(key,value) VALUES ('draining_all','true'::jsonb) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value").execute(&pool).await.unwrap();
+    assert_eq!(
+        execute_delivery_item(&pool, adapter.as_ref(), id, "up1")
+            .await
+            .unwrap(),
+        DeliveryState::Ready
+    );
+    assert_eq!(adapter.submits.load(Ordering::SeqCst), 0);
+    sqlx::query("DELETE FROM control_plane_flags WHERE key='draining_all'")
+        .execute(&pool)
+        .await
+        .unwrap();
     let s1 = execute_delivery_item(&pool, adapter.as_ref(), ep1[0].delivery_id, "up1")
         .await
         .unwrap();
     assert_eq!(s1, DeliveryState::Unknown);
+    assert_eq!(
+        execute_delivery_item(&pool, &dry, id, "up1").await.unwrap(),
+        DeliveryState::Unknown
+    );
+    sqlx::query("UPDATE delivery_items SET next_retry_at=NULL WHERE delivery_id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
     let s2 = execute_delivery_item(&pool, adapter.as_ref(), ep1[0].delivery_id, "up1")
         .await
         .unwrap();
@@ -147,11 +196,26 @@ async fn t11_unknown_reconciliation_prevents_duplicate_upload_and_series_unblock
     assert_eq!(adapter.submits.load(Ordering::SeqCst), 1);
     assert_eq!(adapter.reconciles.load(Ordering::SeqCst), 1);
 
-    // Confirming episode 1 automatically unblocked episode 2 -> Ready -> DryRun Confirmed!
+    // Confirming episode 1 automatically unblocked episode 2 -> Ready, without a dry-run confirmation.
     let s_ep2 = execute_delivery_item(&pool, &dry, ep2[0].delivery_id, "up1")
         .await
         .unwrap();
-    assert_eq!(s_ep2, DeliveryState::Confirmed);
+    assert_eq!(s_ep2, DeliveryState::Ready);
+    sqlx::query("UPDATE delivery_items SET state='submitting' WHERE delivery_id=$1")
+        .bind(ep2[0].delivery_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO control_plane_flags(key,value) VALUES('draining_all','true'::jsonb) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value").execute(&pool).await.unwrap();
+    assert_eq!(execute_delivery_item(&pool, &dry, ep2[0].delivery_id, "restart").await.unwrap(), DeliveryState::Submitting);
+    assert_eq!(
+        execute_delivery_item(&pool, adapter.as_ref(), ep2[0].delivery_id, "restart")
+            .await
+            .unwrap(),
+        DeliveryState::Confirmed
+    );
+    assert_eq!(adapter.submits.load(Ordering::SeqCst), 1);
+    assert_eq!(adapter.reconciles.load(Ordering::SeqCst), 2);
 
     let manifest = export_manifest_compat(&ep1);
     assert_eq!(manifest["authoritative"], false);
@@ -185,6 +249,12 @@ async fn t12_profile_lease_prevents_concurrent_same_profile_upload() {
     );
 
     let held = l1.or(l2).unwrap();
+    assert!(
+        acquire_profile_lease(&pool, &profile_id, &held.owner_worker_id, 60)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(release_profile_lease(&pool, &held).await.unwrap());
     let reacquired = acquire_profile_lease(&pool, &profile_id, "worker_b", 60)
         .await

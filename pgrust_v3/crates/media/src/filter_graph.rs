@@ -339,6 +339,13 @@ pub fn build_overlay_chunk_args(plan: &OverlayChunkPlan) -> Vec<String> {
         plan.source_video.clone(),
     ];
 
+    args.extend(overlay_output_args(plan, "0:a:0?"));
+    args
+}
+
+// LaMa supplies cleaned RGB on input 0 and source audio on input 1.
+pub(crate) fn overlay_output_args(plan: &OverlayChunkPlan, audio_map: &str) -> Vec<String> {
+    let mut args = Vec::new();
     let mut extra_audio_idx: Option<usize> = None;
     match plan.audio_mode {
         AudioMode::TtsDubbed => {
@@ -423,7 +430,7 @@ pub fn build_overlay_chunk_args(plan: &OverlayChunkPlan) -> Vec<String> {
         }
         "[aout]".to_string()
     } else {
-        "0:a:0?".to_string()
+        audio_map.to_string()
     };
 
     args.extend([

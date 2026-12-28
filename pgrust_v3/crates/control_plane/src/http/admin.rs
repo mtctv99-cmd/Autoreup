@@ -13,9 +13,16 @@ pub(super) async fn health(State(state): State<AppState>) -> Result<impl IntoRes
     Ok((StatusCode::OK, Json(res)))
 }
 
+fn metric_label(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+}
+
 pub(super) async fn metrics(State(state): State<AppState>) -> Result<impl IntoResponse, ApiError> {
     let health = state.store.health().await?;
-    let progress = state.store.list_jobs_progress().await.unwrap_or_default();
+    let progress = state.store.list_jobs_progress().await?;
     let mut by_status: std::collections::BTreeMap<String, usize> =
         std::collections::BTreeMap::new();
     for job in &progress {
@@ -34,6 +41,34 @@ pub(super) async fn metrics(State(state): State<AppState>) -> Result<impl IntoRe
     for (status, cnt) in by_status {
         body.push_str(&format!(
             "pgrust_jobs_by_status{{status=\"{status}\"}} {cnt}\n"
+        ));
+    }
+    body.push_str(&format!(
+        "# TYPE pgrust_draining_all gauge\npgrust_draining_all {}\n",
+        usize::from(health.draining_all)
+    ));
+    body.push_str("# TYPE pgrust_stage_tasks gauge\n");
+    for (stage, queue) in &health.stage_queues {
+        for (state, count) in [("pending", queue.pending), ("leased", queue.leased)] {
+            body.push_str(&format!(
+                "pgrust_stage_tasks{{stage=\"{}\",state=\"{state}\"}} {count}\n",
+                metric_label(stage)
+            ));
+        }
+    }
+    let workers = match state.store.list_workers().await {
+        Ok(workers) => workers,
+        Err(crate::StoreError::Unavailable(_)) => Vec::new(), // In-memory store has no registry.
+        Err(error) => return Err(error.into()),
+    };
+    let now_ms = super::compat::chrono_fallback_iso() as i64;
+    body.push_str("# TYPE pgrust_worker_heartbeat_age_seconds gauge\n");
+    for worker in workers {
+        let age = (now_ms - worker.last_seen_ms).max(0) / 1000;
+        body.push_str(&format!(
+            "pgrust_worker_heartbeat_age_seconds{{worker_id=\"{}\",node_id=\"{}\"}} {age}\n",
+            metric_label(&worker.worker_id),
+            metric_label(&worker.node_id)
         ));
     }
     Ok((

@@ -1,4 +1,4 @@
-use domain::{evaluate_backpressure, BackpressureSnapshot, PipelineStage};
+use domain::{BackpressureSnapshot, PipelineStage};
 use serde_json::{json, Value};
 use sqlx::{Postgres, Row, Transaction};
 use uuid::Uuid;
@@ -30,7 +30,7 @@ fn legacy_default_render_config() -> Value {
             "facebook": 1.0
         },
         "flip": false,
-        "remove_sub": false,
+        "remove_sub": true,
         "remove_watermark": true,
         "final_speed": 1.0,
         "logo": {
@@ -53,7 +53,7 @@ fn legacy_default_render_config() -> Value {
         },
         "ai_badge": {
             "enabled": true,
-            "text": "16+ | Nội dung được tạo bởi AI",
+            "text": "16+ | Ná»™i dung Ä‘Æ°á»£c táº¡o bá»Ÿi AI",
             "badge_text": "AI",
             "badge_color": "#0066FF",
             "bar_height": 34,
@@ -140,7 +140,13 @@ fn resolve_render_config_for_channel(
         if let Some(rw) = parse_opt_bool(cfg.get("remove_watermark")) {
             out["remove_watermark"] = json!(rw);
         }
-        if let Some(sp) = parse_opt_f64(cfg.get("final_speed")).filter(|s| (0.5..=2.0).contains(s)) {
+        for key in ["inpaint_engine", "inpaint_regions"] {
+            if let Some(value) = cfg.get(key).filter(|value| !value.is_null()) {
+                out[key] = value.clone();
+            }
+        }
+        if let Some(sp) = parse_opt_f64(cfg.get("final_speed")).filter(|s| (0.5..=2.0).contains(s))
+        {
             out["final_speed"] = json!(sp);
         }
     }
@@ -301,7 +307,9 @@ impl PgStore {
     pub(super) async fn claim_tasks_pg(
         &self,
         req: ClaimRequest,
+        identity: Option<&crate::models::WorkerIdentity>,
     ) -> Result<Vec<ClaimedTask>, StoreError> {
+        self.require_configured_volume()?;
         if req.stages.is_empty() {
             return Err(StoreError::InvalidInput("stages cannot be empty".into()));
         }
@@ -322,26 +330,25 @@ impl PgStore {
                 "invalid worker identity or stage list".into(),
             ));
         }
-        let stages: Vec<&str> = req.stages.iter().map(|s| s.as_str()).collect();
-        let registered = sqlx::query(
-            "INSERT INTO worker_registry(worker_id, node_id, stages) VALUES ($1, $2, $3) \
-             ON CONFLICT (worker_id) DO UPDATE SET last_seen_at = clock_timestamp(), stages = EXCLUDED.stages \
-             WHERE worker_registry.node_id = EXCLUDED.node_id",
-        )
-        .bind(&req.worker_id)
-        .bind(&req.node_id)
-        .bind(stages)
-        .execute(&self.pool)
-        .await
-        .map_err(map_err)?;
-        if registered.rows_affected() == 0 {
-            return Err(StoreError::Conflict(
-                "worker ID already registered to another node".into(),
-            ));
+        let mut stage_names: Vec<_> = req.stages.iter().map(|stage| stage.as_str()).collect();
+        if stage_names.iter().any(|s| matches!(*s, "download" | "job_init")) {
+            let space = self.disk_space().await;
+            let low = if let Some(free) = identity.and_then(|id| id.free_disk_mb) {
+                let minimum = identity.and_then(|id| id.min_disk_headroom_mb).unwrap_or(2048);
+                free < minimum || space.0.is_some_and(|f| f < space.1)
+            } else {
+                self.low_disk(&req.node_id, space).await?
+            };
+            if low {
+                stage_names.retain(|s| !matches!(*s, "download" | "job_init"));
+            }
         }
         self.reap_expired_leases().await?;
         let mut tx = self.pool.begin().await.map_err(map_err)?;
+        Self::register_identity(&mut tx,&req,identity).await?;
 
+        // Serialize admission with global drain so a claim cannot cross its acknowledgement.
+        Self::lock_admission(&mut tx).await?;
         let draining_all = Self::fetch_flag_tx(&mut tx, "draining_all")
             .await?
             .and_then(|v| v.as_bool())
@@ -351,354 +358,352 @@ impl PgStore {
             return Ok(Vec::new());
         }
 
-        let was_tts_throttled: Value = sqlx::query_scalar(
-            "INSERT INTO control_plane_flags (key, value) VALUES ('was_tts_throttled', 'false'::jsonb) \
-             ON CONFLICT (key) DO UPDATE SET value = control_plane_flags.value RETURNING value",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(map_err)?;
-        let was_tts_throttled = was_tts_throttled.as_bool().unwrap_or(false);
-
-        let pending_tts: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM stage_tasks WHERE stage = 'tts' AND status = 'pending'",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(map_err)?;
-        let pending_overlay: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM stage_tasks WHERE stage = 'overlay_chunk' AND status = 'pending'",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(map_err)?;
-        let active_jobs: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM jobs \
-             WHERE is_paused = false \
-               AND status IN ('running', 'waiting_retry', 'interrupted')",
-        )
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(map_err)?;
-
-        let snap = BackpressureSnapshot {
-            pending_tts_segments: pending_tts.max(0) as usize,
-            pending_overlay_chunks: pending_overlay.max(0) as usize,
-            active_jobs: active_jobs.max(0) as usize,
-        };
-        let remaining_starts = self
-            .backpressure
-            .max_active_jobs
-            .saturating_sub(snap.active_jobs);
-
-        let allowed: Vec<PipelineStage> = req
-            .stages
-            .iter()
-            .copied()
-            .filter(|stage| {
-                *stage != PipelineStage::Publish
-                    && evaluate_backpressure(
-                        *stage,
-                        self.backpressure,
-                        BackpressureSnapshot {
-                            active_jobs: 0,
-                            ..snap
-                        },
-                        was_tts_throttled,
-                    )
-                    .is_admitted()
-            })
-            .collect();
-
-        let tts_throttled_now = !evaluate_backpressure(
-            PipelineStage::Translate,
-            self.backpressure,
-            snap,
-            was_tts_throttled,
-        )
-        .is_admitted();
-        if tts_throttled_now != was_tts_throttled {
-            Self::set_flag_tx(
-                &mut tx,
-                "was_tts_throttled",
-                &Value::Bool(tts_throttled_now),
-            )
-            .await?;
-        }
-
-        if allowed.is_empty() {
-            tx.commit().await.map_err(map_err)?;
-            return Ok(Vec::new());
-        }
-
-        let stage_names: Vec<String> = allowed.iter().map(|s| s.as_str().to_string()).collect();
-        let candidates: Vec<(i64, String, f64)> = sqlx::query_as(sql::CLAIM_CANDIDATES_SQL)
-            .bind(&stage_names)
-            .bind(max_tasks)
-            .bind(i64::try_from(remaining_starts).unwrap_or(i64::MAX))
-            .bind(req.stt_profile.as_str())
-            .fetch_all(&mut *tx)
+        let profile = req.stt_profile.as_str();
+        let key = format!("was_tts_throttled:{profile}");
+        let was = Self::fetch_flag_tx(&mut tx, &key)
+            .await?
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let active_jobs: i64 = sqlx::query_scalar(sql::ACTIVE_JOBS_SQL)
+            .fetch_one(&mut *tx)
             .await
             .map_err(map_err)?;
-        if candidates.is_empty() {
-            tx.commit().await.map_err(map_err)?;
-            return Ok(Vec::new());
-        }
-
-        // Gravity cannot execute a lock-producing CTE. Lock jobs then tasks explicitly.
-        let job_ids: Vec<_> = candidates.iter().map(|(_, job, _)| job.clone()).collect();
-        let jobs = sqlx::query(sql::LOCK_CLAIM_JOBS_SQL)
-            .bind(&job_ids)
-            .fetch_all(&mut *tx)
+        let mut remaining_starts = self
+            .backpressure
+            .max_active_jobs
+            .saturating_sub(active_jobs as usize);
+        let (tts, overlay): (i64, i64) = sqlx::query_as(sql::BACKLOG_SQL)
+            .bind(profile)
+            .bind(remaining_starts > 0)
+            .fetch_one(&mut *tx)
             .await
-            .map_err(map_err)?
-            .into_iter()
-            .map(|row| Ok((row.try_get::<String, _>("job_id").map_err(map_err)?, row)))
-            .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
-        let ids: Vec<_> = candidates
-            .iter()
-            .filter(|(_, job, _)| jobs.contains_key(job))
-            .map(|(id, _, _)| *id)
-            .collect();
-        if ids.is_empty() {
-            tx.commit().await.map_err(map_err)?;
-            return Ok(Vec::new());
+            .map_err(map_err)?;
+        let snap = BackpressureSnapshot {
+            pending_tts_segments: tts as usize,
+            pending_overlay_chunks: overlay as usize,
+            active_jobs: active_jobs as usize,
+        };
+        let throttled = self.backpressure.tts_throttled(snap, was);
+        if throttled != was {
+            Self::set_flag_tx(&mut tx, &key, &Value::Bool(throttled)).await?;
         }
-        let mut rows = sqlx::query(sql::LOCK_CLAIM_TASKS_SQL)
+        let overlay_full =
+            snap.pending_overlay_chunks >= self.backpressure.max_pending_overlay_chunks;
+        let mut claimed = Vec::new();
+        let mut seen = Vec::<i64>::new();
+        // A locked job, stale candidate or newly closed series gate must not waste a slot.
+        while claimed.len() < max_tasks as usize {
+            let candidates: Vec<(i64, String, f64)> = sqlx::query_as(sql::CLAIM_CANDIDATES_SQL)
+                .bind(profile)
+                .bind(remaining_starts > 0)
+                .bind(&stage_names)
+                .bind(&seen)
+                .bind(overlay_full)
+                .bind(throttled)
+                .bind((max_tasks - claimed.len() as i64).max(16))
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(map_err)?;
+            if candidates.is_empty() {
+                break;
+            }
+            seen.extend(candidates.iter().map(|(id, _, _)| *id));
+
+            // Gravity cannot execute a lock-producing CTE. Lock jobs then tasks explicitly.
+            let job_ids: Vec<_> = candidates.iter().map(|(_, job, _)| job.clone()).collect();
+            let jobs = sqlx::query(sql::LOCK_CLAIM_JOBS_SQL)
+                .bind(&job_ids)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(map_err)?
+                .into_iter()
+                .map(|row| Ok((row.try_get::<String, _>("job_id").map_err(map_err)?, row)))
+                .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
+            let ids: Vec<_> = candidates
+                .iter()
+                .filter(|(_, job, _)| jobs.contains_key(job))
+                .map(|(id, _, _)| *id)
+                .collect();
+            if ids.is_empty() {
+                continue;
+            }
+            let mut rows = sqlx::query(sql::LOCK_CLAIM_TASKS_SQL)
+                .bind(&ids)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(map_err)?
+                .into_iter()
+                .map(|row| Ok((row.try_get::<i64, _>("id").map_err(map_err)?, row)))
+                .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
+            let blocked: Vec<i64> = sqlx::query_scalar(
+                "SELECT d.task_id FROM task_dependencies d JOIN stage_tasks t ON t.id = d.task_id \
+                 WHERE d.task_id = ANY($1::bigint[]) AND d.barrier_generation = t.barrier_generation AND NOT d.satisfied",
+            )
             .bind(&ids)
             .fetch_all(&mut *tx)
             .await
-            .map_err(map_err)?
-            .into_iter()
-            .map(|row| Ok((row.try_get::<i64, _>("id").map_err(map_err)?, row)))
-            .collect::<Result<std::collections::HashMap<_, _>, StoreError>>()?;
-        let blocked: Vec<i64> = sqlx::query_scalar(
-            "SELECT d.task_id FROM task_dependencies d JOIN stage_tasks t ON t.id = d.task_id \
-             WHERE d.task_id = ANY($1::bigint[]) AND d.barrier_generation = t.barrier_generation AND NOT d.satisfied",
-        )
-        .bind(&ids)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(map_err)?;
+            .map_err(map_err)?;
 
-        let mut claimed = Vec::with_capacity(rows.len());
-        let mut started = std::collections::HashSet::new();
-        for (id, job_id, priority_score) in candidates {
-            let Some(row) = rows.remove(&id) else {
-                continue;
-            };
-            let job = &jobs[&job_id];
-            let status: &str = job.try_get("status").map_err(map_err)?;
-            let stage_raw: String = row.try_get("stage").map_err(map_err)?;
-            let stage = parse_stage(&stage_raw)?;
-            let language: String = row.try_get("language").map_err(map_err)?;
-            let item_key: String = row.try_get("item_key").map_err(map_err)?;
-            let task_revision: i64 = row.try_get("task_revision").map_err(map_err)?;
-            if !allowed.contains(&stage)
-                || blocked.contains(&id)
-                || (status == "ready_local"
-                    && !matches!(
-                        stage,
-                        PipelineStage::Thumbnail
-                            | PipelineStage::Metadata
-                            | PipelineStage::Watermark
-                    ))
-            {
-                continue;
-            }
-            if !Self::series_final_concat_gate_tx(&mut tx, id, &job_id, stage, &language).await? {
-                continue;
-            }
-            let mode = GraphJob::mode_from_row(job)?;
-            let config_id: Option<i64> = job.try_get("config_version_id").map_err(map_err)?;
-            let config = match config_id {
-                Some(version_id) => sqlx::query_scalar::<_, Value>(
-                    "SELECT jsonb_build_object('version_id', id, 'settings', settings) \
-                     FROM config_versions WHERE id = $1",
-                )
-                .bind(version_id)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(map_err)?,
-                None => Value::Null,
-            };
-            if mode.is_some()
-                && config["settings"]["stt_profile"].as_str() != Some(req.stt_profile.as_str())
-            {
-                continue;
-            }
-            if status == "pending"
-                && matches!(stage, PipelineStage::JobInit | PipelineStage::Download)
-                && !started.contains(&job_id)
-            {
-                if started.len() >= remaining_starts {
+            let mut started = std::collections::HashSet::new();
+            for (id, job_id, priority_score) in candidates {
+                if claimed.len() == max_tasks as usize {
+                    break;
+                }
+                let Some(row) = rows.remove(&id) else {
+                    continue;
+                };
+                let job = &jobs[&job_id];
+                let status: &str = job.try_get("status").map_err(map_err)?;
+                let stage_raw: String = row.try_get("stage").map_err(map_err)?;
+                let stage = parse_stage(&stage_raw)?;
+                let language: String = row.try_get("language").map_err(map_err)?;
+                let item_key: String = row.try_get("item_key").map_err(map_err)?;
+                let task_revision: i64 = row.try_get("task_revision").map_err(map_err)?;
+                if !req.stages.contains(&stage)
+                    || blocked.contains(&id)
+                    || (status == "ready_local"
+                        && !matches!(
+                            stage,
+                            PipelineStage::Thumbnail
+                                | PipelineStage::Metadata
+                                | PipelineStage::Watermark
+                        ))
+                {
                     continue;
                 }
-                started.insert(job_id.clone());
-            }
-            let mut payload: Value = row.try_get("payload").map_err(map_err)?;
-            let job_revision: Option<i64> = row.try_get("job_revision").map_err(map_err)?;
-
-            let fencing: i64 = sqlx::query_scalar(
-                "UPDATE stage_tasks SET status = 'leased', fencing_token = fencing_token + 1, \
-                 updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING fencing_token",
-            )
-            .bind(id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(map_err)?;
-
-            let lease_row = sqlx::query(
-                "INSERT INTO stage_leases (lease_id, task_id, fencing_token, worker_id, node_id, expires_at) \
-                 VALUES (gen_random_uuid(), $1, $2, $3, $4, clock_timestamp() + ($5::bigint * interval '1 second')) \
-                 RETURNING lease_id, (EXTRACT(EPOCH FROM expires_at) * 1000)::bigint AS expires_at_ms",
-            )
-            .bind(id)
-            .bind(fencing)
-            .bind(&req.worker_id)
-            .bind(&req.node_id)
-            .bind(ttl_secs)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(map_err)?;
-            let lease_id: Uuid = lease_row.try_get("lease_id").map_err(map_err)?;
-            sqlx::query(
-                "INSERT INTO task_attempts (task_id, lease_id, fencing_token, worker_id, node_id, status) \
-                 VALUES ($1, $2, $3, $4, $5, 'leased')",
-            )
-            .bind(id)
-            .bind(lease_id)
-            .bind(fencing)
-            .bind(&req.worker_id)
-            .bind(&req.node_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_err)?;
-            if job_revision.is_some() {
-                payload["config"] = config;
-                if self.artifact_root.is_some()
-                    && matches!(stage, PipelineStage::Stt | PipelineStage::FinalConcat)
+                if !Self::series_final_concat_gate_tx(&mut tx, id, &job_id, stage, &language)
+                    .await?
                 {
-                    let keys: Vec<String> = if stage == PipelineStage::Stt {
-                        vec![
-                            serde_json::from_value(payload["audio"]["path"].clone()).map_err(
-                                |_| StoreError::Unavailable("STT input reference missing".into()),
-                            )?,
-                        ]
-                    } else {
-                        serde_json::from_value(payload["inputs"].clone()).map_err(|_| {
-                            StoreError::Unavailable("final input references missing".into())
-                        })?
-                    };
-                    let input_stage = if stage == PipelineStage::Stt {
-                        "audio_chunk"
-                    } else {
-                        "overlay_chunk"
-                    };
-                    payload["input_artifacts"] = json!(
-                        Self::artifact_refs(&mut tx, &keys, &job_id, input_stage, &language)
-                            .await?
-                    );
-                    if let Some(audio) = payload["dubbed_audio"].as_array() {
-                        let keys = audio
-                            .iter()
-                            .filter_map(|item| item["path"].as_str().map(str::to_owned))
-                            .collect::<Vec<_>>();
-                        payload["dubbed_artifacts"] = json!(
-                            Self::artifact_refs(&mut tx, &keys, &job_id, "tts", &language).await?
+                    continue;
+                }
+                let mode = GraphJob::mode_from_row(job)?;
+                let config_id: Option<i64> = job.try_get("config_version_id").map_err(map_err)?;
+                let config = match config_id {
+                    Some(version_id) => sqlx::query_scalar::<_, Value>(
+                        "SELECT jsonb_build_object('version_id', id, 'settings', settings) \
+                         FROM config_versions WHERE id = $1",
+                    )
+                    .bind(version_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(map_err)?,
+                    None => Value::Null,
+                };
+                if mode.is_some()
+                    && config["settings"]["stt_profile"].as_str() != Some(req.stt_profile.as_str())
+                {
+                    continue;
+                }
+                if !self.backpressure.allows_workflow(
+                    stage,
+                    mode.map(|m| m.as_str()),
+                    snap,
+                    throttled,
+                ) {
+                    continue;
+                }
+                let parked: bool = job.try_get("admission_parked").map_err(map_err)?;
+                if (status == "pending" || parked)
+                    && status != "ready_local"
+                    && started.insert(job_id.clone())
+                {
+                    let already_live = parked && sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS (SELECT 1 FROM stage_tasks WHERE job_id=$1 AND status='leased')",
+                    ).bind(&job_id).fetch_one(&mut *tx).await.map_err(map_err)?;
+                    if !already_live {
+                        if remaining_starts == 0 {
+                            started.remove(&job_id);
+                            continue;
+                        }
+                        remaining_starts -= 1;
+                    }
+                }
+                let mut payload: Value = row.try_get("payload").map_err(map_err)?;
+                let job_revision: Option<i64> = row.try_get("job_revision").map_err(map_err)?;
+
+                let fencing: i64 = sqlx::query_scalar(
+                    "UPDATE stage_tasks SET status = 'leased', fencing_token = fencing_token + 1, \
+                     updated_at = now() WHERE id = $1 AND status = 'pending' RETURNING fencing_token",
+                )
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_err)?;
+
+                let lease_row = sqlx::query(
+                    "INSERT INTO stage_leases (lease_id, task_id, fencing_token, worker_id, node_id, boot_id, worker_boot_id, expires_at) \
+                     VALUES (gen_random_uuid(), $1, $2, $3, $4, $6, $7, clock_timestamp() + ($5::bigint * interval '1 second')) \
+                     RETURNING lease_id, (EXTRACT(EPOCH FROM expires_at) * 1000)::bigint AS expires_at_ms",
+                )
+                .bind(id)
+                .bind(fencing)
+                .bind(&req.worker_id)
+                .bind(&req.node_id)
+                .bind(ttl_secs)
+                .bind(identity.map(|id|id.boot_id))
+                .bind(identity.map(|id|id.worker_boot_id))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_err)?;
+                let lease_id: Uuid = lease_row.try_get("lease_id").map_err(map_err)?;
+                sqlx::query(
+                    "INSERT INTO task_attempts (task_id, lease_id, fencing_token, worker_id, node_id, status) \
+                     VALUES ($1, $2, $3, $4, $5, 'leased')",
+                )
+                .bind(id)
+                .bind(lease_id)
+                .bind(fencing)
+                .bind(&req.worker_id)
+                .bind(&req.node_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_err)?;
+                if job_revision.is_some() {
+                    payload["config"] = config;
+                    if self.artifact_root.is_some()
+                        && matches!(stage, PipelineStage::Stt | PipelineStage::FinalConcat)
+                    {
+                        let keys: Vec<String> =
+                            if stage == PipelineStage::Stt {
+                                vec![serde_json::from_value(payload["audio"]["path"].clone())
+                                    .map_err(|_| {
+                                        StoreError::Unavailable(
+                                            "STT input reference missing".into(),
+                                        )
+                                    })?]
+                            } else {
+                                serde_json::from_value(payload["inputs"].clone()).map_err(|_| {
+                                    StoreError::Unavailable("final input references missing".into())
+                                })?
+                            };
+                        let input_stage = if stage == PipelineStage::Stt {
+                            "audio_chunk"
+                        } else {
+                            "overlay_chunk"
+                        };
+                        payload["input_artifacts"] = json!(
+                            Self::artifact_refs(&mut tx, &keys, &job_id, input_stage, &language)
+                                .await?
+                        );
+                        if let Some(audio) = payload["dubbed_audio"].as_array() {
+                            let keys = audio
+                                .iter()
+                                .filter_map(|item| item["path"].as_str().map(str::to_owned))
+                                .collect::<Vec<_>>();
+                            payload["dubbed_artifacts"] = json!(
+                                Self::artifact_refs(&mut tx, &keys, &job_id, "tts", &language)
+                                    .await?
+                            );
+                        }
+                    }
+                    if self.artifact_root.is_some()
+                        && mode.is_some()
+                        && matches!(
+                            stage,
+                            PipelineStage::AudioChunk
+                                | PipelineStage::Metadata
+                                | PipelineStage::Watermark
+                                | PipelineStage::Thumbnail
+                                | PipelineStage::OverlayChunk
+                                | PipelineStage::FinalConcat
+                        )
+                    {
+                        let key = payload["source_artifact_path"]
+                            .as_str()
+                            .ok_or_else(|| {
+                                StoreError::Unavailable(
+                                    "source artifact missing; roll back from job_init".into(),
+                                )
+                            })?
+                            .to_owned();
+                        payload["source_artifacts"] = json!(
+                            Self::artifact_refs(&mut tx, &[key], &job_id, "job_init", "").await?
                         );
                     }
-                }
-                if self.artifact_root.is_some()
-                    && mode.is_some()
-                    && matches!(
+                    if self.artifact_root.is_some() && stage == PipelineStage::JobInit {
+                        if let Some(key) = payload["source_artifact_path"].as_str().map(str::to_owned) {
+                            payload["source_artifacts"] = json!(
+                                Self::artifact_refs(&mut tx, &[key], &job_id, "download", "").await?
+                            );
+                        }
+                    }
+                    if let Some(path) = local_graph::output_path(
                         stage,
-                        PipelineStage::AudioChunk
-                            | PipelineStage::Metadata
-                            | PipelineStage::Watermark
-                            | PipelineStage::Thumbnail
+                        id as u64,
+                        task_revision as u64,
+                        lease_id,
+                        mode,
+                    ) {
+                        payload["output_path"] = Value::String(path);
+                    }
+                    if stage == PipelineStage::FinalConcat && self.artifact_root.is_some() {
+                        if let Some(series) = self
+                            .series_concat_payload_tx(&mut tx, &job_id, &language)
+                            .await?
+                        {
+                            payload["series_concat"] = series;
+                        }
+                    }
+                    if matches!(
+                        stage,
+                        PipelineStage::Watermark
                             | PipelineStage::OverlayChunk
                             | PipelineStage::FinalConcat
-                    )
-                {
-                    let key = payload["source_artifact_path"]
-                        .as_str()
-                        .ok_or_else(|| {
-                            StoreError::Unavailable(
-                                "source artifact missing; roll back from job_init".into(),
-                            )
-                        })?
-                        .to_owned();
-                    payload["source_artifacts"] =
-                        json!(Self::artifact_refs(&mut tx, &[key], &job_id, "job_init", "").await?);
-                }
-                if let Some(path) =
-                    local_graph::output_path(stage, id as u64, task_revision as u64, lease_id, mode)
-                {
-                    payload["output_path"] = Value::String(path);
-                }
-                if stage == PipelineStage::FinalConcat && self.artifact_root.is_some() {
-                    if let Some(series) =
-                        self.series_concat_payload_tx(&mut tx, &job_id, &language).await?
-                    {
-                        payload["series_concat"] = series;
+                    ) {
+                        payload["render_config"] = Self::resolve_render_config_tx(
+                            &mut tx,
+                            job,
+                            &payload["config"],
+                            &language,
+                        )
+                        .await?;
                     }
                 }
-                if matches!(
+                let expires_at_ms: i64 = lease_row.try_get("expires_at_ms").map_err(map_err)?;
+
+                sqlx::query(
+                    "UPDATE jobs SET status = CASE WHEN status = 'pending' THEN 'running' ELSE status END, \
+                     admission_parked = false, updated_at = now() WHERE job_id = $1 AND (status = 'pending' OR admission_parked)",
+                )
+                .bind(&job_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_err)?;
+
+                Self::insert_event_tx(
+                    &mut tx,
+                    &job_id,
+                    Some(id),
                     stage,
-                    PipelineStage::Watermark
-                        | PipelineStage::OverlayChunk
-                        | PipelineStage::FinalConcat
-                ) {
-                    payload["render_config"] =
-                        Self::resolve_render_config_tx(&mut tx, job, &payload["config"], &language)
-                            .await?;
-                }
+                    &language,
+                    &item_key,
+                    "pending",
+                    "leased",
+                    &format!("worker:{}", req.worker_id),
+                    Some(fencing),
+                    None,
+                    None,
+                    &serde_json::json!({ "lease_id": lease_id }),
+                )
+                .await?;
+
+                claimed.push(ClaimedTask {
+                    task_id: id as u64,
+                    job_id,
+                    stage,
+                    language,
+                    chunk_index: row.try_get("chunk_index").map_err(map_err)?,
+                    segment_index: row.try_get("segment_index").map_err(map_err)?,
+                    item_key,
+                    task_revision: task_revision.max(0) as u64,
+                    lease_id,
+                    fencing_token: fencing.max(0) as u64,
+                    lease_ttl_secs: ttl_secs as u64,
+                    lease_expires_at_ms: expires_at_ms,
+                    priority_score,
+                    payload,
+                });
             }
-            let expires_at_ms: i64 = lease_row.try_get("expires_at_ms").map_err(map_err)?;
-
-            sqlx::query(
-                "UPDATE jobs SET status = 'running', updated_at = now() \
-                 WHERE job_id = $1 AND status = 'pending'",
-            )
-            .bind(&job_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(map_err)?;
-
-            Self::insert_event_tx(
-                &mut tx,
-                &job_id,
-                Some(id),
-                stage,
-                &language,
-                &item_key,
-                "pending",
-                "leased",
-                &format!("worker:{}", req.worker_id),
-                Some(fencing),
-                None,
-                None,
-                &serde_json::json!({ "lease_id": lease_id }),
-            )
-            .await?;
-
-            claimed.push(ClaimedTask {
-                task_id: id as u64,
-                job_id,
-                stage,
-                language,
-                chunk_index: row.try_get("chunk_index").map_err(map_err)?,
-                segment_index: row.try_get("segment_index").map_err(map_err)?,
-                item_key,
-                task_revision: task_revision.max(0) as u64,
-                lease_id,
-                fencing_token: fencing.max(0) as u64,
-                lease_ttl_secs: ttl_secs as u64,
-                lease_expires_at_ms: expires_at_ms,
-                priority_score,
-                payload,
-            });
         }
 
         tx.commit().await.map_err(map_err)?;
@@ -712,6 +717,7 @@ impl PgStore {
         let mut tx = self.pool.begin().await.map_err(map_err)?;
         let info =
             Self::verify_lease_tx(&mut tx, req.task_id, req.lease_id, req.fencing_token).await?;
+        self.require_configured_volume()?;
         let ttl_secs = req.lease_ttl_secs.unwrap_or(60).clamp(5, 3_600) as i64;
 
         let row = sqlx::query(
@@ -760,4 +766,15 @@ impl PgStore {
             renewed_gpu_slots: renewed.max(0) as usize,
         })
     }
+}
+
+#[test]
+fn cleanup_defaults_respect_channel_and_user_overrides() {
+    assert_eq!(legacy_default_render_config()["remove_sub"], true);
+    let user = json!({"remove_sub":false, "inpaint_engine":"auto"});
+    let channel = json!({"remove_watermark":"false", "inpaint_engine":"lama"});
+    let rc = resolve_render_config_for_channel(Some(&user), None, Some(&channel));
+    assert_eq!(rc["remove_sub"], false);
+    assert_eq!(rc["remove_watermark"], false);
+    assert_eq!(rc["inpaint_engine"], "lama");
 }

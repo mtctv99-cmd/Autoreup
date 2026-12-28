@@ -4,6 +4,8 @@ mod completion;
 mod doctor;
 mod gpu_slots;
 mod graph;
+mod identity;
+mod integrity;
 mod leases;
 pub mod migrations;
 mod queries;
@@ -11,6 +13,7 @@ mod reaper;
 mod rollback;
 mod runtime_config;
 mod series;
+mod scheduler;
 pub mod sql;
 
 use async_trait::async_trait;
@@ -72,6 +75,9 @@ pub struct PgStore {
     pub(super) pool: PgPool,
     pub(super) backpressure: BackpressureConfig,
     pub(super) artifact_root: Option<std::path::PathBuf>,
+    disk_cache: std::sync::Arc<tokio::sync::Mutex<Option<(std::time::Instant, Option<u64>)>>>,
+    volume_id: Option<uuid::Uuid>,
+    source_root: Option<std::path::PathBuf>,
 }
 
 impl PgStore {
@@ -89,6 +95,9 @@ impl PgStore {
             pool,
             backpressure: BackpressureConfig::default(),
             artifact_root: None,
+            volume_id: None,
+            disk_cache: Default::default(),
+            source_root: None,
         }
     }
 
@@ -289,6 +298,15 @@ impl PgStore {
 
 #[async_trait]
 impl ControlPlaneStore for PgStore {
+    async fn scheduler_status(&self, node: &str, profile: &str) -> Result<serde_json::Value, StoreError> {
+        self.scheduler_status_pg(node,profile).await
+    }
+    async fn scheduler_scale(&self) -> Result<Vec<serde_json::Value>, StoreError> {
+        self.scheduler_scale_pg().await
+    }
+    async fn set_scheduler_scale(&self, node: &str, stage: &str, desired: i32) -> Result<serde_json::Value, StoreError> {
+        self.set_scheduler_scale_pg(node,stage,desired).await
+    }
     async fn health(&self) -> Result<HealthResponse, StoreError> {
         self.health_pg().await
     }
@@ -461,7 +479,10 @@ impl ControlPlaneStore for PgStore {
         self.list_jobs_progress_pg().await
     }
     async fn claim_tasks(&self, req: ClaimRequest) -> Result<Vec<ClaimedTask>, StoreError> {
-        self.claim_tasks_pg(req).await
+        self.claim_tasks_pg(req, None).await
+    }
+    async fn claim_with_identity(&self, req: ClaimRequest, identity: Option<&crate::models::WorkerIdentity>) -> Result<Vec<ClaimedTask>, StoreError> {
+        self.claim_tasks_pg(req, identity).await
     }
     async fn heartbeat(&self, req: HeartbeatRequest) -> Result<HeartbeatResponse, StoreError> {
         self.heartbeat_pg(req).await

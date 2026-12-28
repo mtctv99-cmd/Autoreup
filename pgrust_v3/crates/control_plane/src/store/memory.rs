@@ -8,17 +8,17 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use domain::{
-    compute_priority_score, evaluate_backpressure, validate_job_transition, BackpressureConfig,
+    compute_priority_with_aging, validate_job_transition, BackpressureConfig,
     BackpressureSnapshot, JobStatus, LaneKey, LeaseGuard, NvencGovernor, PipelineStage,
     PriorityInput, RevisionTable, SlotAllocation, SlotKind,
 };
 
 use crate::models::{
     ActivateConfigRequest, AgentActionResult, ClaimRequest, ClaimedTask, CommitRequest,
-    CommitResponse, ConfigSnapshot, CreateJobRequest, DrainRequest, EnqueueTaskRequest, FailRequest,
-    FailResponse, GpuAcquireRequest, GpuReleaseRequest, HealthResponse, HeartbeatRequest,
-    HeartbeatResponse, JobProgressView, NvencBudgetRequest, PipelineSettings, ReprioritizeRequest,
-    RollbackRequest, SttProfile, TaskQueueStatus, WorkerErrorKind,
+    CommitResponse, ConfigSnapshot, CreateJobRequest, DrainRequest, EnqueueTaskRequest,
+    FailRequest, FailResponse, GpuAcquireRequest, GpuReleaseRequest, HealthResponse,
+    HeartbeatRequest, HeartbeatResponse, JobProgressView, NvencBudgetRequest, PipelineSettings,
+    ReprioritizeRequest, RollbackRequest, SttProfile, TaskQueueStatus, WorkerErrorKind,
 };
 use crate::store::{ControlPlaneStore, StoreError};
 
@@ -34,6 +34,9 @@ fn now_ms() -> i64 {
 
 #[derive(Debug, Clone)]
 struct JobRecord {
+    enqueue_seq: u64,
+    admission_parked: bool,
+    profile: Option<&'static str>,
     job_id: String,
     source_url: String,
     title: String,
@@ -53,6 +56,7 @@ struct JobRecord {
 
 #[derive(Debug, Clone)]
 struct TaskRecord {
+    created_at_ms: i64,
     id: u64,
     job_id: String,
     stage: PipelineStage,
@@ -78,7 +82,8 @@ struct TaskRecord {
 struct InnerState {
     next_task_id: u64,
     draining_all: bool,
-    was_tts_throttled: bool,
+    next_enqueue_seq: u64,
+    was_tts_throttled: HashSet<&'static str>,
     backpressure_cfg: BackpressureConfig,
     jobs: HashMap<String, JobRecord>,
     tasks: HashMap<u64, TaskRecord>,
@@ -101,7 +106,8 @@ impl InnerState {
         Self {
             next_task_id: 1,
             draining_all: false,
-            was_tts_throttled: false,
+            next_enqueue_seq: 0,
+            was_tts_throttled: HashSet::new(),
             backpressure_cfg: BackpressureConfig::default(),
             jobs: HashMap::new(),
             tasks: HashMap::new(),
@@ -193,29 +199,30 @@ impl InnerState {
         }
     }
 
-    fn snapshot_backpressure(&self) -> BackpressureSnapshot {
-        let pending_tts_segments = self
-            .tasks
-            .values()
-            .filter(|t| t.stage == PipelineStage::Tts && t.status == TaskQueueStatus::Pending)
-            .count();
-        let pending_overlay_chunks = self
-            .tasks
-            .values()
-            .filter(|t| {
-                t.stage == PipelineStage::OverlayChunk && t.status == TaskQueueStatus::Pending
+    fn runnable(&self, task: &TaskRecord, profile: &str, ts_ms: i64) -> bool {
+        task.status == TaskQueueStatus::Pending && task.run_after_ms <= ts_ms
+            && self.is_current(task) && task.stage != PipelineStage::Publish
+            && self.jobs.get(&task.job_id).is_some_and(|job| {
+                !job.is_paused && !job.draining && job.profile.is_none_or(|p| p == profile)
+                && (!job.status.is_terminal() || (job.status == JobStatus::ReadyLocal
+                    && matches!(task.stage, PipelineStage::Thumbnail | PipelineStage::Metadata | PipelineStage::Watermark)))
             })
-            .count();
-        let active_jobs = self
-            .jobs
-            .values()
-            .filter(|j| j.status != JobStatus::Pending && !j.status.is_terminal() && !j.is_paused)
-            .count();
-        BackpressureSnapshot {
-            pending_tts_segments,
-            pending_overlay_chunks,
-            active_jobs,
+    }
+
+    fn snapshot_backpressure(&self, profile: &str, ts_ms: i64, leases: &HashMap<String, u32>) -> BackpressureSnapshot {
+        let active_jobs = self.jobs.values().filter(|j| j.status != JobStatus::Pending && !j.status.is_terminal()
+            && ((!j.is_paused && !j.draining && !j.admission_parked) || leases.contains_key(&j.job_id))).count();
+        let mut snap = BackpressureSnapshot { active_jobs, ..Default::default() };
+        for t in self.tasks.values().filter(|t| self.runnable(t, profile, ts_ms)) {
+            let j = &self.jobs[&t.job_id];
+            if active_jobs >= self.backpressure_cfg.max_active_jobs && (j.status == JobStatus::Pending || j.admission_parked) && !leases.contains_key(&t.job_id) { continue; }
+            match t.stage {
+                PipelineStage::Tts => snap.pending_tts_segments += 1,
+                PipelineStage::OverlayChunk => snap.pending_overlay_chunks += 1,
+                _ => {}
+            }
         }
+        snap
     }
 
     fn insert_task(&mut self, req: EnqueueTaskRequest, ts_ms: i64) -> Result<u64, StoreError> {
@@ -260,6 +267,7 @@ impl InnerState {
         self.tasks.insert(
             id,
             TaskRecord {
+                created_at_ms: ts_ms,
                 id,
                 job_id: req.job_id,
                 stage: req.stage,
@@ -337,6 +345,7 @@ impl JobRecord {
             title: &self.title,
             source_language: "zh",
             chunks: self.num_chunks,
+            auto_chunks: self.intake_request.as_ref().is_some_and(|r| r["num_chunks"] == 0),
             lanes: &self.target_languages,
             mode: self.mode,
             voice_id: self.voice_id.as_deref(),
@@ -397,16 +406,17 @@ impl ControlPlaneStore for InMemoryStore {
             .values()
             .filter(|j| !j.status.is_terminal())
             .count();
-        let pending_tasks = state
-            .tasks
-            .values()
-            .filter(|t| t.status == TaskQueueStatus::Pending)
-            .count();
-        let leased_tasks = state
-            .tasks
-            .values()
-            .filter(|t| t.status == TaskQueueStatus::Leased)
-            .count();
+        let mut stage_queues = crate::empty_stage_queues();
+        for task in state.tasks.values() {
+            let queue = stage_queues
+                .get_mut(task.stage.as_str())
+                .expect("known pipeline stage");
+            match task.status {
+                TaskQueueStatus::Pending => queue.pending += 1,
+                TaskQueueStatus::Leased => queue.leased += 1,
+                _ => {}
+            }
+        }
         let gpu_slots_total = state.nvenc.slots().len();
         let gpu_slots_busy = state
             .nvenc
@@ -421,8 +431,9 @@ impl ControlPlaneStore for InMemoryStore {
             status: "ok".to_string(),
             draining_all: state.draining_all,
             active_jobs,
-            pending_tasks,
-            leased_tasks,
+            pending_tasks: stage_queues.values().map(|q| q.pending).sum(),
+            leased_tasks: stage_queues.values().map(|q| q.leased).sum(),
+            stage_queues,
             gpu_slots_total,
             gpu_slots_busy,
         })
@@ -498,15 +509,12 @@ impl ControlPlaneStore for InMemoryStore {
             }
             None => {
                 let active = state.active_config_version_id;
-                let mut ids: Vec<i64> = state
-                    .config_versions
-                    .iter()
-                    .map(|(id, _)| *id)
-                    .collect();
+                let mut ids: Vec<i64> = state.config_versions.iter().map(|(id, _)| *id).collect();
                 ids.sort_unstable_by(|a, b| b.cmp(a));
-                let idx = ids.iter().position(|&id| id == active).ok_or_else(|| {
-                    StoreError::NotFound(format!("config version {active}"))
-                })?;
+                let idx = ids
+                    .iter()
+                    .position(|&id| id == active)
+                    .ok_or_else(|| StoreError::NotFound(format!("config version {active}")))?;
                 ids.get(idx + 1).copied().ok_or_else(|| {
                     StoreError::NotFound("no previous settings version available".into())
                 })?
@@ -525,10 +533,7 @@ impl ControlPlaneStore for InMemoryStore {
         })
     }
 
-    async fn list_config_history(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<Value>, StoreError> {
+    async fn list_config_history(&self, limit: usize) -> Result<Vec<Value>, StoreError> {
         let state = self.inner.lock().expect("store lock");
         let mut versions: Vec<(i64, PipelineSettings)> = state.config_versions.clone();
         versions.sort_by(|a, b| b.0.cmp(&a.0));
@@ -575,40 +580,6 @@ impl ControlPlaneStore for InMemoryStore {
             return Ok(Vec::new());
         }
 
-        let snap = state.snapshot_backpressure();
-        let cfg = state.backpressure_cfg;
-        let was_tts = state.was_tts_throttled;
-        let mut remaining_starts = cfg.max_active_jobs.saturating_sub(snap.active_jobs);
-
-        let allowed_stages: HashSet<PipelineStage> = req
-            .stages
-            .iter()
-            .copied()
-            .filter(|stage| {
-                *stage != PipelineStage::Publish
-                    && evaluate_backpressure(
-                        *stage,
-                        cfg,
-                        BackpressureSnapshot {
-                            // Capacity applies when a job starts, not when its root retries.
-                            active_jobs: 0,
-                            ..snap
-                        },
-                        was_tts,
-                    )
-                    .is_admitted()
-            })
-            .collect();
-
-        // A full TTS queue throttles its producer, not its consumer.
-        let tts_throttled_now =
-            !evaluate_backpressure(PipelineStage::Translate, cfg, snap, was_tts).is_admitted();
-        state.was_tts_throttled = tts_throttled_now;
-
-        if allowed_stages.is_empty() {
-            return Ok(Vec::new());
-        }
-
         let mut active_per_job: HashMap<String, u32> = HashMap::new();
         for t in state.tasks.values() {
             if t.status == TaskQueueStatus::Leased {
@@ -616,59 +587,40 @@ impl ControlPlaneStore for InMemoryStore {
             }
         }
 
-        let mut candidates: Vec<(f64, i64, u64)> = state
-            .tasks
-            .values()
-            .filter(|t| {
-                t.status == TaskQueueStatus::Pending
-                    && t.run_after_ms <= ts_ms
-                    && allowed_stages.contains(&t.stage)
-                    && state.jobs.get(&t.job_id).is_some_and(|j| {
-                        !j.is_paused
-                            && !j.draining
-                            && (!j.status.is_terminal()
-                                || (j.status == JobStatus::ReadyLocal
-                                    && matches!(
-                                        t.stage,
-                                        PipelineStage::Thumbnail
-                                            | PipelineStage::Metadata
-                                            | PipelineStage::Watermark
-                                    )))
-                    })
-            })
+        let profile = req.stt_profile.as_str();
+        let snap = state.snapshot_backpressure(profile, ts_ms, &active_per_job);
+        let cfg = state.backpressure_cfg;
+        let throttled = cfg.tts_throttled(snap, state.was_tts_throttled.contains(profile));
+        if throttled { state.was_tts_throttled.insert(profile); } else { state.was_tts_throttled.remove(profile); }
+        let mut remaining_starts = cfg.max_active_jobs.saturating_sub(snap.active_jobs);
+        let mut candidates: Vec<_> = state.tasks.values()
+            .filter(|t| req.stages.contains(&t.stage) && state.runnable(t, profile, ts_ms)
+                && cfg.allows_workflow(t.stage, state.jobs[&t.job_id].mode.map(|m| m.as_str()), snap, throttled))
             .map(|t| {
                 let job = &state.jobs[&t.job_id];
-                let score = compute_priority_score(PriorityInput {
+                let score = compute_priority_with_aging(PriorityInput {
                     stage: t.stage,
                     total_chunks: job.num_chunks,
                     remaining_chunks: job.remaining_chunks,
                     priority_boost: job.priority_boost,
                     active_tasks_for_job: active_per_job.get(&t.job_id).copied().unwrap_or(0),
-                });
-                (score, t.run_after_ms, t.id)
-            })
-            .collect();
-
-        candidates.sort_by(|a, b| {
-            b.0.partial_cmp(&a.0)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.1.cmp(&b.1))
-                .then_with(|| a.2.cmp(&b.2))
-        });
+                }, (ts_ms - t.created_at_ms).max(0) as u64 / 1000);
+                (job.enqueue_seq, score, t.run_after_ms, t.id)
+            }).collect();
+        candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1))
+            .then_with(|| a.2.cmp(&b.2)).then_with(|| a.3.cmp(&b.3)));
 
         let max_tasks = req.max_tasks.clamp(1, 256);
         let ttl_secs = req.lease_ttl_secs.clamp(5, 3_600);
         let expires_at_ms = ts_ms + (ttl_secs as i64) * 1_000;
         let mut claimed = Vec::new();
 
-        for (score, _, task_id) in candidates {
+        for (_, score, _, task_id) in candidates {
             let task = &state.tasks[&task_id];
             let job = &state.jobs[&task.job_id];
-            if job.status == JobStatus::Pending
-                && remaining_starts == 0
-                && matches!(task.stage, PipelineStage::JobInit | PipelineStage::Download)
-            {
-                continue;
+            if (job.status == JobStatus::Pending || job.admission_parked) && !job.status.is_terminal() && !active_per_job.contains_key(&task.job_id) {
+                if remaining_starts == 0 { continue; }
+                remaining_starts -= 1;
             }
             let graph_v1 = job.graph_v1;
             let mode = job.mode;
@@ -713,10 +665,10 @@ impl ControlPlaneStore for InMemoryStore {
             };
 
             if let Some(job) = state.jobs.get_mut(&job_id_to_run) {
+                job.admission_parked = false;
                 if job.status == JobStatus::Pending {
                     let _ = validate_job_transition(job.status, JobStatus::Running);
                     job.status = JobStatus::Running;
-                    remaining_starts = remaining_starts.saturating_sub(1);
                 }
             }
             if claimed.len() == max_tasks {
@@ -802,6 +754,13 @@ impl ControlPlaneStore for InMemoryStore {
         task.lease_expires_at_ms = None;
 
         let next = if graph_v1 {
+            if stage == PipelineStage::JobInit {
+                if let Some(bounds) = task.artifacts["boundaries_ms"].as_array() {
+                    let job = state.jobs.get_mut(&job_id).expect("verified");
+                    job.num_chunks = (bounds.len() - 1) as u32;
+                    job.remaining_chunks = job.num_chunks;
+                }
+            }
             state.refresh_graph(&job_id);
             state.jobs[&job_id]
                 .graph()
@@ -999,6 +958,7 @@ impl ControlPlaneStore for InMemoryStore {
             .filter(|job| job.graph_v1)
             .ok_or_else(|| StoreError::NotFound(format!("v1 job {}", req.job_id)))?;
         job.is_paused = req.paused;
+        job.admission_parked |= req.paused;
         let result = AgentActionResult {
             idempotency_key: req.idempotency_key,
             action_type: "pause".into(),
@@ -1025,6 +985,7 @@ impl ControlPlaneStore for InMemoryStore {
                 .get_mut(job_id)
                 .ok_or_else(|| StoreError::NotFound(format!("job {job_id}")))?;
             job.draining = req.drain;
+            job.admission_parked |= req.drain;
             format!("job {} draining={} ({})", job_id, req.drain, req.reason)
         } else {
             state.draining_all = req.drain;
@@ -1265,7 +1226,7 @@ impl InMemoryStore {
         let mut state = self.inner.lock().expect("store lock");
         let intake_request = graph_v1.then(|| serde_json::json!(&req));
         if let Some(existing) = state.jobs.get(&req.job_id) {
-            if intake_request.is_some() && existing.intake_request == intake_request {
+            if local_graph::matches_intake(existing.intake_request.as_ref(), intake_request.as_ref()) {
                 return build_progress_views(&state)
                     .into_iter()
                     .find(|j| j.job_id == req.job_id)
@@ -1278,7 +1239,12 @@ impl InMemoryStore {
         } else {
             req.target_languages
         };
+        state.next_enqueue_seq += 1;
         let job = JobRecord {
+            enqueue_seq: state.next_enqueue_seq,
+            admission_parked: false,
+            profile: req.workflow_mode.and_then(|_| state.config_versions.iter()
+                .find(|(id, _)| *id == state.active_config_version_id).map(|(_, cfg)| cfg.stt_profile.as_str())),
             job_id: req.job_id.clone(),
             source_url: req.source_url,
             title: req.title,
@@ -1296,8 +1262,8 @@ impl InMemoryStore {
                 .map(str::trim)
                 .filter(|voice| !voice.is_empty())
                 .map(str::to_string),
-            num_chunks: req.num_chunks,
-            remaining_chunks: req.num_chunks,
+            num_chunks: req.num_chunks.max(u32::from(graph_v1)),
+            remaining_chunks: req.num_chunks.max(u32::from(graph_v1)),
             priority_boost: req.priority_boost,
         };
         let root = graph_v1.then(|| job.graph().root());
@@ -1316,6 +1282,7 @@ impl InMemoryStore {
 }
 
 fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
+    let now = now_ms();
     let mut views: Vec<JobProgressView> = state
         .jobs
         .values()
@@ -1325,6 +1292,7 @@ fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
             let mut done = 0;
             let mut failed = 0;
             let mut thumbnail_state = "pending";
+            let mut live_stages = HashSet::new();
             for t in state
                 .tasks
                 .values()
@@ -1339,7 +1307,16 @@ fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
                 }
                 match t.status {
                     TaskQueueStatus::Pending => pending += 1,
-                    TaskQueueStatus::Leased => leased += 1,
+                    TaskQueueStatus::Leased => {
+                        leased += 1;
+                        if !job.status.is_terminal()
+                            && !job.is_paused
+                            && state.is_current(t)
+                            && t.lease_expires_at_ms.is_some_and(|expiry| expiry > now)
+                        {
+                            live_stages.insert(t.stage);
+                        }
+                    }
                     TaskQueueStatus::Done => done += 1,
                     TaskQueueStatus::Failed | TaskQueueStatus::DeadLetter => failed += 1,
                     TaskQueueStatus::Cancelled => {}
@@ -1363,17 +1340,14 @@ fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
                 completion_pct,
                 pending_tasks: pending,
                 leased_tasks: leased,
+                current_stage: (live_stages.len() == 1)
+                    .then(|| live_stages.iter().next().unwrap().as_str().to_owned()),
                 done_tasks: done,
                 failed_tasks: failed,
                 thumbnail_state: thumbnail_state.into(),
             }
         })
         .collect();
-    views.sort_by(|a, b| {
-        a.remaining_chunks
-            .cmp(&b.remaining_chunks)
-            .then_with(|| b.priority_boost.cmp(&a.priority_boost))
-            .then_with(|| a.job_id.cmp(&b.job_id))
-    });
+    views.sort_by_key(|v| state.jobs[&v.job_id].enqueue_seq);
     views
 }

@@ -6,6 +6,7 @@
 
 mod ai_cli;
 mod audio_ai;
+mod chunking;
 mod download;
 mod video_render;
 
@@ -463,11 +464,30 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             })?
             .len();
+        let sync_failure = |e: std::io::Error| WorkerExecError::Transient {
+            code: "artifact_sync_failed",
+            msg: e.to_string(),
+        };
+        fs::OpenOptions::new()
+            .write(true)
+            .open(tmp_file)
+            .and_then(|file| file.sync_all())
+            .map_err(sync_failure)?;
+        if ctx.is_aborted() {
+            return Err(WorkerExecError::LeaseLost("lease expired during sync".into()));
+        }
         fs::rename(tmp_file, final_path).map_err(|e| WorkerExecError::Permanent {
             code: "rename_failed",
             msg: e.to_string(),
         })?;
         let _ = fs::remove_dir_all(staging);
+        // Persist the attempt, revision, task and attempts entries up to the root.
+        #[cfg(unix)]
+        for dir in final_path.ancestors().skip(1).take(5) {
+            fs::File::open(dir)
+                .and_then(|dir| dir.sync_all())
+                .map_err(sync_failure)?;
+        }
         Ok(size)
     }
 
@@ -499,13 +519,17 @@ impl MediaWorkerExecutor {
         let ffprobe = self.cfg.ffprobe_bin.clone();
         let ffmpeg = self.cfg.ffmpeg_bin.clone();
         let pending_c = pending.clone();
-        let probe = ctx
+        let automatic = ctx.task.payload["auto_chunks"] == true;
+        let (probe, detect) = ctx
             .run_with_heartbeat(Duration::from_secs(5), async move {
                 tokio::task::spawn_blocking(move || -> Result<_, String> {
                     let probe =
                         probe_media_sync(&ffprobe, &pending_c).map_err(|e| e.to_string())?;
-                    validate_full_decode_sync(&ffmpeg, &pending_c).map_err(|e| e.to_string())?;
-                    Ok(probe)
+                    let detect = automatic && probe.audio.is_some() && probe.duration_ms >= 330_000;
+                    if !detect {
+                        validate_full_decode_sync(&ffmpeg, &pending_c).map_err(|e| e.to_string())?;
+                    }
+                    Ok((probe, detect))
                 })
                 .await
                 .map_err(|e| e.to_string())?
@@ -515,13 +539,35 @@ impl MediaWorkerExecutor {
                 code: "invalid_source_media",
                 msg,
             })?;
+        let silence = if detect {
+            let args = [
+                "-v", "error", "-nostdin", "-xerror", "-i", "output.mp4", "-map", "0:v:0",
+                "-map", "0:a:0", "-af", chunking::DETECT, "-f", "null", "-",
+            ];
+            let (metadata, _) = ctx
+                .run_with_heartbeat(
+                    Duration::from_secs(5),
+                    ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &args, &staging, 8192),
+                )
+                .await??;
+            chunking::intervals(&metadata, probe.duration_ms)
+        } else {
+            Vec::new()
+        };
         let size_bytes = Self::finalize_file(ctx, &pending, &final_path, &staging)?;
-        Ok(json!({
+        let mut result = json!({
             "kind": "source_probed",
             "duration_ms": probe.duration_ms,
             "path": rel,
             "size_bytes": size_bytes,
-        }))
+        });
+        if automatic {
+            result["boundaries_ms"] = json!(domain::chunking::automatic_boundaries(
+                probe.duration_ms,
+                &silence
+            ));
+        }
+        Ok(result)
     }
 }
 

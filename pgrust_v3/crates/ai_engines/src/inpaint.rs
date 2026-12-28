@@ -50,8 +50,8 @@ pub fn plan_lama_roi(
     }
     let rw = roi_size.min(frame_w);
     let rh = roi_size.min(frame_h);
-    let cx = ((target.x0 + target.x1) / 2) as usize;
-    let cy = ((target.y0 + target.y1) / 2) as usize;
+    let cx = ((u64::from(target.x0) + u64::from(target.x1)) / 2) as usize;
+    let cy = ((u64::from(target.y0) + u64::from(target.y1)) / 2) as usize;
     let x0 = cx.saturating_sub(rw / 2).min(frame_w - rw);
     let y0 = cy.saturating_sub(rh / 2).min(frame_h - rh);
     Ok(RoiCrop {
@@ -154,4 +154,104 @@ pub fn mask_quality_metrics(
         10.0 * (255.0 * 255.0 / mse).log10()
     };
     Ok((psnr, abs / count as f64))
+}
+
+/// Keep the original 512 crop when possible. Expand for oversized masks so neither
+/// edge is silently dropped, and optionally include 64 source pixels of context.
+pub fn plan_lama_context(
+    target: Bbox,
+    fw: usize,
+    fh: usize,
+    context: bool,
+) -> Result<RoiCrop, AiEngineError> {
+    if target.x0 >= target.x1
+        || target.y0 >= target.y1
+        || target.x1 as usize > fw
+        || target.y1 as usize > fh
+    {
+        return Err(AiEngineError::InvalidInput(
+            "invalid LaMa mask bounds".into(),
+        ));
+    }
+    let span = (target.x1 - target.x0).max(target.y1 - target.y0) as usize;
+    let side = if context || span > 512 {
+        span.saturating_add(128).max(512)
+    } else {
+        512
+    };
+    plan_lama_roi(target, fw, fh, side)
+}
+
+#[cfg(test)]
+mod context_tests {
+    use super::*;
+    #[test]
+    fn fixed_crop_unchanged_unless_requested() {
+        let b = Bbox {
+            x0: 712,
+            y0: 955,
+            x1: 1210,
+            y1: 1013,
+        };
+        assert_eq!(
+            plan_lama_context(b, 1920, 1080, false).unwrap(),
+            plan_lama_roi(b, 1920, 1080, 512).unwrap()
+        );
+        assert_eq!(plan_lama_context(b, 1920, 1080, true).unwrap().width, 626);
+    }
+    #[test]
+    fn wide_and_small_frames_cover_every_edge() {
+        for (w, h, b) in [
+            (
+                1920,
+                1080,
+                Bbox {
+                    x0: 549,
+                    y0: 929,
+                    x1: 1379,
+                    y1: 1046,
+                },
+            ),
+            (
+                900,
+                280,
+                Bbox {
+                    x0: 0,
+                    y0: 0,
+                    x1: 899,
+                    y1: 279,
+                },
+            ),
+            (
+                65,
+                33,
+                Bbox {
+                    x0: 64,
+                    y0: 32,
+                    x1: 65,
+                    y1: 33,
+                },
+            ),
+        ] {
+            let r = plan_lama_context(b, w, h, false).unwrap();
+            assert!(r.x0 <= b.x0 as usize && r.y0 <= b.y0 as usize);
+            assert!(r.x0 + r.width >= b.x1 as usize && r.y0 + r.height >= b.y1 as usize);
+            assert!(r.x0 + r.width <= w && r.y0 + r.height <= h);
+        }
+    }
+    #[test]
+    fn rejects_invalid_bbox() {
+        assert!(plan_lama_context(
+            Bbox {
+                x0: 1,
+                y0: 1,
+                x1: 11,
+                y1: 5
+            },
+            10,
+            10,
+            true
+        )
+        .is_err());
+    }
 }

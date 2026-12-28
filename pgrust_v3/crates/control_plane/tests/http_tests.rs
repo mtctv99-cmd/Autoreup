@@ -125,7 +125,7 @@ async fn full_worker_lease_and_agent_control_lifecycle() {
     .await;
     assert_eq!(st, StatusCode::OK);
 
-    // Claim 1 task -> job-99pct must win
+    // A later boost cannot move a video ahead of an earlier one
     let (st, claim_val) = send_json(
         &app,
         "POST",
@@ -143,8 +143,12 @@ async fn full_worker_lease_and_agent_control_lifecycle() {
     let claim: ClaimResponse = serde_json::from_value(claim_val).unwrap();
     assert_eq!(claim.tasks.len(), 1);
     let task = &claim.tasks[0];
-    assert_eq!(task.job_id, "job-99pct");
+    assert_eq!(task.job_id, "job-new");
     assert_eq!(task.fencing_token, 1);
+
+    let (status, jobs) = send_json(&app, "GET", "/api/v2/jobs?status=running", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(jobs["data"]["items"][0]["current_stage"], "overlay_chunk");
 
     // Two-phase GPU acquire -> heartbeat -> release -> commit
     let (st, _) = send_json(
@@ -232,10 +236,11 @@ async fn full_worker_lease_and_agent_control_lifecycle() {
     let (st, prog_val) = send_json(&app, "GET", "/jobs/progress", None).await;
     assert_eq!(st, StatusCode::OK);
     let views: Vec<JobProgressView> = serde_json::from_value(prog_val).unwrap();
-    let near = views.iter().find(|v| v.job_id == "job-99pct").unwrap();
+    let near = views.iter().find(|v| v.job_id == task.job_id).unwrap();
     assert_eq!(near.remaining_chunks, 0);
     assert_eq!(near.completion_pct, 100.0);
     assert_eq!(near.done_tasks, 1);
+    assert_eq!(near.current_stage, None);
     assert_eq!(near.pending_tasks, 1);
 }
 
@@ -381,7 +386,7 @@ async fn agent_drain_nvenc_budget_and_fail_semantics() {
 fn pg_store_sql_exposes_skip_locked_and_progress() {
     use control_plane::store::postgres::sql;
     assert!(sql::LOCK_CLAIM_TASKS_SQL.contains("FOR UPDATE OF t SKIP LOCKED"));
-    assert!(sql::CLAIM_CANDIDATES_SQL.contains("LIMIT $2"));
+    assert!(sql::CLAIM_CANDIDATES_SQL.contains("LIMIT $7"));
     assert!(!sql::CLAIM_CANDIDATES_SQL.contains("FOR UPDATE"));
     assert!(sql::LIST_JOB_PROGRESS_SQL.contains("GROUP BY st.job_id"));
     assert!(control_plane::store::postgres::sql::LIST_AGENT_ACTIONS_SQL.contains("agent_actions"));
@@ -505,7 +510,23 @@ async fn metrics_report_queue_without_claiming_work() {
             .any(|line| line == "pgrust_tasks{state=\"leased\"} 0"),
         "{text}"
     );
-    assert_eq!(local_graph::claim(&app, &["job_init"], 1).await.len(), 1);
+    assert!(text.contains(r#"pgrust_stage_tasks{stage="job_init",state="pending"} 1"#));
+    assert!(text.contains(r#"pgrust_stage_tasks{stage="tts",state="leased"} 0"#));
+    assert!(text.contains("pgrust_draining_all 0"));
+    for (action, draining) in [("drain", true), ("resume", false)] {
+        let url = format!("/api/v2/system/control/{action}");
+        let (status, response) = send_json(&app, "POST", &url, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(response["data"]["draining"], draining);
+        let (_, snapshot) = send_json(&app, "GET", "/health", None).await;
+        assert_eq!(snapshot["draining_all"], draining);
+        assert_eq!(snapshot["stage_queues"]["job_init"]["pending"], 1);
+        let claims = local_graph::claim(&app, &["job_init"], 1).await;
+        assert_eq!(claims.len(), usize::from(!draining));
+    }
+    let (_, snapshot) = send_json(&app, "GET", "/health", None).await;
+    assert_eq!(snapshot["stage_queues"]["job_init"]["pending"], 0);
+    assert_eq!(snapshot["stage_queues"]["job_init"]["leased"], 1);
 }
 
 #[tokio::test]
@@ -1247,4 +1268,13 @@ async fn voices_test_route_validates_voice_id_without_network() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert!(body["detail"].as_str().is_some());
+}
+
+#[tokio::test]
+async fn memory_scheduler_fifo_resume_respects_live_lease_and_capacity() {
+    local_graph::fifo_resume(&build_router(AppState::new(std::sync::Arc::new(
+        control_plane::InMemoryStore::with_backpressure(domain::BackpressureConfig {
+            max_active_jobs: 1, ..Default::default()
+        }),
+    )))).await;
 }

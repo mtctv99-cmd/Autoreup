@@ -11,6 +11,14 @@ impl PgStore {
         &self,
         req: RollbackRequest,
     ) -> Result<AgentActionResult, StoreError> {
+        self.rollback_checked(req, None).await
+    }
+
+    pub(super) async fn rollback_checked(
+        &self,
+        req: RollbackRequest,
+        repair: Option<&super::integrity::Proof>,
+    ) -> Result<AgentActionResult, StoreError> {
         let mut tx = self.pool.begin().await.map_err(map_err)?;
 
         if req.stage == PipelineStage::Publish {
@@ -22,6 +30,21 @@ impl PgStore {
         }
         let job_row = Self::lock_job(&mut tx, &req.job_id).await?;
 
+        let deliveries: Vec<(String, String)> = sqlx::query_as(
+            "SELECT state, publication_intent FROM delivery_items WHERE job_id=$1 ORDER BY delivery_id FOR UPDATE",
+        ).bind(&req.job_id).fetch_all(&mut *tx).await.map_err(map_err)?;
+        if deliveries.iter().any(|(state, intent)| {
+            matches!(state.as_str(), "unknown" | "submitting" | "confirmed")
+                || (!matches!(state.as_str(), "failed" | "cancelled")
+                    && !intent.starts_with("review:"))
+        }) {
+            return Err(StoreError::Conflict(
+                "resolve active or delivered publication before rollback".into(),
+            ));
+        }
+        if let Some(proof) = repair {
+            self.verify_repair(&mut tx, &req, proof).await?;
+        }
         let graph_v1: bool = job_row.try_get("graph_v1").map_err(map_err)?;
         let job = GraphJob::from_row(&job_row)?;
         let known_languages = if graph_v1 || req.known_languages.is_empty() {
@@ -31,7 +54,25 @@ impl PgStore {
         };
         let restart = if graph_v1 {
             let tasks = Self::graph_tasks(&mut tx, &req.job_id).await?;
-            let restart = job.graph().rollback(&req, &tasks)?;
+            let graph = job.graph();
+            let restart = match req.stage {
+                PipelineStage::JobInit if graph.root().stage == PipelineStage::Download => {
+                    graph.successors(PipelineStage::Download, "", None, &tasks)
+                }
+                PipelineStage::AudioChunk if repair.is_some() => graph
+                    .successors(PipelineStage::JobInit, "", None, &tasks)
+                    .into_iter()
+                    .filter(|t| t.stage == PipelineStage::AudioChunk)
+                    .collect(),
+                _ => graph.rollback(&req, &tasks)?,
+            };
+            if restart.is_empty()
+                || (req.stage == PipelineStage::AudioChunk && restart.len() != job.chunks as usize)
+            {
+                return Err(StoreError::Conflict(
+                    "missing rollback prerequisites".into(),
+                ));
+            }
             sqlx::query("UPDATE jobs SET edit_revision = edit_revision + 1 WHERE job_id = $1")
                 .bind(&req.job_id)
                 .execute(&mut *tx)
@@ -51,6 +92,10 @@ impl PgStore {
 
         let mut lanes: Vec<(PipelineStage, String)> = Vec::new();
         for stage in domain::downstream_stages_for_rollback(req.stage) {
+            if stage == PipelineStage::Download && graph_v1 {
+                // Download is the upstream input to JobInit for remote sources.
+                continue;
+            }
             if stage.is_language_scoped() {
                 if req.stage.is_language_scoped() && !req.language.is_empty() {
                     lanes.push((stage, req.language.clone()));
@@ -66,6 +111,11 @@ impl PgStore {
 
         let mut cancelled = 0usize;
         for (stage, lang) in &lanes {
+            if *stage == PipelineStage::FinalConcat {
+                sqlx::query("UPDATE delivery_items SET state='cancelled', updated_at=now(), last_error='superseded by rollback'
+                    WHERE job_id=$1 AND publication_intent=$2 AND state IN ('planned','blocked','ready','retry_wait')")
+                    .bind(&req.job_id).bind(format!("review:{lang}")).execute(&mut *tx).await.map_err(map_err)?;
+            }
             sqlx::query(
                 "INSERT INTO stage_revisions (job_id, stage, language, revision) \
                  VALUES ($1, $2, $3, 1) \
@@ -94,7 +144,7 @@ impl PgStore {
                 let lease = sqlx::query_as::<_, (Uuid, i64)>("SELECT lease_id, fencing_token FROM stage_leases WHERE task_id = $1 FOR UPDATE")
                     .bind(id).fetch_optional(&mut *tx).await.map_err(map_err)?;
                 if let Some((lease_id, fencing)) = lease {
-                    Self::release_slots(&mut tx, lease_id, fencing).await?;
+                    Self::quarantine_slots(&mut tx, lease_id, fencing).await?;
                     sqlx::query(
                         "UPDATE task_attempts SET status = 'cancelled', error_code = 'rollback', \
                          finished_at = clock_timestamp() \
@@ -281,7 +331,7 @@ impl PgStore {
             .await
             .map_err(map_err)?;
             if let Some((lease_id, fencing)) = lease {
-                Self::release_slots(&mut tx, lease_id, fencing).await?;
+                Self::quarantine_slots(&mut tx, lease_id, fencing).await?;
                 sqlx::query(
                     "UPDATE task_attempts SET status = 'cancelled', error_code = 'job_cancelled', \
                      finished_at = clock_timestamp() \

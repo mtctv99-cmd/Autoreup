@@ -1,0 +1,18 @@
+# Use an internal address and firewall the listener to your worker network.
+server {
+    listen 10.10.0.1:443 ssl;
+    server_name workers.example.org;
+    ssl_certificate /etc/nginx/worker-fullchain.pem;
+    ssl_certificate_key /etc/nginx/worker-key.pem;
+    allow 10.10.0.0/24;
+    deny all;
+    location ^~ /internal/workers/ {
+        limit_except GET POST { deny all; }
+        proxy_pass http://127.0.0.1:8088;
+    }
+    location = /api/v2/worker-pool/status {
+        limit_except GET { deny all; }
+        proxy_pass http://127.0.0.1:8088;
+    }
+    location / { return 404; }
+}

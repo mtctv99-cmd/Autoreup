@@ -4,7 +4,7 @@
 //! with `ffmpeg`/`ffprobe` used by the media worker for validation/mux.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+mod runtime;
 
 use media::{MediaWorkerConfig, MediaWorkerExecutor, WorkerExecError};
 use worker_sdk::{ControlPlaneClient, SdkError, TaskContext, WorkerConfig};
@@ -43,11 +43,14 @@ async fn main() {
     let mut worker_cfg = WorkerConfig::new(&worker_id, &["download"]);
     worker_cfg.node_id =
         arg_or_env(&args, "--node-id", "PGRUST_NODE_ID").unwrap_or_else(|| "local-node".into());
+    if let Some(profile) = arg_or_env(&args, "--stt-profile", "PGRUST_STT_PROFILE") {
+        worker_cfg.stt_profile = profile;
+    }
     worker_cfg.lease_ttl_secs = arg_or_env(&args, "--lease-ttl", "PGRUST_LEASE_TTL_SECS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(120);
 
-    let mut media_cfg = MediaWorkerConfig::new(workspace, source_root);
+    let mut media_cfg = MediaWorkerConfig::new(workspace.clone(), source_root);
     media_cfg.ffmpeg_bin =
         arg_or_env(&args, "--ffmpeg", "FFMPEG_BIN").unwrap_or_else(|| "ffmpeg".into());
     media_cfg.ffprobe_bin =
@@ -64,66 +67,14 @@ async fn main() {
         arg_or_env(&args, "--bilibili-cookie", "PGRUST_BILIBILI_COOKIE").map(PathBuf::from);
 
     let client = ControlPlaneClient::new(control_plane, token).expect("control plane client");
-    let executor = MediaWorkerExecutor::new(media_cfg).expect("download worker executor");
-    let mut last_work = Instant::now();
-    let mut processed = 0usize;
-
-    loop {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {
-                eprintln!("[{worker_id}] shutdown signal received; processed={processed}");
-                break;
-            }
-            claim = client.claim(&worker_cfg) => {
-                match claim {
-                    Ok(tasks) if tasks.is_empty() => {
-                        if once && processed > 0 {
-                            break;
-                        }
-                        if let Some(secs) = idle_exit_secs {
-                            if last_work.elapsed() >= Duration::from_secs(secs) {
-                                break;
-                            }
-                        }
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                    Ok(tasks) => {
-                        for task in tasks {
-                            last_work = Instant::now();
-                            let ctx = TaskContext::new(client.clone(), task.clone(), &worker_cfg);
-                            match executor.execute(&ctx).await {
-                                Ok(artifacts) => {
-                                    match ctx.commit(artifacts, vec![], None, None).await {
-                                        Ok(_) => processed += 1,
-                                        Err(SdkError::LeaseConflict(msg)) => {
-                                            eprintln!("[{worker_id}] stale commit task={}: {msg}", task.task_id);
-                                        }
-                                        Err(e) => {
-                                            eprintln!("[{worker_id}] commit error task={}: {e}", task.task_id);
-                                        }
-                                    }
-                                }
-                                Err(WorkerExecError::LeaseLost(msg)) => {
-                                    eprintln!("[{worker_id}] lease lost task={}: {msg}", task.task_id);
-                                }
-                                Err(err) => {
-                                    let _ = ctx
-                                        .fail(err.kind_str(), err.code_str(), err.message(), None)
-                                        .await;
-                                    eprintln!("[{worker_id}] task={} failed ({}): {}", task.task_id, err.code_str(), err.message());
-                                }
-                            }
-                        }
-                        if once {
-                            break;
-                        }
-                    }
-                    Err(err) => {
-                        eprintln!("[{worker_id}] claim error: {err}");
-                        tokio::time::sleep(Duration::from_millis(500)).await;
-                    }
-                }
-            }
-        }
-    }
+    runtime::run(
+        args,
+        workspace,
+        worker_cfg,
+        media_cfg,
+        client,
+        once,
+        idle_exit_secs,
+    )
+    .await;
 }

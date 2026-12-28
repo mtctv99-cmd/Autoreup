@@ -4,6 +4,7 @@ mod compat;
 mod discovery;
 mod jobs;
 mod workers;
+mod scheduler;
 
 use crate::store::{ControlPlaneStore, StoreError};
 pub use auth::ApiTokens;
@@ -253,6 +254,9 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/ws/status", get(compat::ws_status))
         .route("/jobs/progress", get(jobs::jobs_progress))
+        .route("/api/v2/worker-pool/status", get(scheduler::status))
+        .route("/api/scheduler/status", get(scheduler::status))
+        .route("/api/scheduler/scale", get(scheduler::scale).put(scheduler::set_scale))
         .route("/metrics", get(admin::metrics))
         .route("/tasks", post(jobs::enqueue_task))
         .route("/agent/reprioritize", post(admin::agent_reprioritize))

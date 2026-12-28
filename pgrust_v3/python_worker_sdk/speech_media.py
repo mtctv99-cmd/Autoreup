@@ -8,6 +8,7 @@ import wave
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from .chunking import DETECT, automatic_boundaries, timeline
 from .local_media import LocalMediaWorker, _MOV
 from .media_paths import _ATTEMPT, _attempt_path, _checked_path
 from .models import CommitResult, PermanentTaskError
@@ -172,7 +173,7 @@ class LocalSpeechWorker(LocalMediaWorker):
             duration = Decimal(v["duration"])
             if not duration.is_finite() or not 0 < duration <= 86400:
                 raise ValueError
-            ms = round(duration * 1000)
+            ms = int(duration * 1000 + Decimal("0.5"))
         except (InvalidOperation, KeyError, TypeError, ValueError) as exc:
             raise PermanentTaskError("invalid source duration") from exc
         return ms, (v["width"], v["height"]), streams
@@ -193,11 +194,12 @@ class LocalSpeechWorker(LocalMediaWorker):
         if len(set(keys)) != len(keys):
             raise PermanentTaskError("reused dubbed audio chunk")
         checked = iter(self._artifact_inputs(task, ctx, keys, "dubbed_artifacts"))
+        bounds = timeline(task.payload, duration, len(entries))
         track = pending.with_suffix(".wav")
         with wave.open(str(track), "wb") as output:
             output.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
             for index, entry in enumerate(entries):
-                frames = (duration * (index + 1) // len(entries) - duration * index // len(entries)) * 16
+                frames = (bounds[index + 1] - bounds[index]) * 16
                 if entry == {"kind": "no_speech"}:
                     for pos in range(0, frames, 16000):
                         output.writeframesraw(bytes(min(frames - pos, 16000) * 2))
@@ -238,7 +240,8 @@ class LocalSpeechWorker(LocalMediaWorker):
         cues, previous_end = [], 0
         mode = task.payload.get("workflow_mode")
         expected_kind = "translated" if mode in ("subtitle_translated", "tts_dubbed") else "transcribed"
-        for transcript in transcripts:
+        bounds = timeline(task.payload, duration, len(transcripts))
+        for index, transcript in enumerate(transcripts):
             if transcript == {"kind": "no_speech"}:
                 continue
             if not isinstance(transcript, dict) or transcript.get("kind") != expected_kind:
@@ -250,7 +253,7 @@ class LocalSpeechWorker(LocalMediaWorker):
                 if not isinstance(segment, dict):
                     raise PermanentTaskError("invalid subtitle cue")
                 lo, hi, text = (segment.get(k) for k in ("start_ms", "end_ms", "text"))
-                if (type(lo) is not int or type(hi) is not int or not previous_end <= lo < hi <= duration
+                if (type(lo) is not int or type(hi) is not int or not max(previous_end, bounds[index]) <= lo < hi <= bounds[index + 1]
                         or not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 4096):
                     raise PermanentTaskError("invalid subtitle timeline")
                 previous_end = hi
@@ -335,12 +338,15 @@ class LocalSpeechWorker(LocalMediaWorker):
             return CommitResult(artifacts={"kind": "transcribed", "segments": segments} if segments else {"kind": "no_speech"})
         if stage != "audio_chunk" and payload.get("workflow_mode") not in ("subtitle_only", "subtitle_translated", "tts_dubbed", "original_vocals"):
             raise PermanentTaskError("invalid speech workflow mode")
-        if stage == "job_init" and payload.get("source_path") != self.source_path:
+        downloaded = stage == "job_init" and "source_artifact_path" in payload
+        if downloaded and not payload.get("source_artifacts"):
+            raise PermanentTaskError("missing verified download")
+        if stage == "job_init" and not downloaded and payload.get("source_path") != self.source_path:
             raise PermanentTaskError("source is not allowlisted")
         output = _checked_path(self.workspace, relative.split("/"), create=True)
         if output.exists():
             raise PermanentTaskError("attempt output already exists")
-        if stage != "job_init":
+        if stage != "job_init" or downloaded:
             key = payload.get("source_artifact_path")
             if not isinstance(key, str) or not _ATTEMPT.fullmatch(key) or key == relative:
                 raise PermanentTaskError("invalid source artifact reference")
@@ -349,7 +355,7 @@ class LocalSpeechWorker(LocalMediaWorker):
         with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
             pending = Path(tmp) / output.name
             if stage == "job_init":
-                source = _checked_path(self.source_root, self.source_parts)
+                source = staged if downloaded else _checked_path(self.source_root, self.source_parts)
                 if not 0 < source.stat().st_size <= 8 * 1024**3:
                     raise PermanentTaskError("invalid source size")
                 with source.open("rb") as reader, pending.open("xb") as writer:
@@ -362,11 +368,22 @@ class LocalSpeechWorker(LocalMediaWorker):
                             raise RuntimeError("local media lease aborted")
                         writer.write(data)
                 duration, _, streams = self._native(ctx, pending)
-                count = payload.get("num_chunks")
+                count = payload.get("num_chunks", 1 if downloaded else None)
+                bounds = None
+                if payload.get("auto_chunks") is True:
+                    metadata = b""
+                    if duration >= 330000 and any(s["codec_type"] == "audio" for s in streams):
+                        metadata = self._run(ctx, [self.ffmpeg, "-v", "error", "-nostdin", "-xerror",
+                                                   *_MOV, "-i", str(pending), "-map", "0:a:0", "-af", DETECT,
+                                                   "-f", "null", "-"])
+                    bounds = automatic_boundaries(duration, metadata)
+                    count = len(bounds) - 1
                 video = next(s for s in streams if s["codec_type"] == "video")
                 if type(count) is not int or not 1 <= count <= min(duration, int(video["nb_read_packets"])):
                     raise PermanentTaskError("invalid number of chunks for native input")
                 artifacts = {"kind": "source_probed", "duration_ms": duration, "path": relative, "size_bytes": size}
+                if bounds is not None:
+                    artifacts["boundaries_ms"] = bounds
             elif stage == "final_concat":
                 self._final(task, ctx, staged, pending)
                 artifacts = {"kind": "finalized", "path": relative}

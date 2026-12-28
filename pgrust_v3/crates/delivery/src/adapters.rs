@@ -46,7 +46,7 @@ impl CommandUploadAdapter {
                 "final_revision": item.final_revision,
                 "final_artifact_key": item.final_artifact_key,
                 "intent_key": item.intent_key,
-                "state": format!("{:?}", item.state).to_ascii_lowercase(),
+                "state": item.state.as_str(),
                 "external_id": item.external_id,
                 "retry_count": item.retry_count,
             }
@@ -87,6 +87,10 @@ impl CommandUploadAdapter {
 
 #[async_trait]
 impl UploadAdapter for CommandUploadAdapter {
+    fn timeout_secs(&self) -> u64 {
+        self.timeout_secs
+    }
+
     async fn submit(&self, item: &DeliveryItemRow) -> UploadOutcome {
         match self.invoke("submit", item).await {
             Ok(v) => parse_submit_outcome(&v),
@@ -104,9 +108,18 @@ impl UploadAdapter for CommandUploadAdapter {
     }
 }
 
+fn valid_confirmation(v: &Value) -> bool {
+    v["external_id"]
+        .as_str()
+        .is_some_and(|id| !id.trim().is_empty() && !id.trim().starts_with("dryrun:"))
+        && [v, &v["evidence"]]
+            .iter()
+            .all(|value| value["dry_run"] != true && value["dry_run_reconciled"] != true)
+}
+
 pub fn parse_submit_outcome(v: &Value) -> UploadOutcome {
     match v["outcome"].as_str().unwrap_or("") {
-        "confirmed" => UploadOutcome::Confirmed {
+        "confirmed" if valid_confirmation(v) => UploadOutcome::Confirmed {
             external_id: v["external_id"].as_str().unwrap_or_default().to_string(),
             evidence: v.get("evidence").cloned().unwrap_or(Value::Null),
         },
@@ -135,7 +148,7 @@ pub fn parse_submit_outcome(v: &Value) -> UploadOutcome {
 
 pub fn parse_reconcile_outcome(v: &Value) -> ReconcileOutcome {
     match v["outcome"].as_str().unwrap_or("") {
-        "confirmed" => ReconcileOutcome::Confirmed {
+        "confirmed" if valid_confirmation(v) => ReconcileOutcome::Confirmed {
             external_id: v["external_id"].as_str().unwrap_or_default().to_string(),
             evidence: v.get("evidence").cloned().unwrap_or(Value::Null),
         },
@@ -158,6 +171,17 @@ mod tests {
 
     #[test]
     fn parses_command_adapter_outcomes() {
+        for id in ["", " ", "dryrun:fake"] {
+            let result = json!({"outcome":"confirmed","external_id":id});
+            assert!(matches!(
+                parse_submit_outcome(&result),
+                UploadOutcome::AmbiguousUnknown { .. }
+            ));
+            assert!(matches!(
+                parse_reconcile_outcome(&result),
+                ReconcileOutcome::RetryLater { .. }
+            ));
+        }
         assert!(matches!(
             parse_submit_outcome(&json!({"outcome":"confirmed","external_id":"yt_1","evidence":{"via":"api"}})),
             UploadOutcome::Confirmed { external_id, .. } if external_id == "yt_1"

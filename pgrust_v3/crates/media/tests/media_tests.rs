@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::process::Command;
+use serde_json::json;
 
 use domain::AudioMode;
 use media::{
@@ -10,6 +11,21 @@ use media::{
     validate_full_decode_sync, verify_stream_copy_compatible, AssStyleConfig, AudioChunkPlan,
     OverlayChunkPlan, SttSegment, SubtitleCue, WatermarkEngine, WatermarkRegion,
 };
+
+#[test]
+fn watermark_regions_accept_detector_field_names() {
+    let region: WatermarkRegion = serde_json::from_value(json!({
+        "x": 12,
+        "y": 700,
+        "w": 640,
+        "h": 54,
+        "label": "subtitle"
+    }))
+    .expect("detector region should deserialize");
+    assert_eq!(region.width, 640);
+    assert_eq!(region.height, 54);
+    assert_eq!(region.kind, "subtitle");
+}
 
 #[test]
 fn t05_audio_chunk_plan_and_stt_overlap_dedup() {

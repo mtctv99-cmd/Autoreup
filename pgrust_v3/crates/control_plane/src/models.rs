@@ -141,6 +141,10 @@ pub struct WorkerView {
     pub stages: Vec<String>,
     pub last_seen_ms: i64,
     pub active_leases: i64,
+    #[serde(default)]
+    pub current_job_id: Option<String>,
+    #[serde(default)]
+    pub stage: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -273,6 +277,8 @@ pub struct GpuReleaseRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobProgressView {
+    #[serde(default)]
+    pub current_stage: Option<String>,
     pub job_id: String,
     pub title: String,
     pub status: JobStatus,
@@ -430,6 +436,10 @@ pub struct RollbackRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NvencBudgetRequest {
+    #[serde(default)]
+    pub node_id: String,
+    #[serde(default)]
+    pub confirmed_exit_lease_id: Option<Uuid>,
     pub idempotency_key: String,
     pub gpu_index: u32,
     #[serde(default = "default_device_name")]
@@ -461,7 +471,30 @@ pub struct AgentActionResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StageQueue {
+    pub pending: usize,
+    pub leased: usize,
+}
+
+pub(crate) fn empty_stage_queues() -> std::collections::BTreeMap<String, StageQueue> {
+    domain::PIPELINE_STAGES
+        .iter()
+        .map(|stage| {
+            (
+                stage.as_str().to_owned(),
+                StageQueue {
+                    pending: 0,
+                    leased: 0,
+                },
+            )
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HealthResponse {
+    #[serde(default)]
+    pub stage_queues: std::collections::BTreeMap<String, StageQueue>,
     pub status: String,
     pub draining_all: bool,
     pub active_jobs: usize,
@@ -491,4 +524,23 @@ impl From<StageState> for TaskQueueStatus {
             StageState::Failed => Self::Failed,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkerIdentity {
+    pub boot_id: Uuid,
+    pub worker_boot_id: Uuid,
+    #[serde(default)]
+    pub gpus: Vec<WorkerGpu>,
+    pub total_cpu_millis: Option<i32>,
+    pub total_ram_mb: Option<i32>,
+    pub free_disk_mb: Option<i64>,
+    pub min_disk_headroom_mb: Option<i64>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkerGpu {
+    pub index: u32,
+    pub device_id: String,
+    pub name: String,
+    pub vram_mb: i32,
 }

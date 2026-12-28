@@ -31,7 +31,7 @@ pub async fn acquire_profile_lease(
     }
 
     let current = sqlx::query(
-        "SELECT owner_worker_id, fencing_token, (expires_at > clock_timestamp()) AS active \
+        "SELECT fencing_token, (expires_at > clock_timestamp()) AS active \
          FROM profile_leases WHERE profile_id = $1 FOR UPDATE",
     )
     .bind(profile_id)
@@ -41,8 +41,7 @@ pub async fn acquire_profile_lease(
     let next_fencing = match current {
         Some(row) => {
             let active: bool = row.get("active");
-            let owner: String = row.get("owner_worker_id");
-            if active && owner != worker_id {
+            if active {
                 tx.commit().await?;
                 return Ok(None);
             }
@@ -52,7 +51,7 @@ pub async fn acquire_profile_lease(
     };
 
     let lease_id = Uuid::new_v4();
-    let ttl = ttl_secs.clamp(10, 3600);
+    let ttl = ttl_secs.clamp(10, 3660);
     sqlx::query(
         "INSERT INTO profile_leases (profile_id, owner_worker_id, lease_id, fencing_token, expires_at) \
          VALUES ($1, $2, $3, $4, clock_timestamp() + ($5::bigint * interval '1 second')) \

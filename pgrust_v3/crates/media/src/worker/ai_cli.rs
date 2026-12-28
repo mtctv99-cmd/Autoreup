@@ -14,6 +14,32 @@ use crate::probe_media_sync;
 #[derive(Default)]
 struct CleanupDir(Option<PathBuf>);
 
+// A successful FFmpeg seek beyond the last video timestamp can emit no PNG.
+// Keep only materialized samples in both OCR input and the voting denominator.
+fn collect_watermark_sample(frames: &mut Vec<PathBuf>, path: PathBuf) -> std::io::Result<()> {
+    match fs::metadata(&path) {
+        Ok(meta) if meta.is_file() && meta.len() > 0 => frames.push(path),
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
+#[test]
+fn watermark_ocr_skips_absent_and_empty_frames_after_successful_seek() {
+    let root = std::env::temp_dir().join(format!("ocr-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&root).unwrap();
+    let _cleanup = CleanupDir(Some(root.clone()));
+    let mut frames = Vec::new();
+    fs::write(root.join("empty.png"), []).unwrap();
+    fs::write(root.join("present.png"), b"sample").unwrap();
+    for name in ["present.png", "missing.png", "empty.png"] {
+        collect_watermark_sample(&mut frames, root.join(name)).unwrap();
+    }
+    assert_eq!(frames, vec![root.join("present.png")]);
+}
+
 impl Drop for CleanupDir {
     fn drop(&mut self) {
         if let Some(dir) = self.0.take() {
@@ -652,7 +678,11 @@ impl MediaWorkerExecutor {
             let cleanup = CleanupDir(Some(sample_dir.clone()));
             let samples = 16u64;
             let mut frames = Vec::with_capacity(samples as usize);
-            for i in 1..=samples {
+            // A one-frame clip may have no frame at any positive timestamp.
+            for i in (1..=samples).chain(std::iter::once(0)) {
+                if i == 0 && !frames.is_empty() {
+                    break;
+                }
                 let ts_ms = probe.duration_ms.saturating_mul(i) / (samples + 1);
                 let ts = format!("{:.3}", ts_ms as f64 / 1000.0);
                 let out_path = sample_dir.join(format!("frame_{i}.png"));
@@ -681,7 +711,18 @@ impl MediaWorkerExecutor {
                     code: "watermark_sample_failed",
                     msg: e.to_string(),
                 })?;
-                frames.push(out_path);
+                collect_watermark_sample(&mut frames, out_path).map_err(|e| {
+                    WorkerExecError::Transient {
+                        code: "watermark_sample_failed",
+                        msg: e.to_string(),
+                    }
+                })?;
+            }
+            if frames.is_empty() {
+                return Err(WorkerExecError::Transient {
+                    code: "watermark_sample_failed",
+                    msg: "FFmpeg produced no watermark frames, including at time zero".into(),
+                });
             }
             (frames, video_width, video_height, cleanup)
         };

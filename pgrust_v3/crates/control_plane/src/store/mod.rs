@@ -46,6 +46,15 @@ pub enum StoreError {
 /// and `PgStore` (PostgreSQL via `sqlx::PgPool`).
 #[async_trait]
 pub trait ControlPlaneStore: Send + Sync {
+    async fn scheduler_status(&self, _node: &str, _profile: &str) -> Result<serde_json::Value, StoreError> {
+        Err(StoreError::Unavailable("scheduler telemetry requires PostgreSQL".into()))
+    }
+    async fn scheduler_scale(&self) -> Result<Vec<serde_json::Value>, StoreError> {
+        Err(StoreError::Unavailable("worker scaling requires PostgreSQL".into()))
+    }
+    async fn set_scheduler_scale(&self, _node: &str, _stage: &str, _desired: i32) -> Result<serde_json::Value, StoreError> {
+        Err(StoreError::Unavailable("worker scaling requires PostgreSQL".into()))
+    }
     async fn health(&self) -> Result<HealthResponse, StoreError>;
     async fn create_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError>;
     async fn intake_local_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError>;
@@ -268,6 +277,9 @@ pub trait ControlPlaneStore: Send + Sync {
     }
 
     async fn claim_tasks(&self, req: ClaimRequest) -> Result<Vec<ClaimedTask>, StoreError>;
+    async fn claim_with_identity(&self, req: ClaimRequest, _identity: Option<&crate::models::WorkerIdentity>) -> Result<Vec<ClaimedTask>, StoreError> {
+        self.claim_tasks(req).await
+    }
     async fn heartbeat(&self, req: HeartbeatRequest) -> Result<HeartbeatResponse, StoreError>;
     async fn commit_task(&self, req: CommitRequest) -> Result<CommitResponse, StoreError>;
     async fn fail_task(&self, req: FailRequest) -> Result<FailResponse, StoreError>;

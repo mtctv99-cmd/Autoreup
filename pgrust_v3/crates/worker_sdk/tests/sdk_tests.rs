@@ -110,7 +110,10 @@ async fn rust_worker_runtime_config_uses_bearer_auth() {
             "translate": {"tiers": [{"model_id": "m"}]},
         }))
     }
-    let app = axum::Router::new().route("/internal/workers/runtime-config", axum::routing::get(handler));
+    let app = axum::Router::new().route(
+        "/internal/workers/runtime-config",
+        axum::routing::get(handler),
+    );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -268,4 +271,57 @@ async fn rust_worker_heartbeat_extends_deadline_and_subprocess_aborts_on_expiry(
         .await
         .unwrap_err();
     assert!(matches!(cmd_err, SdkError::DeadlineExceeded));
+}
+
+#[tokio::test]
+async fn continuous_renewal_survives_ttl_then_cancels_on_fence() {
+    use axum::{http::StatusCode, routing::post, Json, Router};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let count = Arc::new(AtomicUsize::new(0));
+    let fenced = Arc::new(AtomicBool::new(false));
+    let seen = count.clone();
+    let reject = fenced.clone();
+    fn expiry() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+            + 1000
+    }
+    let app = Router::new().route(
+        "/internal/workers/heartbeat",
+        post(move || {
+            let seen = seen.clone();
+            let reject = reject.clone();
+            async move {
+                seen.fetch_add(1, Ordering::Relaxed);
+                if reject.load(Ordering::Acquire) {
+                    return (StatusCode::CONFLICT, Json(json!({"error":"fenced"})));
+                }
+                (
+                    StatusCode::OK,
+                    Json(json!({"lease_expires_at_ms":expiry()})),
+                )
+            }
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = ControlPlaneClient::new(url, None).unwrap();
+    let cfg = WorkerConfig::new("hb", &["job_init"]);
+    let task=serde_json::from_value(json!({"task_id":1,"job_id":"job","stage":"job_init","language":"","item_key":"","task_revision":1,"lease_id":uuid::Uuid::new_v4(),"fencing_token":1,"lease_ttl_secs":1,"lease_expires_at_ms":expiry(),"priority_score":1,"payload":{}})).unwrap();
+    let ctx = TaskContext::new(client, task, &cfg);
+    let result = ctx
+        .run_with_heartbeat(Duration::from_secs(5), async {
+            tokio::time::sleep(Duration::from_millis(1250)).await;
+            assert!(count.load(Ordering::Relaxed) >= 3);
+            fenced.store(true, Ordering::Release);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            panic!("late work ran after lease was fenced");
+        })
+        .await;
+    assert!(matches!(result, Err(SdkError::LeaseConflict(_))));
+    assert!(ctx.is_aborted());
+    server.abort();
 }

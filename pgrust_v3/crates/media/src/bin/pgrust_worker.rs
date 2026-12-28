@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use media::{MediaWorkerConfig, MediaWorkerExecutor, WorkerExecError};
 use providers::TtsFitPolicy;
@@ -15,6 +14,8 @@ fn arg_or_env(args: &[String], flag: &str, env_name: &str) -> Option<String> {
 fn has_flag(args: &[String], flag: &str) -> bool {
     args.iter().any(|a| a == flag)
 }
+
+mod runtime;
 
 #[tokio::main]
 async fn main() {
@@ -51,7 +52,7 @@ async fn main() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(120);
 
-    let mut media_cfg = MediaWorkerConfig::new(workspace, source_root);
+    let mut media_cfg = MediaWorkerConfig::new(workspace.clone(), source_root);
     media_cfg.ffmpeg_bin =
         arg_or_env(&args, "--ffmpeg", "FFMPEG_BIN").unwrap_or_else(|| "ffmpeg".into());
     media_cfg.ffprobe_bin =
@@ -133,15 +134,17 @@ async fn main() {
         .unwrap_or_else(|| "auto".into());
     media_cfg.bilibili_cookie_file =
         arg_or_env(&args, "--bilibili-cookie", "PGRUST_BILIBILI_COOKIE").map(PathBuf::from);
-    media_cfg.thumbnail_ai_url =
-        arg_or_env(&args, "--thumbnail-ai-url", "PGRUST_THUMBNAIL_AI_URL")
-            .unwrap_or_else(|| "http://127.0.0.1:18080/v1".into());
+    media_cfg.thumbnail_ai_url = arg_or_env(&args, "--thumbnail-ai-url", "PGRUST_THUMBNAIL_AI_URL")
+        .unwrap_or_else(|| "http://127.0.0.1:18080/v1".into());
     media_cfg.thumbnail_ai_model =
         arg_or_env(&args, "--thumbnail-ai-model", "PGRUST_THUMBNAIL_AI_MODEL")
             .unwrap_or_else(|| "gemini-image".into());
-    media_cfg.thumbnail_ai_secret_env =
-        arg_or_env(&args, "--thumbnail-ai-secret-env", "PGRUST_THUMBNAIL_AI_SECRET_ENV")
-            .unwrap_or_else(|| "PGRUST_THUMBNAIL_AI_KEY".into());
+    media_cfg.thumbnail_ai_secret_env = arg_or_env(
+        &args,
+        "--thumbnail-ai-secret-env",
+        "PGRUST_THUMBNAIL_AI_SECRET_ENV",
+    )
+    .unwrap_or_else(|| "PGRUST_THUMBNAIL_AI_KEY".into());
     media_cfg.allow_research_weights = has_flag(&args, "--allow-research-weights")
         || std::env::var("PGRUST_ALLOW_RESEARCH_WEIGHTS").as_deref() == Ok("1");
 
@@ -150,66 +153,14 @@ async fn main() {
     let once = has_flag(&args, "--once");
 
     let client = ControlPlaneClient::new(control_plane, token).expect("control plane client");
-    let executor = MediaWorkerExecutor::new(media_cfg).expect("media worker executor");
-    let mut last_work = Instant::now();
-    let mut processed = 0usize;
-
-    loop {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {
-                eprintln!("[{worker_id}] shutdown signal received; processed={processed}");
-                break;
-            }
-            claim = client.claim(&worker_cfg) => {
-                match claim {
-                    Ok(tasks) if tasks.is_empty() => {
-                        if once && processed > 0 {
-                            break;
-                        }
-                        if let Some(secs) = idle_exit_secs {
-                            if last_work.elapsed() >= Duration::from_secs(secs) {
-                                break;
-                            }
-                        }
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                    }
-                    Ok(tasks) => {
-                        for task in tasks {
-                            last_work = Instant::now();
-                            let ctx = TaskContext::new(client.clone(), task.clone(), &worker_cfg);
-                            match executor.execute(&ctx).await {
-                                Ok(artifacts) => {
-                                    match ctx.commit(artifacts, vec![], None, None).await {
-                                        Ok(_) => processed += 1,
-                                        Err(SdkError::LeaseConflict(msg)) => {
-                                            eprintln!("[{worker_id}] stale commit conflict task={}: {msg}", task.task_id);
-                                        }
-                                        Err(e) => {
-                                            eprintln!("[{worker_id}] commit error task={}: {e}", task.task_id);
-                                        }
-                                    }
-                                }
-                                Err(WorkerExecError::LeaseLost(msg)) => {
-                                    eprintln!("[{worker_id}] lease lost task={}: {msg}", task.task_id);
-                                }
-                                Err(err) => {
-                                    let _ = ctx
-                                        .fail(err.kind_str(), err.code_str(), err.message(), None)
-                                        .await;
-                                    eprintln!("[{worker_id}] task={} failed ({}): {}", task.task_id, err.code_str(), err.message());
-                                }
-                            }
-                        }
-                        if once {
-                            break;
-                        }
-                    }
-                    Err(err) => {
-                        eprintln!("[{worker_id}] claim error: {err}");
-                        tokio::time::sleep(Duration::from_millis(500)).await;
-                    }
-                }
-            }
-        }
-    }
+    runtime::run(
+        args,
+        workspace,
+        worker_cfg,
+        media_cfg,
+        client,
+        once,
+        idle_exit_secs,
+    )
+    .await;
 }

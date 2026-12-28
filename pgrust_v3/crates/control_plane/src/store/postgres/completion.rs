@@ -35,6 +35,7 @@ impl PgStore {
         let info =
             Self::verify_lease_tx(&mut tx, req.task_id, req.lease_id, req.fencing_token).await?;
 
+        self.require_configured_volume()?;
         let graph_job = info
             .job_revision
             .map(|_| GraphJob::from_row(&job_row))
@@ -84,6 +85,17 @@ impl PgStore {
             sqlx::query("INSERT INTO artifacts (task_id, lease_id, storage_key, size_bytes, sha256) VALUES ($1, $2, $3, $4, $5)")
                 .bind(info.task_id).bind(req.lease_id).bind(key).bind(bytes).bind(hash)
                 .execute(&mut *tx).await.map_err(map_err)?;
+            if info.stage == PipelineStage::FinalConcat {
+                delivery::planner::plan_final_for_review(
+                    &mut tx,
+                    &info.job_id,
+                    &info.language,
+                    info.task_revision,
+                    key,
+                )
+                .await
+                .map_err(|e| StoreError::Unavailable(format!("delivery review planning: {e}")))?;
+            }
         }
 
         Self::release_slots(&mut tx, req.lease_id, req.fencing_token as i64).await?;
@@ -204,7 +216,20 @@ impl PgStore {
         )
         .await?;
 
-        let next = if let Some(job) = graph_job {
+        let next = if let Some(mut job) = graph_job {
+            if info.stage == PipelineStage::JobInit {
+                if let Some(bounds) = artifacts["boundaries_ms"].as_array() {
+                    // validate_output checked the complete plan. Publish counts and fanout
+                    // under the same job lock and transaction as the completion receipt.
+                    job.chunks = (bounds.len() - 1) as u32;
+                    sqlx::query("UPDATE jobs SET num_chunks = $1, remaining_chunks = $1, updated_at = now() WHERE job_id = $2")
+                        .bind(job.chunks as i32)
+                        .bind(&info.job_id)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(map_err)?;
+                }
+            }
             let graph = job.graph();
             let tasks = Self::graph_tasks(&mut tx, &info.job_id).await?;
             Self::refresh_graph(&mut tx, &graph, &tasks).await?;
@@ -293,9 +318,9 @@ impl PgStore {
             if let Some(gpu_idx) = req.gpu_index {
                 let cooldown = req.oom_cooldown_ms.max(1_000);
                 sqlx::query(
-                    "INSERT INTO gpu_health (gpu_index, oom_cooldown_until, last_error, updated_at) \
-                     VALUES ($1, now() + ($2::bigint * interval '1 millisecond'), $3, now()) \
-                     ON CONFLICT (gpu_index) DO UPDATE SET \
+                    "INSERT INTO gpu_health (gpu_index, oom_cooldown_until, last_error, updated_at,node_id) \
+                     VALUES ($1, now() + ($2::bigint * interval '1 millisecond'), $3, now(),(SELECT CASE WHEN boot_id IS NULL THEN '' ELSE node_id END FROM stage_leases WHERE lease_id=$4)) \
+                     ON CONFLICT (node_id,gpu_index) DO UPDATE SET \
                        oom_cooldown_until = EXCLUDED.oom_cooldown_until, \
                        last_error = EXCLUDED.last_error, \
                        updated_at = now()",
@@ -303,6 +328,7 @@ impl PgStore {
                 .bind(gpu_idx as i32)
                 .bind(cooldown)
                 .bind(&req.error_message)
+                .bind(req.lease_id)
                 .execute(&mut *tx)
                 .await
                 .map_err(map_err)?;

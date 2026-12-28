@@ -22,9 +22,9 @@ pub fn stage_base_weight(stage: PipelineStage) -> f64 {
         PipelineStage::AudioChunk => 400.0,
         PipelineStage::Watermark => 300.0,
         PipelineStage::Download => 200.0,
-        PipelineStage::Metadata => 150.0,
+        PipelineStage::Metadata => 450.0,
         PipelineStage::JobInit => 100.0,
-        PipelineStage::Thumbnail => 25.0,
+        PipelineStage::Thumbnail => 900.0,
     }
 }
 
@@ -52,7 +52,7 @@ pub fn compute_priority_score(input: PriorityInput) -> f64 {
 }
 
 /// Extends `compute_priority_score` with bounded aging (+1.0 per 10s queued, capped at +600)
-/// so older jobs cannot starve behind high-priority or near-complete bursts.
+/// to rank tasks within one job. Job order always uses enqueue sequence.
 pub fn compute_priority_with_aging(input: PriorityInput, age_secs: u64) -> f64 {
     let aging_bonus = (age_secs as f64 / 10.0).min(600.0);
     compute_priority_score(input) + aging_bonus

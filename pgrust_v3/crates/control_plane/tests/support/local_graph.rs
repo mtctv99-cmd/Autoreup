@@ -666,6 +666,33 @@ pub async fn real_media(app: &Router) {
     );
     let (_, view) = send(app, "GET", "/jobs/progress", Value::Null).await;
     assert_eq!(view[0]["status"], "ready_local");
+    automatic_media(app).await;
+}
+
+async fn automatic_media(app: &Router) {
+    let request = json!({"job_id":"automatic", "source_url":"fixtures/input.mp4",
+        "target_languages":["vi"], "workflow_mode":"subtitle_only"});
+    assert_eq!(send(app, "POST", "/v1/jobs", request.clone()).await.0, StatusCode::CREATED);
+    let root = claim(app, &["job_init"], 1).await.pop().unwrap();
+    assert_eq!(root.payload["auto_chunks"], true);
+    let mut body = completion(&root, "source_probed");
+    body["artifacts"] = source_probe(&root, 620_000);
+    assert_eq!(complete(app, body.clone()).await.0, StatusCode::BAD_REQUEST);
+    body["artifacts"]["boundaries_ms"] = json!([0, 199_000, 620_000]);
+    assert_eq!(complete(app, body.clone()).await.0, StatusCode::BAD_REQUEST);
+    body["artifacts"]["boundaries_ms"] = json!([0, 281_000, 620_000]);
+    assert_eq!(complete(app, body.clone()).await.0, StatusCode::OK);
+    assert_eq!(complete(app, body).await.0, StatusCode::OK);
+    let (status, view) = send(app, "POST", "/v1/jobs", request).await;
+    assert!(status.is_success(), "{view}");
+    assert_eq!(view["num_chunks"], 2);
+    let mut audio = claim(app, &["audio_chunk"], 3).await;
+    audio.sort_by_key(|t| t.chunk_index);
+    assert_eq!(audio.len(), 2);
+    assert_eq!(audio[0].payload["start_ms"], 0);
+    assert_eq!(audio[0].payload["end_ms"], 281_000);
+    assert_eq!(audio[1].payload["start_ms"], 281_000);
+    assert_eq!(audio[1].payload["end_ms"], 620_000);
 }
 
 pub async fn graph(app: &Router, job: &str) {
@@ -704,8 +731,16 @@ pub async fn graph(app: &Router, job: &str) {
     let mut wrong_path = completion(vi[0], "rendered_chunk");
     wrong_path["artifacts"]["path"] = vi[1].payload["output_path"].clone();
     assert_eq!(complete(app, wrong_path).await.0, StatusCode::BAD_REQUEST);
+    let mut rendered = completion(vi[0], "rendered_chunk");
+    rendered["artifacts"]["cleanup"] = json!({"engine":"lama", "infer_ms":95.2});
+    let mut malformed = rendered.clone();
+    malformed["artifacts"]["cleanup"] = json!("other.mp4");
+    assert_eq!(complete(app, malformed).await.0, StatusCode::BAD_REQUEST);
+    let mut unknown = rendered.clone();
+    unknown["artifacts"]["other"] = json!(true);
+    assert_eq!(complete(app, unknown).await.0, StatusCode::BAD_REQUEST);
     let (left, right) = tokio::join!(
-        complete(app, completion(vi[0], "rendered_chunk")),
+        complete(app, rendered),
         complete(app, completion(vi[1], "rendered_chunk"))
     );
     let mut created = 0;
@@ -787,4 +822,25 @@ pub async fn graph(app: &Router, job: &str) {
         claim(app, &["final_concat"], 2).await.is_empty(),
         "must not mix old chunks with new revision"
     );
+}
+
+// Shared memory/Postgres admission regression. A paused lease still owns its slot.
+pub async fn fifo_resume(app: &Router) {
+    intake(app, "z-old", 1, &["vi"]).await;
+    intake(app, "a-new", 1, &["vi"]).await;
+    let tasks = claim(app, &["job_init"], 5).await;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].job_id, "z-old");
+    let pause = |job: &str, paused: bool| json!({"job_id":job,"paused":paused,"reason":"test",
+        "idempotency_key":format!("{job}-{paused}")});
+    assert_eq!(send(app,"POST","/v1/jobs/pause",pause("z-old",true)).await.0,StatusCode::OK);
+    assert!(claim(app, &["job_init"], 1).await.is_empty());
+    assert_eq!(complete(app,completion(&tasks[0],"initialized")).await.0,StatusCode::OK);
+    let second = claim(app, &["job_init"], 1).await;
+    assert_eq!(second[0].job_id, "a-new");
+    assert_eq!(send(app,"POST","/v1/jobs/pause",pause("z-old",false)).await.0,StatusCode::OK);
+    assert!(claim(app, &["overlay_chunk"], 1).await.is_empty());
+    assert_eq!(complete(app,completion(&second[0],"initialized")).await.0,StatusCode::OK);
+    assert_eq!(send(app,"POST","/v1/jobs/pause",pause("a-new",true)).await.0,StatusCode::OK);
+    assert_eq!(claim(app, &["overlay_chunk"], 1).await[0].job_id,"z-old");
 }

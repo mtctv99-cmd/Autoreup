@@ -32,6 +32,8 @@ pub(super) struct ClaimBody {
     claim: ClaimRequest,
     #[serde(default)]
     wait_ms: u64,
+    #[serde(default)]
+    identity: Option<crate::models::WorkerIdentity>,
 }
 
 pub(super) async fn worker_claim(
@@ -46,7 +48,7 @@ pub(super) async fn worker_claim(
     let deadline = Instant::now() + Duration::from_millis(req.wait_ms);
     loop {
         let notified = state.work_notify.notified();
-        let tasks = state.store.claim_tasks(req.claim.clone()).await?;
+        let tasks = state.store.claim_with_identity(req.claim.clone(),req.identity.as_ref()).await?;
         if !tasks.is_empty() {
             return Ok((StatusCode::OK, Json(ClaimResponse { tasks })).into_response());
         }

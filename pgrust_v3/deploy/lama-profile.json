@@ -1,0 +1,6 @@
+{
+  "remove_sub": true,
+  "remove_watermark": true,
+  "inpaint_engine": "lama",
+  "delivery_plan_enabled": false
+}

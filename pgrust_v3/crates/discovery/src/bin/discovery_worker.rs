@@ -48,7 +48,7 @@ async fn main() {
         .unwrap_or_else(|| "subtitle_only".into()),
         default_num_chunks: arg_or_env(&args, "--num-chunks", "PGRUST_DISCOVERY_NUM_CHUNKS")
             .and_then(|v| v.parse().ok())
-            .unwrap_or(1),
+            .unwrap_or(0),
         poll_ms: arg_or_env(&args, "--poll-ms", "PGRUST_DISCOVERY_POLL_MS")
             .and_then(|v| v.parse().ok())
             .unwrap_or(5_000),

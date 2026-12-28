@@ -37,6 +37,12 @@ pub enum ReconcileOutcome {
 
 #[async_trait]
 pub trait UploadAdapter: Send + Sync {
+    fn dry_run(&self) -> bool {
+        false
+    }
+    fn timeout_secs(&self) -> u64 {
+        300
+    }
     async fn submit(&self, item: &DeliveryItemRow) -> UploadOutcome;
     async fn reconcile(&self, item: &DeliveryItemRow) -> ReconcileOutcome;
 }
@@ -46,17 +52,17 @@ pub struct DryRunUploadAdapter;
 
 #[async_trait]
 impl UploadAdapter for DryRunUploadAdapter {
-    async fn submit(&self, item: &DeliveryItemRow) -> UploadOutcome {
-        UploadOutcome::Confirmed {
-            external_id: format!("dryrun:{}:{}", item.platform, item.delivery_id),
-            evidence: json!({ "dry_run": true, "intent_key": item.intent_key }),
+    fn dry_run(&self) -> bool {
+        true
+    }
+    async fn submit(&self, _: &DeliveryItemRow) -> UploadOutcome {
+        UploadOutcome::AmbiguousUnknown {
+            reason: "dry run: no upload performed".into(),
         }
     }
-
-    async fn reconcile(&self, item: &DeliveryItemRow) -> ReconcileOutcome {
-        ReconcileOutcome::Confirmed {
-            external_id: format!("dryrun:{}:{}", item.platform, item.delivery_id),
-            evidence: json!({ "dry_run_reconciled": true }),
+    async fn reconcile(&self, _: &DeliveryItemRow) -> ReconcileOutcome {
+        ReconcileOutcome::RetryLater {
+            reason: "dry run: no remote evidence".into(),
         }
     }
 }
@@ -71,11 +77,71 @@ pub async fn execute_delivery_item(
     delivery_id: i64,
     worker_id: &str,
 ) -> Result<DeliveryState, PlannerError> {
+    execute_with_ttl(pool, adapter, delivery_id, worker_id, 120).await
+}
+
+pub async fn execute_with_ttl(
+    pool: &PgPool,
+    adapter: &dyn UploadAdapter,
+    delivery_id: i64,
+    worker_id: &str,
+    requested_ttl: i64,
+) -> Result<DeliveryState, PlannerError> {
+    let (profile, state): (String, String) =
+        sqlx::query_as("SELECT profile_id, state FROM delivery_items WHERE delivery_id = $1")
+            .bind(delivery_id)
+            .fetch_one(pool)
+            .await?;
+    let current = parse_delivery_state(&state)?;
+    if adapter.dry_run()
+        || current.is_terminal()
+        || matches!(current, DeliveryState::Blocked | DeliveryState::Planned)
+    {
+        return Ok(current);
+    }
+    let timeout = adapter.timeout_secs().clamp(1, 3600);
+    let ttl = requested_ttl.max(timeout as i64 + 60);
+    let Some(lease) = crate::acquire_profile_lease(pool, &profile, worker_id, ttl).await? else {
+        return Err(PlannerError::Invalid(
+            "upload profile missing or busy".into(),
+        ));
+    };
+    let result = execute_leased(pool, adapter, delivery_id, &lease, timeout).await;
+    crate::release_profile_lease(pool, &lease).await?;
+    result
+}
+
+async fn verify_lease(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    lease: &crate::ProfileLease,
+    seconds: i64,
+) -> Result<(), PlannerError> {
+    let valid = sqlx::query("SELECT 1 FROM profile_leases WHERE profile_id=$1 AND lease_id=$2 AND fencing_token=$3 AND expires_at > clock_timestamp() + ($4::bigint * interval '1 second') FOR UPDATE")
+        .bind(&lease.profile_id).bind(lease.lease_id).bind(lease.fencing_token).bind(seconds).fetch_optional(&mut **tx).await?;
+    if valid.is_none() {
+        return Err(PlannerError::Invalid("lost profile lease".into()));
+    }
+    Ok(())
+}
+
+async fn execute_leased(
+    pool: &PgPool,
+    adapter: &dyn UploadAdapter,
+    delivery_id: i64,
+    lease: &crate::ProfileLease,
+    timeout: u64,
+) -> Result<DeliveryState, PlannerError> {
+    let worker_id = &lease.owner_worker_id;
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
         "SELECT delivery_id, job_id, destination, profile_id, platform, series_key, \
                 episode_number, final_revision, final_artifact_key, intent_key, state, \
-                external_id, retry_count \
+                external_id, retry_count, \
+            ((scheduled_at IS NULL OR scheduled_at <= clock_timestamp()) AND \
+            (next_retry_at IS NULL OR next_retry_at <= clock_timestamp()) AND \
+            (state IN ('submitting','unknown') OR NOT EXISTS (SELECT 1 FROM control_plane_flags WHERE key='draining_all' AND value='true'::jsonb)) AND \
+            EXISTS (SELECT 1 FROM jobs j WHERE j.job_id=delivery_items.job_id AND (delivery_items.state IN ('submitting','unknown') OR NOT j.draining) AND NOT j.is_paused AND j.status NOT IN ('cancelled','failed')) AND \
+            EXISTS (SELECT 1 FROM browser_profiles p WHERE p.profile_id=delivery_items.profile_id AND p.platform=delivery_items.platform AND p.profile_type='upload')) AS eligible \
          FROM delivery_items WHERE delivery_id = $1 FOR UPDATE",
     )
     .bind(delivery_id)
@@ -83,6 +149,17 @@ pub async fn execute_delivery_item(
     .await?;
 
     let current = parse_delivery_state(row.get("state"))?;
+    if !row.get::<bool, _>("eligible") || row.get::<String, _>("profile_id") != lease.profile_id {
+        return Ok(current);
+    }
+    verify_lease(&mut tx, lease, timeout as i64).await?;
+    // The exclusive profile lease proves the previous worker no longer owns this submission.
+    let current = if current == DeliveryState::Submitting {
+        sqlx::query("UPDATE delivery_items SET state='unknown', last_error='interrupted submission', updated_at=now() WHERE delivery_id=$1").bind(delivery_id).execute(&mut *tx).await?;
+        DeliveryState::Unknown
+    } else {
+        current
+    };
     let item = DeliveryItemRow {
         delivery_id: row.get("delivery_id"),
         job_id: row.get("job_id"),
@@ -123,7 +200,14 @@ pub async fn execute_delivery_item(
     // Perform adapter I/O outside transaction lock.
     let (next_state, outcome_str, ext_id, err_msg, evidence, retry_ms) =
         if current == DeliveryState::Unknown {
-            match adapter.reconcile(&item).await {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(timeout),
+                adapter.reconcile(&item),
+            )
+            .await
+            .unwrap_or_else(|_| ReconcileOutcome::RetryLater {
+                reason: "reconcile timeout".into(),
+            }) {
                 ReconcileOutcome::Confirmed {
                     external_id,
                     evidence,
@@ -153,7 +237,14 @@ pub async fn execute_delivery_item(
                 ),
             }
         } else {
-            match adapter.submit(&item).await {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(timeout),
+                adapter.submit(&item),
+            )
+            .await
+            .unwrap_or_else(|_| UploadOutcome::AmbiguousUnknown {
+                reason: "submission timeout".into(),
+            }) {
                 UploadOutcome::Confirmed {
                     external_id,
                     evidence,
@@ -200,13 +291,21 @@ pub async fn execute_delivery_item(
     } else {
         DeliveryState::Submitting
     };
-    validate_delivery_transition(from_state, next_state)
-        .map_err(|e| PlannerError::Transition(e.to_string()))?;
-
+    if from_state != next_state {
+        validate_delivery_transition(from_state, next_state)
+            .map_err(|e| PlannerError::Transition(e.to_string()))?;
+    }
     let mut tx2 = pool.begin().await?;
+    let active = sqlx::query("SELECT 1 FROM delivery_items WHERE delivery_id=$1 AND state=$2 AND profile_id=$3 FOR UPDATE").bind(delivery_id).bind(from_state.as_str()).bind(&lease.profile_id).fetch_optional(&mut *tx2).await?;
+    if active.is_none() {
+        return Err(PlannerError::Invalid(
+            "delivery changed while adapter was running".into(),
+        ));
+    }
+    verify_lease(&mut tx2, lease, 0).await?;
     sqlx::query(
-        "INSERT INTO delivery_attempts (delivery_id, worker_id, outcome, external_id, error_message, response_evidence, finished_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())",
+        "INSERT INTO delivery_attempts (delivery_id, worker_id, outcome, external_id, error_message, response_evidence, finished_at, lease_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp(), $7)",
     )
     .bind(delivery_id)
     .bind(worker_id)
@@ -214,6 +313,7 @@ pub async fn execute_delivery_item(
     .bind(&ext_id)
     .bind(&err_msg)
     .bind(&evidence)
+    .bind(lease.lease_id)
     .execute(&mut *tx2)
     .await?;
 
@@ -224,7 +324,7 @@ pub async fn execute_delivery_item(
            platform_evidence = CASE WHEN $4::jsonb <> '{}'::jsonb THEN $4::jsonb ELSE platform_evidence END, \
            last_error = $5, \
            retry_count = CASE WHEN $2 IN ('retry_wait', 'unknown') THEN retry_count + 1 ELSE retry_count END, \
-           next_retry_at = CASE WHEN $6 > 0 THEN clock_timestamp() + ($6::bigint * interval '1 millisecond') ELSE NULL END, \
+           next_retry_at = CASE WHEN $6::bigint > 0 THEN clock_timestamp() + ($6::bigint * interval '1 millisecond') ELSE NULL END, \
            updated_at = now() \
          WHERE delivery_id = $1",
     )

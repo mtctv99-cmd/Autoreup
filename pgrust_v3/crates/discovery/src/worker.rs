@@ -318,12 +318,11 @@ pub async fn run_discovery_cycle(
             if let Some(token) = &cfg.operator_token {
                 req = req.bearer_auth(token);
             }
+            // Scanner duration can be unknown or pre-trim. Defer to JobInit unless pinned.
             let num_chunks = if configured_chunks > 0 {
-                configured_chunks.clamp(1, 128) as u32
-            } else if let Some(duration_ms) = item.duration_ms.filter(|d| *d > 0) {
-                duration_ms.div_ceil(300_000).clamp(1, 128) as u32
+                configured_chunks.min(128) as u32
             } else {
-                cfg.default_num_chunks.clamp(1, 128)
+                cfg.default_num_chunks.min(128)
             };
             let body = build_create_job_body(cfg, &cursor, &item, &job_id, num_chunks);
             match req.json(&body).send().await {

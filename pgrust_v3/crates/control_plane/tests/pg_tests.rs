@@ -160,7 +160,8 @@ async fn pg_configuration_activation_does_not_change_existing_jobs() {
 #[tokio::test]
 async fn pg_worker_registry_observes_idle_workers_without_granting_leases() {
     use local_graph::send;
-    let app = build_router(AppState::new(test_store().await));
+    let store = test_store().await;
+    let app = build_router(AppState::new(store.clone()));
     let claim = |node: &str| json!({"worker_id":"speech-01", "node_id":node, "stages":["audio_chunk", "stt"]});
     assert_eq!(
         send(&app, "POST", "/internal/workers/claim", claim("wsl-lab"))
@@ -175,6 +176,8 @@ async fn pg_worker_registry_observes_idle_workers_without_granting_leases() {
     assert_eq!(rows[0]["node_id"], "wsl-lab");
     assert_eq!(rows[0]["stages"], json!(["audio_chunk", "stt"]));
     assert_eq!(rows[0]["active_leases"], 0);
+    assert_eq!(rows[0].get("current_job_id"), Some(&Value::Null));
+    assert_eq!(rows[0].get("stage"), Some(&Value::Null));
     assert!(rows[0]["last_seen_ms"].as_i64().unwrap() > 0);
     assert_eq!(
         send(&app, "POST", "/internal/workers/claim", claim("other-node"))
@@ -211,6 +214,23 @@ async fn pg_worker_registry_observes_idle_workers_without_granting_leases() {
         .find(|row| row["worker_id"] == "speech-01")
         .unwrap();
     assert_eq!(worker["active_leases"], 1);
+    assert_eq!(worker["current_job_id"], "worker-heartbeat");
+    assert_eq!(worker["stage"], "audio_chunk");
+    let (status, inventory) = send(&app, "GET", "/api/v2/workers", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{inventory}");
+    let active = inventory["data"]["workers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["worker_id"] == "speech-01")
+        .unwrap();
+    assert_eq!(active["current_job_id"], "worker-heartbeat");
+    assert_eq!(active["stage"], "audio_chunk");
+    let (status, jobs) = send(&app, "GET", "/api/v2/jobs?status=running", Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{jobs}");
+    assert_eq!(jobs["data"]["items"][0]["current_stage"], "audio_chunk");
+    let detail = store.job_detail("worker-heartbeat").await.unwrap();
+    assert_eq!(detail.job.current_stage.as_deref(), Some("audio_chunk"));
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(
         send(
@@ -232,6 +252,32 @@ async fn pg_worker_registry_observes_idle_workers_without_granting_leases() {
         .find(|row| row["worker_id"] == "speech-01")
         .unwrap();
     assert!(updated["last_seen_ms"].as_i64().unwrap() > worker["last_seen_ms"].as_i64().unwrap());
+
+    // Simulate a concurrent lane and an expired lease before the reaper runs.
+    sqlx::query(
+        "WITH extra AS (INSERT INTO stage_tasks (job_id, stage, scope_type, item_key, status, fencing_token) \
+         VALUES ('worker-heartbeat', 'stt', 'chunk', 'extra', 'leased', 1) RETURNING id) \
+         INSERT INTO stage_leases (task_id, worker_id, node_id, fencing_token, expires_at) \
+         SELECT id, 'speech-01', 'wsl-lab', 1, now() + interval '1 minute' FROM extra",
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    for expected_count in [2, 0] {
+        if expected_count == 0 {
+            sqlx::query("UPDATE stage_leases SET expires_at = now() - interval '1 minute'")
+                .execute(store.pool())
+                .await
+                .unwrap();
+        }
+        let workers = store.list_workers().await.unwrap();
+        let speech = workers.iter().find(|w| w.worker_id == "speech-01").unwrap();
+        assert_eq!(speech.active_leases, expected_count);
+        assert!(speech.stage.is_none() && speech.current_job_id.is_none());
+        assert!(store.list_jobs_progress().await.unwrap()[0]
+            .current_stage
+            .is_none());
+    }
 }
 
 #[tokio::test]
@@ -292,7 +338,7 @@ async fn pg_v1_progress_excludes_done_and_failed_from_old_revisions() {
 }
 
 #[tokio::test]
-async fn pg_claim_uses_boost_set_after_enqueue_before_limiting() {
+async fn pg_claim_fifo_precedes_boost_set_after_enqueue() {
     use local_graph::{claim, intake, send};
     let app = build_router(AppState::new(test_store().await));
     intake(&app, "first", 1, &["vi"]).await;
@@ -302,7 +348,7 @@ async fn pg_claim_uses_boost_set_after_enqueue_before_limiting() {
     })).await.0, StatusCode::OK);
     let roots = claim(&app, &["job_init"], 1).await;
     assert_eq!(roots.len(), 1);
-    assert_eq!(roots[0].job_id, "boosted");
+    assert_eq!(roots[0].job_id, "first");
 }
 
 #[tokio::test]
@@ -508,6 +554,40 @@ async fn pg_v1_artifact_commit_requires_file_and_tracks_effective_revision() {
             "path": overlay.payload["output_path"], "size_bytes": stored.0, "sha256": stored.1,
         }])
     );
+    sqlx::query(
+        r#"INSERT INTO browser_profiles(profile_id,name,platform,config) VALUES
+        ('draft','Draft','youtube','{"language":"vi","delivery_plan_enabled":true}'),
+        ('disabled','Disabled','youtube','{"language":"vi"}'),
+        ('wrong_lane','Other','youtube','{"language":"en","delivery_plan_enabled":true}')"#,
+    )
+    .execute(store.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE jobs SET target_channels=$1 WHERE job_id=$2")
+        .bind(json!(["draft", "disabled", "wrong_lane"]))
+        .bind(&job)
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let body = completion(&final_task, "finalized");
+    let key = body["artifacts"]["path"].as_str().unwrap();
+    let final_path = root.join(key);
+    std::fs::create_dir_all(final_path.parent().unwrap()).unwrap();
+    std::fs::write(&final_path, b"mp4").unwrap();
+    let accepted = complete(&app, body.clone()).await;
+    assert_eq!(accepted.0, StatusCode::OK, "{}", accepted.1);
+    assert_eq!(complete(&app, body.clone()).await, accepted);
+    let drafts: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT profile_id,state,final_artifact_key FROM delivery_items WHERE job_id=$1",
+    )
+    .bind(&job)
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        drafts,
+        vec![("draft".to_string(), "planned".to_string(), key.to_string())]
+    );
     assert_eq!(send(&app, "POST", "/agent/rollback", json!({
         "job_id":job,"stage":"overlay_chunk","language":"vi","idempotency_key":"invalidate-artifact","reason":"test"
     })).await.0, StatusCode::OK);
@@ -520,7 +600,13 @@ async fn pg_v1_artifact_commit_requires_file_and_tracks_effective_revision() {
         .fetch_one(store.pool())
         .await
         .unwrap();
-    assert_eq!(history, 1);
+    assert_eq!(history, 2);
+    let state: String = sqlx::query_scalar("SELECT state FROM delivery_items WHERE job_id=$1")
+        .bind(&job)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(state, "cancelled");
     assert!(path.is_file(), "rollback is not file cleanup");
 }
 
@@ -567,6 +653,12 @@ async fn pg_speech_source_is_registered_before_consumers_and_superseded_on_rollb
     wrong_size["artifacts"]["size_bytes"] = json!(1);
     assert_eq!(complete(&app, wrong_size).await.0, StatusCode::BAD_REQUEST);
     assert_eq!(complete(&app, body).await.0, StatusCode::OK);
+    // Audio is independent, but the thumbnail consumes the metadata result.
+    assert!(claim(&app, &["thumbnail"], 1).await.is_empty());
+    let meta = claim(&app, &["metadata"], 1).await.pop().unwrap();
+    let output = json!({"task_id":meta.task_id,"lease_id":meta.lease_id,
+        "fencing_token":meta.fencing_token,"artifacts":{"kind":"metadata","duration_ms":1000}});
+    assert_eq!(complete(&app, output).await.0, StatusCode::OK);
     let inputs = claim(&app, &["audio_chunk", "thumbnail"], 2).await;
     assert_eq!(inputs.len(), 2);
     for task in inputs {
@@ -936,7 +1028,7 @@ async fn pg_store_full_worker_lifecycle_and_fencing() {
     .await;
     assert_eq!(st, StatusCode::CONFLICT);
 
-    // Claim 1 task -> job_near wins.
+    // The first intake still wins after boosting the second.
     let (st, claim_val) = send_json(
         &app,
         "POST",
@@ -954,10 +1046,10 @@ async fn pg_store_full_worker_lifecycle_and_fencing() {
     let claim: ClaimResponse = serde_json::from_value(claim_val).unwrap();
     assert_eq!(claim.tasks.len(), 1);
     let task = &claim.tasks[0];
-    assert_eq!(task.job_id, job_near);
+    assert_eq!(task.job_id, job_new);
     assert_eq!(task.fencing_token, 1);
     assert_eq!(task.language, "vi");
-    assert_eq!(task.chunk_index, Some(49));
+    assert_eq!(task.chunk_index, Some(0));
 
     // Acquire GPU slot -> heartbeat renews slot -> release
     let (st, slot_val) = send_json(
@@ -1057,7 +1149,7 @@ async fn pg_store_full_worker_lifecycle_and_fencing() {
     let (st, prog_val) = send_json(&app, "GET", "/jobs/progress", None).await;
     assert_eq!(st, StatusCode::OK);
     let views: Vec<JobProgressView> = serde_json::from_value(prog_val).unwrap();
-    let near = views.iter().find(|v| v.job_id == job_near).unwrap();
+    let near = views.iter().find(|v| v.job_id == task.job_id).unwrap();
     assert_eq!(near.remaining_chunks, 0);
     assert_eq!(near.completion_pct, 100.0);
     assert_eq!(near.done_tasks, 1);
@@ -1643,19 +1735,20 @@ async fn pg_v2_migrations_and_contracts_roundtrip() {
     store
         .verify_schema()
         .await
-        .expect("schema version 15 verified");
+        .expect("current schema verified");
 
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM schema_migrations")
         .fetch_one(store.pool())
         .await
         .unwrap();
-    assert_eq!(count, 15);
+    use control_plane::store::postgres::migrations::{CURRENT_SCHEMA_VERSION, MIGRATIONS};
+    assert_eq!(count, MIGRATIONS.len() as i64);
 
     // Idempotent second run must succeed without re-applying.
     let ver = control_plane::store::postgres::migrations::run_migrations(store.pool())
         .await
         .unwrap();
-    assert_eq!(ver, 15);
+    assert_eq!(ver, CURRENT_SCHEMA_VERSION);
 
     // Verify original_vocals mode and durable source/delivery/outbox/profile lease constraints.
     let job_id = unique("v2-orig");
@@ -1802,7 +1895,16 @@ async fn pg_concurrent_10_workers_claim_disjoint_tasks() {
             claimed_ids.push(t.task_id);
         }
     }
-    assert_eq!(claimed_ids.len(), 8);
+    if claimed_ids.len() != 8 {
+        let states: Vec<Value> = sqlx::query_scalar(
+            "SELECT jsonb_build_object('stage', t.stage, 'state', t.status, 'job', j.status,
+             'delay_ms', EXTRACT(EPOCH FROM (t.run_after-now()))*1000,
+             'profile', c.settings->>'stt_profile', 'revision', t.task_revision,
+             'paused', j.is_paused, 'draining', j.draining) FROM stage_tasks t
+             JOIN jobs j ON j.job_id=t.job_id LEFT JOIN config_versions c ON c.id=j.config_version_id",
+        ).fetch_all(store.pool()).await.unwrap();
+        panic!("claimed {claimed_ids:?}, expected {expected_ids:?}, states {states:?}");
+    }
     let unique_claimed: std::collections::BTreeSet<u64> = claimed_ids.into_iter().collect();
     assert_eq!(unique_claimed, expected_ids);
 }
@@ -2101,3 +2203,6 @@ async fn doctor_diagnoses_and_heals_orphans_and_stuck_jobs() {
         .await
         .unwrap();
 }
+
+#[path = "support/scheduler.rs"]
+mod scheduler;

@@ -19,18 +19,25 @@ impl PgStore {
         .fetch_one(&self.pool)
         .await
         .map_err(map_err)?;
-        let pending_tasks: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM stage_tasks WHERE status = 'pending'")
-                .fetch_one(&self.pool)
-                .await
-                .map_err(map_err)?;
-        let leased_tasks: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM stage_tasks WHERE status = 'leased'")
-                .fetch_one(&self.pool)
-                .await
-                .map_err(map_err)?;
+        // Shared stage queues are independent of the number of registered workers.
+        let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+            "SELECT stage, count(*) FILTER (WHERE status = 'pending'), count(*) FILTER (WHERE status = 'leased') FROM stage_tasks WHERE status IN ('pending', 'leased') GROUP BY stage",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        let mut stage_queues = crate::empty_stage_queues();
+        for (stage, pending, leased) in rows {
+            stage_queues.insert(
+                stage,
+                crate::StageQueue {
+                    pending: pending as usize,
+                    leased: leased as usize,
+                },
+            );
+        }
         let (slots_total, slots_busy): (i64, i64) = sqlx::query_as(
-            "SELECT count(*), count(*) FILTER (WHERE lease_id IS NOT NULL AND (expires_at IS NULL OR expires_at > now())) \
+            "SELECT count(*), count(*) FILTER (WHERE quarantined OR lease_id IS NOT NULL) \
              FROM nvenc_slots",
         )
         .fetch_one(&self.pool)
@@ -45,8 +52,9 @@ impl PgStore {
             status: "ok".to_string(),
             draining_all,
             active_jobs: active_jobs.max(0) as usize,
-            pending_tasks: pending_tasks.max(0) as usize,
-            leased_tasks: leased_tasks.max(0) as usize,
+            pending_tasks: stage_queues.values().map(|q| q.pending).sum(),
+            leased_tasks: stage_queues.values().map(|q| q.leased).sum(),
+            stage_queues,
             gpu_slots_total: slots_total.max(0) as usize,
             gpu_slots_busy: slots_busy.max(0) as usize,
         })
@@ -183,13 +191,14 @@ impl PgStore {
     }
 
     pub(super) async fn job_detail_pg(&self, id: &str) -> Result<JobDetailView, StoreError> {
-        let row = sqlx::query(
-            "SELECT p.*, j.workflow_mode, j.config_version_id, j.thumbnail_state, \
+        let row = sqlx::query(&format!(
+            "{} SELECT p.*, a.current_stage, j.workflow_mode, j.config_version_id, j.thumbnail_state, \
             (SELECT COALESCE(jsonb_agg(jsonb_build_object('language', l.language, 'state', l.final_concat_state, \
                 'has_final', l.final_video_rel_path IS NOT NULL) ORDER BY l.language), '[]'::jsonb) \
              FROM job_language_states l WHERE l.job_id = j.job_id) AS lanes \
-            FROM v_job_progress p JOIN jobs j USING (job_id) WHERE p.job_id = $1",
-        )
+            FROM v_job_progress p JOIN jobs j USING (job_id) LEFT JOIN job_activity a USING (job_id) WHERE p.job_id = $1",
+            sql::JOB_ACTIVITY_SQL
+        ))
         .bind(id)
         .fetch_optional(&self.pool)
         .await
@@ -240,26 +249,23 @@ impl PgStore {
     }
 
     pub(super) async fn list_workers_pg(&self) -> Result<Vec<WorkerView>, StoreError> {
-        let rows: Vec<(String, String, Vec<String>, i64, i64)> = sqlx::query_as(
-            "SELECT w.worker_id, w.node_id, w.stages, (EXTRACT(EPOCH FROM w.last_seen_at) * 1000)::bigint, \
-                    (SELECT count(*) FROM stage_leases l WHERE l.worker_id = w.worker_id AND l.expires_at > now()) \
-             FROM worker_registry w ORDER BY w.last_seen_at DESC, w.worker_id LIMIT 200",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_err)?;
-        Ok(rows
-            .into_iter()
-            .map(
-                |(worker_id, node_id, stages, last_seen_ms, active_leases)| WorkerView {
-                    worker_id,
-                    node_id,
-                    stages,
-                    last_seen_ms,
-                    active_leases,
-                },
-            )
-            .collect())
+        let rows = sqlx::query(sql::LIST_WORKERS_SQL)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_err)?;
+        rows.iter()
+            .map(|row| {
+                Ok(WorkerView {
+                    worker_id: row.try_get("worker_id").map_err(map_err)?,
+                    node_id: row.try_get("node_id").map_err(map_err)?,
+                    stages: row.try_get("stages").map_err(map_err)?,
+                    last_seen_ms: row.try_get("last_seen_ms").map_err(map_err)?,
+                    active_leases: row.try_get("active_leases").map_err(map_err)?,
+                    current_job_id: row.try_get("current_job_id").map_err(map_err)?,
+                    stage: row.try_get("stage").map_err(map_err)?,
+                })
+            })
+            .collect()
     }
 
     pub(super) async fn list_jobs_progress_pg(&self) -> Result<Vec<JobProgressView>, StoreError> {
@@ -337,7 +343,7 @@ impl PgStore {
             };
         }
         let updated = sqlx::query(
-            "UPDATE jobs SET is_paused = $1, updated_at = now() WHERE job_id = $2 AND graph_v1",
+            "UPDATE jobs SET is_paused = $1, admission_parked = admission_parked OR $1, updated_at = now() WHERE job_id = $2 AND graph_v1",
         )
         .bind(req.paused)
         .bind(&req.job_id)
@@ -359,6 +365,16 @@ impl PgStore {
         Ok(result)
     }
 
+    pub(super) async fn lock_admission(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<(), StoreError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(712190001::bigint)")
+            .execute(&mut **tx)
+            .await
+            .map_err(map_err)?;
+        Ok(())
+    }
+
     pub(super) async fn set_drain_pg(
         &self,
         req: DrainRequest,
@@ -370,7 +386,7 @@ impl PgStore {
         }
         let detail = if let Some(ref job_id) = req.job_id {
             let res =
-                sqlx::query("UPDATE jobs SET draining = $1, updated_at = now() WHERE job_id = $2")
+                sqlx::query("UPDATE jobs SET draining = $1, admission_parked = admission_parked OR $1, updated_at = now() WHERE job_id = $2")
                     .bind(req.drain)
                     .bind(job_id)
                     .execute(&mut *tx)
@@ -381,6 +397,7 @@ impl PgStore {
             }
             format!("job {job_id} draining={} ({})", req.drain, req.reason)
         } else {
+            Self::lock_admission(&mut tx).await?;
             Self::set_flag_tx(&mut tx, "draining_all", &Value::Bool(req.drain)).await?;
             format!("global draining_all={} ({})", req.drain, req.reason)
         };
@@ -411,6 +428,14 @@ impl PgStore {
                 "artifact_root not configured".into(),
             ));
         };
+        if !req.dry_run && self.volume_id.is_some() {
+            self.verify_volume()?;
+        }
+        // Read leases first so a concurrent commit is covered by the lease
+        // snapshot or the subsequent reference snapshot. New files are young.
+        let active: Vec<i64> = sqlx::query_scalar("SELECT task_id FROM stage_leases")
+            .fetch_all(&self.pool).await.map_err(map_err)?;
+        let active_tasks = active.iter().map(ToString::to_string).collect();
         let keys: Vec<String> =
             sqlx::query_scalar("SELECT storage_key FROM v_referenced_artifact_keys")
                 .fetch_all(&self.pool)
@@ -422,6 +447,7 @@ impl PgStore {
                 artifacts::sweep_orphans(
                     &root,
                     &referenced_keys,
+                    &active_tasks,
                     req.grace_period_secs,
                     req.dry_run,
                 )
@@ -574,7 +600,9 @@ impl PgStore {
             );
             merged.insert(
                 "business_asset_id".into(),
-                json!(r.try_get::<String, _>("business_asset_id").map_err(map_err)?),
+                json!(r
+                    .try_get::<String, _>("business_asset_id")
+                    .map_err(map_err)?),
             );
             merged.insert(
                 "session_status".into(),
@@ -589,7 +617,7 @@ impl PgStore {
         Ok(out)
     }
 
-    async fn fetch_flag_simple(pool: &PgPool, key: &str) -> Result<Option<Value>, StoreError> {
+    pub(super) async fn fetch_flag_simple(pool: &PgPool, key: &str) -> Result<Option<Value>, StoreError> {
         let row = sqlx::query("SELECT value FROM control_plane_flags WHERE key = $1")
             .bind(key)
             .fetch_optional(pool)

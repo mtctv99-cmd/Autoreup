@@ -37,6 +37,23 @@ impl PgStore {
         Ok((count, status))
     }
 
+    pub(super) async fn quarantine_slots(
+        tx: &mut Transaction<'_, Postgres>,
+        lease: Uuid,
+        fencing: i64,
+    ) -> Result<(), StoreError> {
+        sqlx::query(
+            "UPDATE nvenc_slots SET quarantined=true, quarantine_lease_id=lease_id, task_id=NULL, lease_id = NULL, fencing_token = NULL, \
+             worker_id = NULL, expires_at = NULL WHERE lease_id = $1 AND fencing_token = $2",
+        )
+        .bind(lease)
+        .bind(fencing)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_err)?;
+        Ok(())
+    }
+
     pub(super) async fn release_slots(
         tx: &mut Transaction<'_, Postgres>,
         lease: Uuid,
@@ -93,7 +110,7 @@ impl PgStore {
             let lease: Uuid = row.try_get("lease_id").map_err(map_err)?;
             let fencing: i64 = row.try_get("fencing_token").map_err(map_err)?;
             let stage = parse_stage(row.try_get("stage").map_err(map_err)?)?;
-            Self::release_slots(tx, lease, fencing).await?;
+            Self::quarantine_slots(tx, lease, fencing).await?;
             sqlx::query(
                 "UPDATE task_attempts SET status = 'expired', error_class = 'transient', \
                  error_code = 'lease_expired', finished_at = clock_timestamp() \

@@ -578,6 +578,15 @@ impl PgStore {
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
+        // Children are created in separate transactions, preserving the input positions.
+        let batch_start: i64 = if is_manual_urls {
+            sqlx::query_scalar("SELECT nextval('job_intake_seq') * 256")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_err)?
+        } else {
+            0
+        };
         tx.commit().await.map_err(map_err)?;
 
         let mut created_jobs = Vec::new();
@@ -600,7 +609,7 @@ impl PgStore {
                     source_url: ep_url.clone(),
                     title: format!("{name} - Tập {ep_num}"),
                     target_languages: target_languages.clone(),
-                    num_chunks: (num_chunks.max(1)) as u32,
+                    num_chunks: num_chunks as u32,
                     priority_boost: 0,
                     workflow_mode: Some(parsed_wf),
                     source_id: Some(id.clone()),
@@ -613,7 +622,8 @@ impl PgStore {
                     series_title_reuse,
                     intro_trim_seconds,
                 };
-                self.create(job_req, true).await?;
+                self.create_with_seq(job_req, true, Some(batch_start + idx as i64))
+                    .await?;
                 sqlx::query(
                     "INSERT INTO discovery_items \
                      (source_id, external_episode_id, episode_number, title, episode_url, subtitle_policy, status, job_id, payload) \

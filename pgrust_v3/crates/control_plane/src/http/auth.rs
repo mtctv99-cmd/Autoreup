@@ -74,7 +74,9 @@ pub(super) async fn authorize(
             )
                 .into_response();
         }
-        if worker != request.uri().path().starts_with("/internal/workers/") {
+        let shared_status = request.method() == axum::http::Method::GET
+            && request.uri().path() == "/api/v2/worker-pool/status";
+        if !shared_status && worker != request.uri().path().starts_with("/internal/workers/") {
             return StatusCode::FORBIDDEN.into_response();
         }
         request.headers_mut().remove(header::AUTHORIZATION);

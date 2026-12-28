@@ -1,0 +1,28 @@
+[Unit]
+Description=AutoReup workers
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/autoreup/artifacts /srv/autoreup/sources
+
+[Service]
+Type=simple
+User=autoreup-worker
+Group=autoreup
+UMask=0007
+WorkingDirectory=/opt/autoreup/pgrust_v3
+EnvironmentFile=/etc/autoreup/worker.env
+ExecStart=/usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/worker_manager.py
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/autoreup/artifacts /var/lib/autoreup-worker
+StateDirectory=autoreup-worker
+StateDirectoryMode=0700
+KillMode=mixed
+TimeoutStopSec=infinity
+
+[Install]
+WantedBy=multi-user.target

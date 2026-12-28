@@ -1,4 +1,4 @@
-//! Unified Doctor / Maintenance engine — **REPLACES AND INCLUDES legacy `recovery`**.
+//! Unified Doctor / Maintenance engine â€” **REPLACES AND INCLUDES legacy `recovery`**.
 //!
 //! There is no separate recovery service in `pgrust_v3`. Doctor owns all self-healing:
 //! expired lease reaping (`reaper.rs`), orphan GPU/NVENC slot cleanup, expired upload
@@ -23,7 +23,7 @@ impl PgStore {
 
         let orphan_gpu_slots: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM nvenc_slots s \
-             WHERE (s.expires_at IS NOT NULL AND s.expires_at <= now()) \
+             WHERE s.quarantined OR (s.expires_at IS NOT NULL AND s.expires_at <= now()) \
                 OR (s.lease_id IS NOT NULL AND NOT EXISTS ( \
                     SELECT 1 FROM stage_leases l WHERE l.lease_id = s.lease_id))",
         )
@@ -99,7 +99,7 @@ impl PgStore {
             .collect();
 
         let unknown_deliveries: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM delivery_items WHERE state = 'unknown'")
+            sqlx::query_scalar("SELECT count(*) FROM delivery_items WHERE state IN ('unknown','submitting')")
                 .fetch_one(&self.pool)
                 .await
                 .map_err(map_err)?;
@@ -122,7 +122,11 @@ impl PgStore {
             None
         };
 
-        let healthy = expired_leases == 0
+        let integrity = self.artifact_integrity(false).await?;
+        let healthy = integrity["status"] != "mount_mismatch"
+            && integrity["issues"].as_array().is_none_or(Vec::is_empty)
+            && unknown_deliveries == 0
+            && expired_leases == 0
             && orphan_gpu_slots == 0
             && expired_profile_leases == 0
             && orphan_attempts == 0
@@ -131,6 +135,7 @@ impl PgStore {
 
         Ok(json!({
             "healthy": healthy,
+            "artifact_integrity": integrity,
             "expired_leases": expired_leases,
             "orphan_gpu_slots": orphan_gpu_slots,
             "expired_profile_leases": expired_profile_leases,
@@ -145,7 +150,7 @@ impl PgStore {
 
     /// Unified idempotent self-healing cycle (replaces legacy fragmented recovery):
     /// 1. Reap expired task leases (delegates to `reap_expired_tx`).
-    /// 2. Release orphan/expired `nvenc_slots`.
+    /// 2. Quarantine orphan/expired `nvenc_slots`.
     /// 3. Sweep expired upload `profile_leases`.
     /// 4. Close orphan open `task_attempts`.
     /// 5. Rescue stuck non-terminal jobs with zero active tasks (`refresh_graph_job` or promote complete legacy jobs).
@@ -161,9 +166,8 @@ impl PgStore {
 
         let released_orphan_gpu_slots = sqlx::query(
             "UPDATE nvenc_slots s \
-             SET task_id = NULL, lease_id = NULL, fencing_token = NULL, worker_id = NULL, expires_at = NULL \
-             WHERE (s.expires_at IS NOT NULL AND s.expires_at <= now()) \
-                OR (s.lease_id IS NOT NULL AND NOT EXISTS ( \
+             SET quarantined=true, quarantine_lease_id=lease_id,task_id=NULL,lease_id=NULL,fencing_token=NULL,worker_id=NULL,expires_at=NULL
+             WHERE (s.lease_id IS NOT NULL AND NOT EXISTS ( \
                     SELECT 1 FROM stage_leases l WHERE l.lease_id = s.lease_id))",
         )
         .execute(&mut *tx)
@@ -210,8 +214,9 @@ impl PgStore {
         let mut rescued_jobs: Vec<String> = Vec::new();
         for (job_id, graph_v1, done_cnt, fail_cnt) in stuck_candidates {
             if graph_v1 {
-                Self::refresh_graph_job(&mut tx, &job_id).await?;
-                rescued_jobs.push(job_id);
+                if Self::refresh_graph_job(&mut tx, &job_id).await? {
+                    rescued_jobs.push(job_id);
+                }
             } else if done_cnt > 0 && fail_cnt == 0 {
                 let updated = sqlx::query(
                     "UPDATE jobs SET status = 'completed', remaining_chunks = 0, updated_at = now() \
@@ -242,7 +247,7 @@ impl PgStore {
             || closed_orphan_attempts > 0
             || !rescued_jobs.is_empty();
 
-        if record_audit || changed {
+        if changed {
             let action = AgentActionResult {
                 idempotency_key: format!("doctor-heal-{}", Uuid::new_v4().simple()),
                 action_type: "doctor_heal".into(),
@@ -257,6 +262,9 @@ impl PgStore {
         }
         tx.commit().await.map_err(map_err)?;
 
+        let integrity = if record_audit {
+            Some(self.artifact_integrity(true).await?)
+        } else { None };
         let gc_result = if gc_delete && self.artifact_root.is_some() {
             Some(
                 self.gc_artifacts_pg(ArtifactGcRequest {
@@ -270,6 +278,7 @@ impl PgStore {
         };
 
         let mut out = summary;
+        if let Some(integrity) = integrity { out["artifact_integrity"] = integrity; }
         out["gc_result"] = gc_result.map(|g| json!(g)).unwrap_or(Value::Null);
         Ok(out)
     }

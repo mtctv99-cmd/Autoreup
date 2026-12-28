@@ -1,4 +1,5 @@
-/target/
+target/
+/.linux-target/
 /.v2c/
 /vendor/pgrust-0.4-beta-linux-x86_64/
 __pycache__/

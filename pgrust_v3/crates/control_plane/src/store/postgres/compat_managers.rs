@@ -477,6 +477,8 @@ impl PgStore {
                 "zoom",
                 "remove_sub",
                 "remove_watermark",
+                "inpaint_engine",
+                "inpaint_regions",
                 "flip",
                 "tags",
                 "notes",

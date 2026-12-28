@@ -16,6 +16,7 @@ pub(super) struct Graph<'a> {
     pub title: &'a str,
     pub source_language: &'a str,
     pub chunks: u32,
+    pub auto_chunks: bool,
     pub lanes: &'a [String],
     pub mode: Option<WorkflowMode>,
     pub voice_id: Option<&'a str>,
@@ -63,6 +64,8 @@ enum Output<'a> {
     },
     SourceProbed {
         duration_ms: u64,
+        #[serde(default)]
+        boundaries_ms: Option<Vec<u64>>,
         path: &'a str,
         size_bytes: u64,
     },
@@ -85,6 +88,9 @@ enum Output<'a> {
     NoSpeech {},
     RenderedChunk {
         path: &'a str,
+        // Optional diagnostic report emitted by the real renderer. Never a storage key.
+        #[serde(default, rename = "cleanup")]
+        _cleanup: Option<serde_json::Map<String, Value>>,
     },
     Finalized {
         path: &'a str,
@@ -146,11 +152,17 @@ pub(super) fn validate_output(
             JobInit,
             Ok(Output::SourceProbed {
                 duration_ms,
+                boundaries_ms,
                 path,
                 size_bytes,
             }),
         ) => {
-            real && (u64::from(num_chunks)..=86_400_000).contains(&duration_ms)
+            real && match boundaries_ms {
+                Some(bounds) => payload["auto_chunks"] == true
+                    && domain::chunking::valid_automatic_boundaries(duration_ms, &bounds),
+                None => payload["auto_chunks"] != true
+                    && (u64::from(num_chunks)..=86_400_000).contains(&duration_ms),
+            }
                 && (1..=8 * 1024_u64.pow(3)).contains(&size_bytes)
                 && expected.as_deref() == Some(path)
         }
@@ -206,7 +218,7 @@ pub(super) fn validate_output(
             }
         }
         (Thumbnail, Ok(Output::Thumbnail { path })) => real && expected.as_deref() == Some(path),
-        (OverlayChunk, Ok(Output::RenderedChunk { path })) => expected.as_deref() == Some(path),
+        (OverlayChunk, Ok(Output::RenderedChunk { path, .. })) => expected.as_deref() == Some(path),
         (FinalConcat, Ok(Output::Finalized {
             path,
             full_series_path,
@@ -224,6 +236,20 @@ pub(super) fn validate_output(
         ));
     }
     Ok(())
+}
+
+/// Before automatic intake the API materialized an omitted count as 1.
+/// Replaying such an intake must reuse its original one-chunk graph.
+pub(super) fn matches_intake(stored: Option<&Value>, incoming: Option<&Value>) -> bool {
+    let (Some(stored), Some(incoming)) = (stored, incoming) else {
+        return false;
+    };
+    if stored["num_chunks"] == 1 && incoming["num_chunks"] == 0 {
+        let mut old_default = incoming.clone();
+        old_default["num_chunks"] = json!(1);
+        return &old_default == stored;
+    }
+    stored == incoming
 }
 
 pub(super) fn validate_intake(req: &CreateJobRequest) -> Result<(), StoreError> {
@@ -249,7 +275,8 @@ pub(super) fn validate_intake(req: &CreateJobRequest) -> Result<(), StoreError> 
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     };
     if !safe(&req.job_id, 100)
-        || !(1..=128).contains(&req.num_chunks)
+        || req.num_chunks > 128
+        || (req.num_chunks == 0 && req.workflow_mode.is_none())
         || req.target_languages.is_empty()
         || req.target_languages.len() > 8
         || req
@@ -282,7 +309,7 @@ pub(super) fn validate_intake(req: &CreateJobRequest) -> Result<(), StoreError> 
                 })))
     {
         return Err(StoreError::InvalidInput(
-            "v1 requires a portable relative MP4 path, 1–128 chunks and 1–8 distinct lanes".into(),
+            "v1 requires a portable relative MP4 path, 1–128 chunks (0 for automatic media) and 1–8 distinct lanes".into(),
         ));
     }
     Ok(())
@@ -336,6 +363,9 @@ impl Graph<'_> {
 
     fn source_payload(&self) -> Value {
         let mut payload = json!({"source_path": self.source, "num_chunks": self.chunks});
+        if self.auto_chunks {
+            payload["auto_chunks"] = json!(true);
+        }
         if let Some(mode) = self.mode {
             payload["workflow_mode"] = json!(mode);
         }
@@ -394,7 +424,12 @@ impl Graph<'_> {
     }
 
     fn window_from_probe(&self, tasks: &[Task], chunk: i32) -> Option<(u64, u64)> {
-        Some(self.window(self.probe(tasks)?.0, chunk))
+        let probe = tasks.iter().find(|t| t.stage == JobInit)?.output.as_ref()?;
+        if let Some(bounds) = probe["boundaries_ms"].as_array() {
+            let i = usize::try_from(chunk).ok()?;
+            return Some((bounds.get(i)?.as_u64()?, bounds.get(i + 1)?.as_u64()?));
+        }
+        Some(self.window(probe["duration_ms"].as_u64()?, chunk))
     }
 
     fn thumbnail(&self, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
@@ -578,8 +613,8 @@ impl Graph<'_> {
                 .find(|t| t.stage == Watermark)?
                 .output
                 .as_ref()?;
-            let (duration, source) = self.probe(tasks)?;
-            let (start, end) = self.window(duration, chunk);
+            let (_, source) = self.probe(tasks)?;
+            let (start, end) = self.window_from_probe(tasks, chunk)?;
             payload["source_artifact_path"] = json!(source);
             let (stage, owner) = self.caption_source(lane);
             let transcript = tasks
@@ -596,8 +631,8 @@ impl Graph<'_> {
                 .filter(|regions| !regions.is_empty())
             {
                 payload["blur_regions"] = json!(regions);
-                payload["watermark_engine"] = json!("boxblur");
             }
+            payload["watermark_engine"] = json!("auto");
         }
         Some(self.task(OverlayChunk, lane, Some(chunk), payload))
     }
@@ -626,6 +661,9 @@ impl Graph<'_> {
             let mut payload = json!({"inputs": inputs, "workflow_mode": mode,
                 "source_artifact_path": self.probe(tasks)?.1, "transcripts": transcripts,
                 "download_speed": self.download_speed(tasks)});
+            if let Some(bounds) = tasks.iter().find(|t| t.stage == JobInit)?.output.as_ref()?.get("boundaries_ms") {
+                payload["boundaries_ms"] = bounds.clone();
+            }
             if mode == WorkflowMode::TtsDubbed {
                 payload["dubbed_audio"] =
                     json!(self.ordered(Tts, lane, tasks, |task| task.output.as_ref())?);
@@ -653,21 +691,21 @@ impl Graph<'_> {
                 else {
                     return vec![];
                 };
-                vec![self.task(
-                    JobInit,
-                    "",
-                    None,
-                    json!({
-                        "source_artifact_path": downloaded,
-                        "workflow_mode": self.mode,
-                    }),
-                )]
+                let mut payload = json!({
+                    "source_artifact_path": downloaded,
+                    "workflow_mode": self.mode,
+                });
+                if self.auto_chunks {
+                    payload["auto_chunks"] = json!(true);
+                    payload["num_chunks"] = json!(self.chunks);
+                }
+                vec![self.task(JobInit, "", None, payload)]
             }
             JobInit if self.mode.is_some() => {
                 let mut out: Vec<_> = (0..self.chunks as i32)
                     .filter_map(|chunk| {
-                        let (duration, source) = self.probe(tasks)?;
-                        let (start, end) = self.window(duration, chunk);
+                        let (_, source) = self.probe(tasks)?;
+                        let (start, end) = self.window_from_probe(tasks, chunk)?;
                         Some(self.task(
                             AudioChunk,
                             "",
@@ -904,6 +942,7 @@ mod tests {
             title: "Remote test",
             source_language: "zh",
             chunks: 1,
+            auto_chunks: false,
             lanes: &lanes,
             mode: Some(WorkflowMode::SubtitleOnly),
             voice_id: None,
@@ -945,6 +984,7 @@ mod tests {
             title: "Local test",
             source_language: "zh",
             chunks: 1,
+            auto_chunks: false,
             lanes: &lanes,
             mode: Some(WorkflowMode::SubtitleOnly),
             voice_id: None,
@@ -1016,7 +1056,7 @@ mod tests {
         let next = graph.successors(Watermark, "", None, &render_tasks);
         assert_eq!(next.len(), 1);
         assert_eq!(next[0].stage, OverlayChunk);
-        assert_eq!(next[0].payload["watermark_engine"], "boxblur");
+        assert_eq!(next[0].payload["watermark_engine"], "auto");
         assert_eq!(next[0].payload["blur_regions"][0]["x"], 1);
     }
 
@@ -1029,6 +1069,7 @@ mod tests {
             title: "Phim thử",
             source_language: "zh",
             chunks: 2,
+            auto_chunks: false,
             lanes: &lanes,
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: None,
@@ -1127,6 +1168,7 @@ mod tests {
             title: "Voice",
             source_language: "zh",
             chunks: 1,
+            auto_chunks: false,
             lanes: &lanes,
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: Some("job-voice"),
@@ -1150,6 +1192,7 @@ mod tests {
             title: "Voice",
             source_language: "zh",
             chunks: 1,
+            auto_chunks: false,
             lanes: &single,
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: Some("job-voice"),
