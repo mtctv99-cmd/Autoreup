@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "ai_engines"
-version = "0.1.40"
+version = "0.1.41"
 dependencies = [
  "serde",
  "serde_json",
@@ -488,7 +488,7 @@ checksum = "6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f"
 
 [[package]]
 name = "inpaint_lama_bin"
-version = "0.1.40"
+version = "0.1.41"
 dependencies = [
  "ai_engines",
  "image",

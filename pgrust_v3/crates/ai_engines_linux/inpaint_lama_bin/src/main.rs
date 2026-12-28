@@ -1,5 +1,7 @@
 //! `Carve/LaMa-ONNX` (`lama_fp32.onnx`) 512x512 ROI inpainter using `ai_engines::inpaint`.
 
+mod fused;
+mod reuse;
 mod video;
 use std::path::Path;
 use std::time::Instant;
@@ -54,9 +56,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let context =
         args.len() == 6 || std::env::var("PGRUST_LAMA_CONTEXT_RESIZE").as_deref() == Ok("1");
-    let mut session = new_session(
+    let mut session = fused::Engine::new(
         &args[1],
         std::env::var("PGRUST_LAMA_GPU").as_deref() == Ok("1"),
+        false,
     )?;
     let (roi, infer_ms) = paint(
         &mut session,
@@ -66,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fh,
         Bbox { x0, y0, x1, y1 },
         context,
+        None,
     )?;
     let (rw, rh) = (roi.width, roi.height);
     image::RgbImage::from_raw(w, h, frame)
@@ -73,7 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .save(&args[4])?;
     println!(
         "{}",
-        serde_json::json!({"ok": true, "engine": "inpaint-lama", "infer_ms": (infer_ms * 10.0).round() / 10.0, "roi": roi, "context_requested":context,"resized": rw!=512 || rh!=512})
+        serde_json::json!({"ok": true, "engine": "inpaint-lama", "infer_ms": (infer_ms.unwrap_or_default() * 10.0).round() / 10.0, "roi": roi, "context_requested":context,"resized": rw!=512 || rh!=512})
     );
     Ok(())
 }
@@ -128,14 +132,15 @@ fn new_session(model: &str, gpu: bool) -> ResultBox<Session> {
     Ok(builder.commit_from_file(Path::new(model))?)
 }
 fn paint(
-    session: &mut Session,
+    session: &mut fused::Engine,
     frame: &mut [u8],
     full_mask: &[u8],
     fw: usize,
     fh: usize,
     target: Bbox,
     context: bool,
-) -> ResultBox<(ai_engines::inpaint::RoiCrop, f64)> {
+    mut cache: Option<(&mut Option<reuse::Anchor>, reuse::Stamp)>,
+) -> ResultBox<(ai_engines::inpaint::RoiCrop, Option<f64>)> {
     let Bbox { x0, y0, x1, y1 } = target;
     let roi = plan_lama_context(Bbox { x0, y0, x1, y1 }, fw, fh, context)?;
     let crop_rgb = crop_rgb_roi(frame, fw, fh, roi)?;
@@ -145,6 +150,18 @@ fn paint(
         crop_msk.extend_from_slice(&full_mask[s..s + roi.width]);
     }
 
+    // Limit memory on UHD and unusually wide subtitle boxes.
+    if roi.width * roi.height > 1024 * 1024 {
+        cache = None;
+    }
+    if let Some((slot, stamp)) = &mut cache {
+        if let Some(anchor) = slot.as_mut() {
+            if anchor.accepts(*stamp, roi, &crop_msk, &crop_rgb) {
+                composite_roi_back(frame, fw, fh, roi, &anchor.pred, &crop_msk)?;
+                return Ok((roi, None));
+            }
+        }
+    }
     let rw = roi.width as u32;
     let rh = roi.height as u32;
     let crop_rgb = image::RgbImage::from_raw(rw, rh, crop_rgb).ok_or("bad RGB crop")?;
@@ -152,6 +169,27 @@ fn paint(
         image::imageops::resize(&crop_rgb, 512, 512, image::imageops::FilterType::Triangle)
             .into_raw();
     let input_mask = model_mask(&crop_msk, roi.width, roi.height);
+    let (pred, infer_ms) = session.predict(&input_rgb, &input_mask)?;
+    let pred = image::RgbImage::from_raw(512, 512, pred).ok_or("bad prediction")?;
+    let pred =
+        image::imageops::resize(&pred, rw, rh, image::imageops::FilterType::CatmullRom).into_raw();
+    composite_roi_back(frame, fw, fh, roi, &pred, &crop_msk)?;
+    if let Some((slot, stamp)) = cache {
+        *slot = Some(reuse::Anchor::new(
+            stamp,
+            roi,
+            crop_msk,
+            crop_rgb.into_raw(),
+            pred,
+        ));
+    }
+    Ok((roi, Some(infer_ms)))
+}
+fn ort_predict(
+    session: &mut Session,
+    input_rgb: &[u8],
+    input_mask: &[u8],
+) -> ResultBox<(Vec<u8>, f64)> {
     let s = 512usize;
     let mut img_t = vec![0.0f32; 3 * s * s];
     let mut msk_t = vec![0.0f32; s * s];
@@ -184,9 +222,5 @@ fn paint(
         pred[i * 3 + 1] = (data[s * s + i] * scale).round().clamp(0.0, 255.0) as u8;
         pred[i * 3 + 2] = (data[2 * s * s + i] * scale).round().clamp(0.0, 255.0) as u8;
     }
-    let pred = image::RgbImage::from_raw(512, 512, pred).ok_or("bad prediction")?;
-    let pred =
-        image::imageops::resize(&pred, rw, rh, image::imageops::FilterType::CatmullRom).into_raw();
-    composite_roi_back(frame, fw, fh, roi, &pred, &crop_msk)?;
-    Ok((roi, infer_ms))
+    Ok((pred, infer_ms))
 }

@@ -1,3 +1,8 @@
+# AutoReup V2 0.1.41
+
+- Added an optional fused CUDA runner for video LaMa with ONNX Runtime fallback. Experimental G6 reuse stays off by default due to localized differences in testing. See deploy/README.md for activation and dependencies.
+- Upgrade the database to schema 20 for per-worker GPU inventory. Drain all workers before migrating.
+
 # AutoReup V2 0.1.40
 
 - Fixed watermark OCR on short or low-frame-rate videos when a successful FFmpeg seek produces no PNG near the end. OCR and voting now use only nonempty samples. If all regular seeks miss, the worker tries time zero once and reports a sampling failure if it still cannot obtain a frame.

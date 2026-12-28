@@ -1,10 +1,10 @@
-# AutoReup V2 0.1.40 on Linux x86-64
+# AutoReup V2 0.1.41 on Linux x86-64
 
 Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains six binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
 
 ## Controller
 
-1. Use a separate database and unprivileged service users. On WSL use ulimit -s 65536 for the bundled PgRust 0.4-beta engine. Apply migrations 0001 through 0019 in filename order on a clean DB with psql -X -v ON_ERROR_STOP=1. For upgrade, drain and stop all old workers and services, back up DB and artifacts together and apply only pending migrations. From schema 16 these are 0017, 0018 and 0019. Restore the previous binaries, matching DB and artifacts together to roll back.
+1. Use a separate database and unprivileged service users. On WSL use ulimit -s 65536 for the bundled PgRust 0.4-beta engine. Apply migrations 0001 through 0020 in filename order on a clean DB with psql -X -v ON_ERROR_STOP=1. For upgrade, drain and stop all old workers and services, back up DB and artifacts together and apply only pending migrations. From schema 16 these are 0017, 0018, 0019 and 0020. Restore the previous binaries, matching DB and artifacts together to roll back.
 2. Run sh pgrust_v3/deploy/provision.sh controller as root to install units without starting services. Set PGRUST_DATABASE_URL, unique 64-hex operator and worker tokens and the mount UUID in /etc/autoreup/controller.env. Keep these files root-only. Provide the same .pgrust-volume-id UUID marker on the verified shared artifact root, writable by the autoreup group. Mount original sources read-only. See pgrust_v3/docs/runbooks/operations.md for recovery requirements. Set PGRUST_ARTIFACT_VOLUME_ID to a real UUID or remove the entire line for legacy recovery-disabled mode.
 3. Start autoreup-controller and verify /api/v2/system/status. Serve fontend_v3/dist with index.html fallback behind an authenticated HTTPS frontend proxy. Keep metrics, operator endpoints and DB private. Enable one autoreup-discovery service on the controller after configuring the scanner and provider credentials. Leave autoreup-upload off unless testing its dry-run mode. No live publisher is configured.
 
@@ -13,6 +13,18 @@ Use an isolated host first. No credentials, user data, model weights or external
 Run sh pgrust_v3/deploy/provision.sh worker and fill /etc/autoreup/worker.env. Provide only a worker token and a unique stable PGRUST_NODE_ID. Use the same verified mounts and UID/GID permissions across hosts. For remote nodes configure the private HTTPS proxy from worker-proxy.conf.example, restrict its firewall, and require the volume UUID. Do not copy DB or operator credentials. Use python3 pgrust_v3/deploy/worker_manager.py --check with the worker environment exported as the worker account before starting autoreup-workers. Units assume /opt/autoreup and /srv/autoreup. Install providers outside /home.
 
 The Python supervisor starts two mixed Rust workers and one download worker by default. PGRUST_POOLS maps enabled roles to [minimum, initial, maximum]. Use equal bounds for fixed counts. Available roles are mixed, download, cpu, gpu, render or a specific media stage. Ensure coverage for the entire workflow. Dashboard desired counts only affect configured roles, clamp to local bounds, and prefer node overrides over global settings. Auto clears the fixed count. When PGRUST_AUTOSCALE=0 this returns to the initial count. With PGRUST_AUTOSCALE=1 keep one minimum worker for telemetry. Every 15 seconds the manager checks eligibility. It adds one after 60 seconds of runnable demand with host headroom, removes one after 300 seconds idle and enforces a 60 second cooldown. Maintenance and API outages suspend scaling. SIGTERM requests drain and waits for children. Allow long renders to finish before stopping storage or the controller.
+
+## Optional fused LaMa for GPU video
+
+Keep the complete pgrust_v3/crates/ai_engines_linux/inpaint_lama_bin/fused directory from the Linux archive. Use a private Python environment with Python 3.12, torch 2.8.0+cu128, Triton 3.4.0, NumPy 2.0.2, ONNX 1.24.0 and a writable local Triton cache. The tested ONNX installation uses ml_dtypes 0.7.0 and protobuf 7.37.1. These packages, the GPU runtime and the model are provisioned separately. Check the model digest in fused/README.md. No package upgrades run at startup.
+
+Keep the working CUDA ONNX Runtime configuration for fallback. Set PGRUST_LAMA_GPU=1 and PGRUST_LAMA_DEVICE=0 for the first visible device. Set both PGRUST_LAMA_PYTHON and PGRUST_LAMA_FUSED_RUNNER to absolute paths as shown in lama.env.example. The worker must inherit these values. Check the video report for fused_inferences and fused_fallback. Remove both path variables to return to ONNX Runtime only.
+
+For a queue-free smoke test, export the settings above and run the following command with a local, disposable video plan containing at least one masked region. Give the plan a fresh output path. Confirm the report shows nonzero fused_inferences and no fused_fallback. Inspect the repaired frames before starting workers.
+
+    "$PGRUST_LAMA_BIN" "$PGRUST_LAMA_MODEL" --video /absolute/path/to/smoke.json
+
+Leave PGRUST_LAMA_REUSE=off for production. The independent experimental g6 setting can reduce inference calls but introduced localized differences in the comparison clip. Review output frame by frame before opting in.
 
 ## Strict LaMa on a test node
 
@@ -35,7 +47,7 @@ Open Ubuntu with `wsl -d Ubuntu` from Windows. Copy the verified Linux archive i
     archive=autoreup-0.1.40-lama-cpu.tar.gz
     (cd "$private" && sha256sum -c "$archive.sha256")
     work=$(mktemp -d)
-    tar -xf autoreup-0.1.40-linux.tar.gz -C "$work"
+    tar -xf autoreup-0.1.41-linux.tar.gz -C "$work"
     mkdir "$work/lama"
     tar -xf "$private/$archive" -C "$work/lama"
     (cd "$work/lama" && sha256sum -c ../pgrust_v3/deploy/lama-cpu.sha256)

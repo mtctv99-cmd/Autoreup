@@ -1,6 +1,6 @@
-//! Stream a chunk through a single ONNX session. FFmpeg reads audio from the
+//! Stream a chunk through a persistent LaMa backend. FFmpeg reads audio from the
 //! same source interval independently; the raw pipe carries video only.
-use super::{new_session, paint, Bbox, ResultBox};
+use super::{fused::Engine, paint, reuse::Stamp, Bbox, ResultBox};
 use ai_engines::dialogue::OverlaySurvey;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
@@ -369,7 +369,15 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
         .map(|s| s.as_str().ok_or("bad encoder arg"))
         .collect::<Result<Vec<_>, _>>()?;
     let gpu = v["gpu"].as_bool().unwrap_or(false);
-    let mut session = new_session(model, gpu)?;
+    let mut session = Engine::new(model, gpu, true)?;
+    let reuse = std::env::var("PGRUST_LAMA_REUSE").as_deref() == Ok("g6");
+    let mut boundaries: Vec<u64> = cues.iter().flat_map(|&(a, b)| [a, b]).collect();
+    boundaries.sort_unstable();
+    // Keep a bounded number of independent, never shared region anchors.
+    let mut anchors: Vec<_> = (0..if reuse { regions.len().min(4) } else { 0 })
+        .map(|_| None)
+        .collect();
+    let mut reused = 0u64;
     let mut dec = Process(
         Command::new(ffmpeg)
             .args(common)
@@ -425,20 +433,39 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
         input.read_exact(&mut frame[1..])?;
         let t = start_ms.saturating_add((frames as f64 * 1000. / rate).round() as u64);
         let mut painted = [false; 2];
-        for r in &regions {
+        let cue = boundaries.partition_point(|&edge| edge <= t);
+        for (index, r) in regions.iter().enumerate() {
             if t < r.start || t >= r.end {
                 continue;
             }
             let fade = (r.sub && r.start == 0 && r.end == u64::MAX)
                 .then_some((history.as_mut_slice(), fade_frames));
             if let Some(b) = glyph_mask(&frame, &mut mask, w, h, r, Some(&survey), fade) {
-                let (_, ms) = paint(&mut session, &mut frame, &mask, w, h, b, true)?;
+                let cache = anchors.get_mut(index).map(|slot| {
+                    (
+                        slot,
+                        Stamp {
+                            frame: frames,
+                            cue,
+                            target: b,
+                        },
+                    )
+                });
+                let was_fallback = session.fallback;
+                let (_, ms) = paint(&mut session, &mut frame, &mask, w, h, b, true, cache)?;
                 for y in b.y0 as usize..b.y1 as usize {
                     mask[y * w + b.x0 as usize..y * w + b.x1 as usize].fill(0);
                 }
                 painted[r.sub as usize] = true;
-                calls += 1;
-                infer_ms += ms;
+                if !was_fallback && session.fallback {
+                    anchors.fill_with(|| None);
+                }
+                if let Some(ms) = ms {
+                    calls += 1;
+                    infer_ms += ms;
+                } else {
+                    reused += 1;
+                }
             }
         }
         for i in 0..2 {
@@ -456,7 +483,7 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
     }
     println!(
         "{}",
-        json!({"engine":"lama","survey":report,"context_resize":true,"gpu":gpu,"frames":frames,"logo_frames":counts[0],"subtitle_frames":counts[1],"inferences":calls,"infer_ms":infer_ms})
+        json!({"engine":"lama","survey":report,"context_resize":true,"gpu":gpu,"frames":frames,"logo_frames":counts[0],"subtitle_frames":counts[1],"inferences":calls,"infer_ms":infer_ms,"backend":session.backend(),"fused_inferences":session.fused_calls,"fused_fallback":session.fallback,"reuse_mode":if reuse {"g6"}else{"off"},"reused_regions":reused})
     );
     Ok(())
 }
