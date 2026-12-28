@@ -1,5 +1,16 @@
 # Frontend v3 Review and Integration Notes
 
+> **[TRẠNG THÁI TÀI LIỆU — CẬP NHẬT 2026-12-22]:** Tài liệu lịch sử dưới đây được giữ nguyên để tham chiếu, nhưng **nhiều thông tin cấu trúc, cổng chạy, CORS và trạng thái endpoint đã sai lệch (`docDrift`)** so với mã nguồn hiện tại:
+> - **Thư mục & cấu trúc:** Mã nguồn thực tế nằm tại `Autoreup/fontend_v3/src` (dùng `MonitorPage`, `Jobs/*`, `ShortFilmsPage`, `HunterPage`, `AnalyticsPage`, `Settings/*`, `SettingsHistoryPage`, `BrowserIdentitiesPage`, và vẫn còn file `Autoreup/fontend_v3/src/pages/LogsPage.tsx` chưa gắn route trong `App.tsx:27-46`); `DashboardPage.tsx`, `RenderStudioPage.tsx`, `Sidebar.tsx`, `render_profile_id` đã bị loại bỏ.
+> - **CORS & Cổng chạy:** `sever/api/app.py:347-353` đã cài `CORSMiddleware(allow_origins=["*"])`. `fontend_v3/vite.config.ts:4-20` chạy dev ở cổng `15173`, proxy `/api/v2/hunter` tới `127.0.0.1:18091` và `/api`, `/metrics`, `/ws` tới `localhost:18001` (thay cho `8001`/`5173`).
+> - **Auth storage:** `fontend_v3/src/lib/api.ts:111-117` và `realtime.ts:13` dùng `sessionStorage` với key `sever_api_key` (không phải `localStorage` `admin_api_key`).
+> - **Endpoints & Lỗi mới kiểm toán:** Phần lớn endpoint từng ghi là "legacy-only/disabled" đã được cài đặt ở `crud.py`, `api.py`, `short_films.py`; tuy nhiên tồn tại các lỗi nghiêm trọng mới như `JobDetailPage` lệch schema stage, `AnalyticsPage` đọc sai `/metrics`, `POST /api/v2/voices/test` vỡ contract, `GET /api/providers/` lộ `api_key` plaintext, và `MonitorPage` tạo bão truy vấn N+1 mỗi 8 giây.
+> - **Chỉ dẫn mới:** Xem bộ tài liệu chuẩn bị đại tu tại `sever/docs/overhaul/`:
+>   - `sever/docs/overhaul/00-OVERHAUL-MASTER-AUDIT.md`
+>   - `sever/docs/overhaul/01-RELATED-REPOS-ECOSYSTEM.md`
+>   - `sever/docs/overhaul/02-PGRUST-TARGET-ARCHITECTURE.md`
+>   - `sever/docs/overhaul/03-STRANGLER-MIGRATION-PLAN.md`
+
 This document describes the current `/media/reup/Data_sv/SVRV/sever/frontend_v3` application in detail so future coding work can continue without rediscovering the structure, API gaps, and configuration decisions.
 
 ## 1. Current status

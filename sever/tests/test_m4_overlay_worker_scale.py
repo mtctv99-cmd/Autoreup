@@ -46,6 +46,15 @@ from sever.workers.overlay_chunk_worker import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_subtitle_detection():
+    """Scale tests use fake media; keep OCR/ffprobe out of worker concurrency."""
+    detector = MagicMock()
+    detector.detect_segment_subtitles = AsyncMock(return_value=[])
+    with patch("sever.workers.overlay_chunk_worker.WatermarkVisionService", return_value=detector):
+        yield detector
+
+
 def _make_test_overlay_worker(
     redis: _FakeRedis,
     bb: BlackboardClient,
@@ -373,7 +382,7 @@ async def test_four_concurrent_overlay_workers_process_four_chunks(tmp_path: Pat
 
     # Verify all chunks were rendered to the exact expected files
     for i in range(num_chunks):
-        expected_file = output_dir / "overlay_chunks" / f"chunk_{i:04d}_vi.mp4"
+        expected_file = Path((await bb.get_chunk_fields(job_id, i))["overlay_chunk_path"])
         assert expected_file.exists(), f"Missing output chunk file: {expected_file}"
         assert expected_file.read_bytes().startswith(b"rendered-")
 
@@ -410,12 +419,14 @@ async def test_atomic_temp_file_creation_and_clean_replace(tmp_path: Path) -> No
     out_path = output_dir / "chunk_0001_vi.mp4"
     src_video = tmp_path / "src1.mp4"
     src_video.write_bytes(b"vid1")
+    tts_audio = tmp_path / "a.mp3"
+    tts_audio.write_bytes(b"tts-audio")
 
     stage_input = OverlayChunkInput(
         job_id="atomic_job",
         chunk_index=1,
         source_video=str(src_video),
-        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "a.mp3", "chunk_index": 1}],
+        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": str(tts_audio), "chunk_index": 1}],
         output_path=str(out_path),
         render_config={},
         duration_ms=2000.0,
@@ -444,12 +455,14 @@ async def test_temp_file_cleaned_up_on_render_failure(tmp_path: Path) -> None:
     out_path = output_dir / "chunk_0002_vi.mp4"
     src_video = tmp_path / "src2.mp4"
     src_video.write_bytes(b"vid2")
+    tts_audio = tmp_path / "a.mp3"
+    tts_audio.write_bytes(b"tts-audio")
 
     stage_input = OverlayChunkInput(
         job_id="fail_job",
         chunk_index=2,
         source_video=str(src_video),
-        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "a.mp3", "chunk_index": 2}],
+        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": str(tts_audio), "chunk_index": 2}],
         output_path=str(out_path),
         render_config={},
         duration_ms=2000.0,
@@ -614,8 +627,10 @@ async def test_multi_language_concurrent_overlay_rendering(tmp_path: Path) -> No
     await asyncio.gather(run_worker(w_vi), run_worker(w_en))
 
     # Verify both outputs exist independently
-    file_vi = output_dir / "overlay_chunks" / "chunk_0000_vi.mp4"
-    file_en = output_dir / "overlay_chunks" / "chunk_0000_en.mp4"
+    fields = await bb.get_chunk_fields(job_id, 0)
+    file_vi = Path(fields["overlay_chunk_path"])
+    file_en = Path(fields["overlay_chunk_path:en"])
+    assert file_vi != file_en
     assert file_vi.exists()
     assert file_en.exists()
 

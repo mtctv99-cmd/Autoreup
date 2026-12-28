@@ -38,7 +38,7 @@ from sever.services.upload_schedule import (
 )
 from sever.telemetry.client import track
 from sever.upload_queue import quota_budget
-from sever.upload_queue.facebook_uploader import FacebookManifestUploader
+from sever.upload_queue.facebook_uploader import FACEBOOK_SCHEDULE_VERIFY_FAILED, FacebookManifestUploader
 from sever.upload_queue.tiktok_uploader import TikTokManifestUploader
 from sever.upload_queue.youtube_api_uploader import YouTubeApiUploader
 
@@ -1408,6 +1408,26 @@ class UploadQueueWorker(WorkerRuntimeBase):
             retry_count = int(manifest.get("upload_retry_count", 0))
         except (TypeError, ValueError):
             retry_count = 0
+        upload_result = manifest.get("upload_result")
+        schedule_failure = (
+            str(manifest.get("platform") or "").lower() == "facebook"
+            and isinstance(upload_result, dict)
+            and upload_result.get("error_code") == FACEBOOK_SCHEDULE_VERIFY_FAILED
+        )
+        if schedule_failure:
+            if _manifest_flag_true(manifest, "no_auto_retry") or upload_result.get("no_auto_retry"):
+                return False
+            try:
+                attempts = int(manifest.get("facebook_schedule_failures") or 1)
+            except (TypeError, ValueError):
+                attempts = 3
+            now = datetime.now(tz=timezone.utc)
+            retry_at = now + timedelta(seconds=180 * min(attempts, 2))
+            slot = _parse_datetime(manifest.get("scheduled_time"))
+            if attempts >= 3 or slot is None or slot <= retry_at + timedelta(minutes=25):
+                manifest.update(no_auto_retry="true", upload_review_reason=FACEBOOK_SCHEDULE_VERIFY_FAILED)
+                (entry_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                return False
         manifest["last_error"] = manifest.get("last_error", "auto-retry from failed")
         pending_dir = self._move_or_rename_conflict(entry_dir, "pending")
         if pending_dir is None:
@@ -1415,7 +1435,11 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifest = self._resolve_entry_manifest_video_path(pending_dir, self._read_manifest(pending_dir))
         manifest["status"] = "pending"
         manifest["upload_retry_count"] = str(retry_count + 1)
-        self._defer_recovered_entry(pending_dir, manifest, taken_slots)
+        if schedule_failure:
+            manifest["next_attempt_at"] = retry_at.isoformat()
+            (pending_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        else:
+            self._defer_recovered_entry(pending_dir, manifest, taken_slots)
         return True
 
     def _shift_same_channel_pending(
@@ -1539,6 +1563,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
         if not series_key or episode_number is None:
             return False
 
+        manual_series = False
+        job_fields = {}
+        if series_key.startswith("sf-") and manifest.get("job_id"):
+            job_fields = await self._blackboard.get_job_fields(str(manifest["job_id"]))
+            manual_series = job_fields.get("manual_short_film") == "true"
+
         # Build current manifest dicts fresh from disk (not stale snapshot).
         current_dirs = self._active_entry_dirs()
         manifests = [(d, self._read_manifest(d)) for d in current_dirs if (d / "manifest.json").is_file()]
@@ -1558,7 +1588,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             if other_episode is None or other_episode >= episode_number:
                 continue
             if other_dir.parent.name != "done":
-                if other_dir.parent.name == "failed" and _manifest_flag_true(other, "retry_exhausted"):
+                if not manual_series and other_dir.parent.name == "failed" and _manifest_flag_true(other, "retry_exhausted"):
                     continue
                 return True
 
@@ -1567,7 +1597,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # or has an explicit series_key (not a loose source_id fallback like a playlist collection).
         content_type = str(manifest.get("content_type") or "").lower()
         if not content_type and manifest.get("job_id"):
-            job_fields = await self._blackboard.get_job_fields(str(manifest.get("job_id")))
+            job_fields = job_fields or await self._blackboard.get_job_fields(str(manifest["job_id"]))
             if job_fields:
                 content_type = str(job_fields.get("content_type") or "").lower()
         is_known_series_prefix = series_key.startswith(
@@ -1590,6 +1620,18 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 for raw_job_id in earlier:
                     job_id = raw_job_id.decode() if isinstance(raw_job_id, bytes) else str(raw_job_id)
                     job_data = await self._blackboard.get_job_fields(job_id)
+                    if manual_series:
+                        if any(
+                            path.parent.name == "done"
+                            and str(other.get("job_id") or "") == job_id
+                            and str(other.get("channel_id") or "") == channel_id
+                            for path, other in manifests
+                        ):
+                            continue
+                        channel_field = re.sub(r"[^a-zA-Z0-9_-]", "_", channel_id)
+                        if job_data.get(f"upload_state:{channel_field}") in {"done", "uploaded"}:
+                            continue
+                        return True
                     if not job_data:
                         await self._redis.zrem(zkey, job_id)
                         logger.warning(
@@ -1760,6 +1802,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                         return True
         except Exception:
             logger.debug("_has_unready_earlier_manifest: ZSET check failed", exc_info=True)
+            return manual_series
 
         return False
 
@@ -2185,6 +2228,14 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifest["uploaded_at" if _result_is_success(result) else "failed_at"] = datetime.now(tz=timezone.utc).isoformat()
         if not _result_is_success(result):
             manifest["last_error"] = str(result.get("error") or result.get("message") or "Upload failed")
+        if result.get("error_code") == FACEBOOK_SCHEDULE_VERIFY_FAILED:
+            try:
+                attempts = int(manifest.get("facebook_schedule_failures") or 0) + 1
+            except (TypeError, ValueError):
+                attempts = 3
+            manifest["facebook_schedule_failures"] = attempts
+            if attempts >= 3:
+                manifest.update(no_auto_retry="true", upload_review_reason=FACEBOOK_SCHEDULE_VERIFY_FAILED)
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _job_manifest_upload_summary(

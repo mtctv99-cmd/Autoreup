@@ -181,3 +181,11 @@ async def test_iqiyi_links_resolve_to_one_album_identity_in_watcher(
 
     assert ids == {SERIES_ID}
     assert all("8938233232180200" not in item for item in ids)
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_policy_targets(monkeypatch):
+    from sever.services import subtitle_policy
+    async def lookup(channel):
+        return {"platform": "youtube" if str(channel).startswith("yt") else "tiktok"}
+    monkeypatch.setattr(subtitle_policy, "get_upload_target", lookup)

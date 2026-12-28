@@ -21,10 +21,13 @@ from sever.core.contracts import (
     missing_final_concat_languages,
     missing_publish_languages,
 )
-from sever.core.enums import JobStatus
+from sever.core.enums import JobStatus, StageState
 from sever.core.keys import lang_field
 from sever.core.language_routing import route_missing_language_finals
-from sever.core.stage_readiness import build_queue_payload_for_stage
+from sever.core.stage_readiness import (
+    build_queue_payload_for_stage,
+    check_stage_readiness,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +147,67 @@ async def _enqueue(blackboard, queue_name: str, payload: dict[str, Any]) -> Any:
     return await blackboard.enqueue_stage_item(stage, payload)
 
 
+async def _enqueue_ready_publishes(
+    blackboard,
+    job_id: str,
+    languages: list[str],
+) -> bool:
+    """Admit only lanes whose own final DONE/file readiness is current."""
+    queued = False
+    for language in languages:
+        readiness_stage = "publish" if language == "vi" else f"publish:{language}"
+        readiness = await check_stage_readiness(
+            blackboard,
+            job_id,
+            readiness_stage,
+        )
+        if not readiness.ready:
+            continue
+        # Readiness may have taken a hold; do not mutate state or enqueue after it.
+        if not await _parent_allows_recovery(blackboard, job_id):
+            return queued
+        current = await blackboard.get_job_fields(job_id)
+        if not current or current.get("recovery_terminal") == "true":
+            return queued
+        publish_state = current.get(lang_field("publish_state", language)) or ""
+        if publish_state not in (
+            "",
+            StageState.PENDING.value,
+            StageState.FAILED.value,
+            StageState.RETRY_SCHEDULED.value,
+        ):
+            continue
+        final_state_field = lang_field("final_concat_state", language)
+        final_path_field = lang_field("final_video_path", language)
+        final_path = current.get(final_path_field) or ""
+        if (
+            current.get(final_state_field) != StageState.DONE.value
+            or not final_path
+            or not Path(final_path).is_file()
+        ):
+            continue
+        payload = build_queue_payload_for_stage(
+            "publish",
+            job_id=job_id,
+            language=language,
+        )
+        # State, prerequisites and lease exclusion share the queue commit; a
+        # worker claiming immediately afterwards must keep its RUNNING/DONE.
+        if await blackboard.schedule_stage_recovery(
+            job_id,
+            readiness_stage,
+            StageState(publish_state) if publish_state else None,
+            payload=payload,
+            expected_fields={
+                final_state_field: StageState.DONE.value,
+                final_path_field: final_path,
+            },
+            automatic_parent=True,
+        ):
+            queued = True
+    return queued
+
+
 async def _reconcile_running(
     blackboard,
     job_id: str,
@@ -176,43 +240,29 @@ async def _reconcile_running(
         job_fields.get(f"{stage}_state") == "done"
         for stage in ("metadata", "download", "watermark", "audio_chunk", "translate")
     )
-    if missing_final and not prerequisites_done:
-        # Re-added to the active set; the normal recovery classifier owns the
-        # missing upstream stage.
-        return "reactivated"
-
+    routed_missing_final = False
     if missing_final:
         num_chunks = int(job_fields.get("num_chunks") or 0)
-        if num_chunks <= 0:
-            return "reactivated"
-        await route_missing_language_finals(
-            blackboard,
-            lambda queue_name, payload: _enqueue(blackboard, queue_name, payload),
-            job_id,
-            num_chunks,
-            missing_final,
-        )
-        return "requeued"
+        if prerequisites_done and num_chunks > 0:
+            await route_missing_language_finals(
+                blackboard,
+                lambda queue_name, payload: _enqueue(blackboard, queue_name, payload),
+                job_id,
+                num_chunks,
+                missing_final,
+            )
+            routed_missing_final = True
 
-    if not await _parent_allows_recovery(blackboard, job_id):
-        return "skipped"
-    await blackboard.set_job_fields(
+    queued_publish = await _enqueue_ready_publishes(
+        blackboard,
         job_id,
-        {
-            lang_field("publish_state", language): "retry_scheduled"
-            for language in missing_publish
-        },
+        missing_publish,
     )
-    for language in missing_publish:
-        if not await _parent_allows_recovery(blackboard, job_id):
-            return "skipped"
-        await blackboard.enqueue_stage_item(
-            "publish",
-            build_queue_payload_for_stage(
-                "publish", job_id=job_id, language=language
-            ),
-        )
-    return "requeued"
+    if routed_missing_final or queued_publish:
+        return "requeued"
+    if missing_final:
+        return "reactivated"
+    return "skipped"
 
 
 async def _reconcile_upload(
@@ -267,25 +317,13 @@ async def _reconcile_upload(
                 num_chunks,
                 missing_final,
             )
-    if missing_publish:
-        if not await _parent_allows_recovery(blackboard, job_id):
-            return "skipped"
-        await blackboard.set_job_fields(
-            job_id,
-            {
-                lang_field("publish_state", language): "retry_scheduled"
-                for language in missing_publish
-            },
-        )
-        for language in missing_publish:
-            if not await _parent_allows_recovery(blackboard, job_id):
-                return "skipped"
-            await blackboard.enqueue_stage_item(
-                "publish",
-                build_queue_payload_for_stage(
-                    "publish", job_id=job_id, language=language
-                ),
-            )
+    queued_publish = await _enqueue_ready_publishes(
+        blackboard,
+        job_id,
+        missing_publish,
+    )
+    if queued_publish or (missing_final and int(job_fields.get("num_chunks") or 0) > 0):
+        return "requeued"
     return "requeued"
 
 

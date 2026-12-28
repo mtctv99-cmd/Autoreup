@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import math
 import logging
 import os
 from dataclasses import dataclass
@@ -154,11 +155,13 @@ _DEFAULT_RENDER_CONFIG: dict[str, Any] = {
     },
     "lip_sync": {"enabled": False},
     "workflow": {"mode": "tts_dubbed"},
-    "final_speed": 1.15,
+    "final_speed": 1.0,
     "final_speed_reference": "original",
     "render_engine": "legacy_concat",
     "overlay": {
-        "max_atempo": 1.25,
+        "max_atempo": 1.4,
+        "max_video_stretch": 1.5,
+        "lenient_fit": True,
         "min_gap_keep_ms": 100,
         "mute_original_in_speech": True,
     },
@@ -428,14 +431,16 @@ def reset_voice_engine_cache() -> None:
 
 
 def normalize_speed_config(config: dict[str, Any]) -> dict[str, Any]:
-    """Upgrade historical default multipliers once, without changing saved data."""
+    """Normalize speed config against the original source speed (default 1.0x)."""
     result = copy.deepcopy(config)
-    if result.get("final_speed_reference") != "original":
-        try:
-            if float(result.get("final_speed", 1.15)) in (1.0, 1.05):
-                result["final_speed"] = 1.15
-        except (TypeError, ValueError):
-            pass
+    raw = result.get("final_speed")
+    try:
+        speed = float(raw) if raw is not None else 1.0
+    except (TypeError, ValueError):
+        speed = 1.0
+    if not math.isfinite(speed) or speed <= 0:
+        speed = 1.0
+    result["final_speed"] = speed
     result["final_speed_reference"] = "original"
     return result
 

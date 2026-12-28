@@ -6,7 +6,9 @@ import pytest
 
 from sever.core.enums import JobStatus, StageState
 from sever.core.keys import chunk_key, job_key, queue_key, segment_key
+from sever.core.stage_readiness import StageReadiness
 from sever.recovery.models import QueueState
+from sever.startup import resume as resume_module
 from sever.startup.resume import _mark_resumed_segment, startup_resume
 from sever.tests.test_blackboard import _FakeRedis
 
@@ -101,9 +103,12 @@ async def test_startup_resume_concurrent_caller_skipped_by_lock() -> None:
     assert result2["resumed_items"] == 0
 
 @pytest.mark.asyncio
-async def test_startup_resume_requeues_chunk_scope_stage() -> None:
+@pytest.mark.parametrize("target_languages", [["vi"], ["en", "vi"]], ids=["vi", "en-first"])
+async def test_startup_resume_requeues_chunk_scope_stage(target_languages) -> None:
     redis = _FakeRedis()
-    await redis.hset(job_key("job-1"), mapping={"status": "running"})
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "running", "target_languages": json.dumps(target_languages),
+    })
     key = chunk_key("job-1", 0)
     await redis.hset(key, mapping={"stt_state": "running"})
 
@@ -112,6 +117,7 @@ async def test_startup_resume_requeues_chunk_scope_stage() -> None:
 
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
     assert (await redis.hget(key, "stt_state")).decode() == "retry_scheduled"
+    assert await redis.hget(key, "stt_state:en") is None
     assert (await redis.hget(key, "queue_state")).decode() == QueueState.QUEUED.value
     assert await redis.llen(queue_key("stt")) == 0
     queued = [item.decode() for item in await redis.lrange(queue_key("download"), 0, -1)]
@@ -137,7 +143,8 @@ async def test_startup_resume_requeues_segment_scope_stage() -> None:
 
 
 @pytest.mark.asyncio
-async def test_startup_resume_download_running_with_existing_video_queues_watermark(tmp_path) -> None:
+@pytest.mark.parametrize("target_languages", [["vi"], ["en", "vi"]], ids=["vi", "en-first"])
+async def test_startup_resume_download_running_with_existing_video_queues_watermark(tmp_path, target_languages) -> None:
     redis = _FakeRedis()
     key = job_key("job-1")
     video_path = tmp_path / "source.mp4"
@@ -146,6 +153,7 @@ async def test_startup_resume_download_running_with_existing_video_queues_waterm
         key,
         mapping={
             "status": JobStatus.RUNNING.value,
+            "target_languages": json.dumps(target_languages),
             "download_state": StageState.RUNNING.value,
             "video_path": str(video_path),
         },
@@ -156,19 +164,22 @@ async def test_startup_resume_download_running_with_existing_video_queues_waterm
 
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
     assert (await redis.hget(key, "download_state")).decode() == StageState.RETRY_SCHEDULED.value
+    assert await redis.hget(key, "download_state:en") is None
     assert await redis.llen(queue_key("download")) == 0
     queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("watermark"), 0, -1)]
     assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
 
 
 @pytest.mark.asyncio
-async def test_startup_resume_download_running_missing_video_queues_download(tmp_path) -> None:
+@pytest.mark.parametrize("target_languages", [["vi"], ["en", "vi"]], ids=["vi", "en-first"])
+async def test_startup_resume_download_running_missing_video_queues_download(tmp_path, target_languages) -> None:
     redis = _FakeRedis()
     key = job_key("job-1")
     await redis.hset(
         key,
         mapping={
             "status": JobStatus.RUNNING.value,
+            "target_languages": json.dumps(target_languages),
             "download_state": StageState.RUNNING.value,
             "video_path": str(tmp_path / "missing.mp4"),
         },
@@ -178,19 +189,26 @@ async def test_startup_resume_download_running_missing_video_queues_download(tmp
     result = await startup_resume(redis, event_emitter=None)
 
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
+    assert (await redis.hget(key, "download_state")).decode() == StageState.RETRY_SCHEDULED.value
+    assert await redis.hget(key, "download_state:en") is None
     assert await redis.llen(queue_key("audio_chunk")) == 0
     queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("download"), 0, -1)]
     assert queued == [{"job_id": "job-1", "item_id": "job-1"}]
 
 
 @pytest.mark.asyncio
-async def test_startup_resume_chunk_running_with_existing_video_requeues_watermark(tmp_path) -> None:
+@pytest.mark.parametrize("target_languages", [["vi"], ["en", "vi"]], ids=["vi", "en-first"])
+async def test_startup_resume_chunk_running_with_existing_video_requeues_watermark(tmp_path, target_languages) -> None:
     redis = _FakeRedis()
     video_path = tmp_path / "source.mp4"
     video_path.write_bytes(b"video")
     await redis.hset(
         job_key("job-1"),
-        mapping={"status": JobStatus.RUNNING.value, "video_path": str(video_path)},
+        mapping={
+            "status": JobStatus.RUNNING.value,
+            "video_path": str(video_path),
+            "target_languages": json.dumps(target_languages),
+        },
     )
     key = chunk_key("job-1", 0)
     await redis.hset(key, mapping={"stt_state": StageState.RUNNING.value})
@@ -200,6 +218,7 @@ async def test_startup_resume_chunk_running_with_existing_video_requeues_waterma
 
     assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
     assert (await redis.hget(key, "stt_state")).decode() == StageState.RETRY_SCHEDULED.value
+    assert await redis.hget(key, "stt_state:en") is None
     assert await redis.llen(queue_key("stt")) == 1
     queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("stt"), 0, -1)]
     assert queued == [{"job_id": "job-1", "chunk_index": 0, "item_id": "job:job-1:chunk:0"}]
@@ -422,3 +441,175 @@ async def test_startup_resume_heals_corrupt_done_status_and_skips_resume() -> No
     assert result == {"resumed_items": 0, "failed_items": 0, "skipped_orphan_items": 1}
     assert (await redis.hget(key, "status")).decode() == JobStatus.READY_FOR_UPLOAD.value
     assert not await redis.sismember("jobs:active", "job-corrupt")
+
+
+@pytest.mark.asyncio
+async def test_startup_parked_job_does_not_enqueue_without_pipeline_slot() -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "running", "download_state": "running", "pipeline_slot_released": "true",
+    })
+    assert not await resume_module._resume_job(redis, job_key("job-1"), "download", "job-1", "job-1", None)
+    assert not await redis.llen(queue_key("download"))
+    assert await redis.hget(job_key("job-1"), "download_state") == b"running"
+
+
+@pytest.mark.asyncio
+async def test_startup_publish_uses_first_configured_language_and_canonical_identity(tmp_path) -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    vi_path = tmp_path / "vi.mp4"
+    en_path = tmp_path / "en.mp4"
+    vi_path.write_bytes(b"v" * 200_000)
+    en_path.write_bytes(b"e" * 200_000)
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "running",
+        "target_languages": json.dumps(["en", "vi"]),
+        "final_concat_state": "done",
+        "final_video_path": str(vi_path),
+        "final_concat_state:en": "done",
+        "final_video_path:en": str(en_path),
+        "publish_state": "done",
+        "publish_state:en": "running",
+    })
+
+    assert await resume_module._resume_job(
+        redis, job_key("job-1"), "publish", "job-1", "stale-id", None
+    ) is True
+
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("publish"), 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1:en", "language": "en"}]
+    assert (await redis.hget(job_key("job-1"), "publish_state:en")).decode() == "retry_scheduled"
+    assert (await redis.hget(job_key("job-1"), "publish_state")).decode() == "done"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["final_concat", "publish"])
+@pytest.mark.parametrize("language,other_language", [("en", "vi"), ("vi", "en")])
+@pytest.mark.parametrize("error_code", [None, "ArtifactMissing"], ids=["interrupted", "rollback"])
+async def test_startup_resume_classifies_active_language_lane(
+    tmp_path, stage, language, other_language, error_code
+) -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    fields = {
+        "status": "running",
+        "target_languages": json.dumps([other_language, language]),
+    }
+    for lane in (language, other_language):
+        suffix = "" if lane == "vi" else f":{lane}"
+        final_path = tmp_path / f"final-{lane}.mp4"
+        final_path.write_bytes(b"v" * 200_000)
+        fields.update({
+            f"final_concat_state{suffix}": "done",
+            f"final_video_path{suffix}": str(final_path),
+            f"publish_state{suffix}": "done",
+        })
+    suffix = "" if language == "vi" else f":{language}"
+    fields[f"{stage}_state{suffix}"] = "failed" if error_code else "running"
+    if stage == "final_concat":
+        fields[f"publish_state{suffix}"] = "pending"
+    if error_code:
+        fields["error_code"] = error_code
+    await redis.hset(job_key("job-1"), mapping=fields)
+
+    result = await startup_resume(redis, event_emitter=None)
+
+    assert result == {"resumed_items": 1, "failed_items": 0, "skipped_orphan_items": 0}
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key(stage), 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": f"job-1:{language}", "language": language}]
+    other_suffix = "" if other_language == "vi" else f":{other_language}"
+    assert (await redis.hget(job_key("job-1"), f"{stage}_state{suffix}")).decode() == "retry_scheduled"
+    assert (await redis.hget(job_key("job-1"), f"{stage}_state{other_suffix}")).decode() == "done"
+    other_stage = "publish" if stage == "final_concat" else "final_concat"
+    assert await redis.llen(queue_key(other_stage)) == 0
+
+
+@pytest.mark.asyncio
+async def test_startup_does_not_publish_language_with_file_but_without_own_final_done(tmp_path) -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    vi_path = tmp_path / "vi-ready.mp4"
+    en_path = tmp_path / "en-unconfirmed.mp4"
+    vi_path.write_bytes(b"v" * 200_000)
+    en_path.write_bytes(b"e" * 200_000)
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "running",
+        "target_languages": json.dumps(["en", "vi"]),
+        "final_concat_state": "done",
+        "final_video_path": str(vi_path),
+        "final_video_path:en": str(en_path),
+        "publish_state:en": "running",
+    })
+
+    assert await resume_module._resume_job(
+        redis, job_key("job-1"), "publish", "job-1", "job-1", None
+    ) is True
+    assert await redis.llen(queue_key("publish")) == 0
+    concat = [json.loads(item.decode()) for item in await redis.lrange(queue_key("final_concat"), 0, -1)]
+    assert concat == [{"job_id": "job-1", "item_id": "job-1:en", "language": "en"}]
+
+
+@pytest.mark.asyncio
+async def test_startup_publish_rechecks_hold_after_readiness(tmp_path, monkeypatch) -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    final_path = tmp_path / "final-en.mp4"
+    final_path.write_bytes(b"e" * 200_000)
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "running",
+        "target_languages": json.dumps(["en"]),
+        "final_concat_state:en": "done",
+        "final_video_path:en": str(final_path),
+        "publish_state:en": "running",
+    })
+    readiness_stages = []
+
+    async def hold_after_ready(blackboard, job_id, stage):
+        readiness_stages.append(stage)
+        await redis.hset(job_key(job_id), "recovery_terminal", "true")
+        return StageReadiness(True)
+
+    monkeypatch.setattr(resume_module, "check_stage_readiness", hold_after_ready)
+    assert await resume_module._resume_job(
+        redis, job_key("job-1"), "publish", "job-1", "job-1", None
+    ) is False
+    assert readiness_stages == ["publish:en"]
+    assert await redis.llen(queue_key("publish")) == 0
+    assert (await redis.hget(job_key("job-1"), "publish_state:en")).decode() == "running"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", ["chunk", "segment"])
+async def test_startup_redirect_to_publish_uses_job_payload_after_granular_resume(tmp_path, scope) -> None:
+    redis = _FakeRedis()
+    await _register_job(redis)
+    final_path = tmp_path / "final-en.mp4"
+    final_path.write_bytes(b"e" * 200_000)
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "running",
+        "target_languages": json.dumps(["en"]),
+        "final_concat_state:en": "done",
+        "final_video_path:en": str(final_path),
+    })
+    if scope == "chunk":
+        key = chunk_key("job-1", 0)
+        state_field = "stt_state"
+        await redis.hset(key, mapping={state_field: "running"})
+        resumed = await resume_module._resume_chunk(
+            redis, key, "stt", "job-1", 0, "stale-chunk", None
+        )
+        assert await redis.hget(key, "stt_state:en") is None
+    else:
+        key = segment_key("job-1", 0, 1)
+        state_field = "tts_state:en"
+        await redis.hset(key, mapping={state_field: "running"})
+        resumed = await resume_module._resume_segment(
+            redis, key, "tts", "job-1", 0, 1, "stale-segment", None
+        )
+
+    assert resumed is True
+    assert (await redis.hget(key, state_field)).decode() == "retry_scheduled"
+    queued = [json.loads(item.decode()) for item in await redis.lrange(queue_key("publish"), 0, -1)]
+    assert queued == [{"job_id": "job-1", "item_id": "job-1:en", "language": "en"}]

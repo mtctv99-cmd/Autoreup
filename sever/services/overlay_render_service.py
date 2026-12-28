@@ -42,10 +42,6 @@ def _classify_overlay_error(exc: BaseException) -> str:
     message = str(exc).lower()
     if isinstance(exc, TimeoutError) or "timed out" in message or "timeout" in message:
         return "ffmpeg_timeout"
-    if "cannot fit" in message or "tempo" in message or "shortage_ms" in message:
-        return "tempo_unfit"
-    if "nvenc capacity" in message or "no capable" in message or "no nvenc" in message:
-        return "nvenc_capacity"
     if (
         "openencodesessionex" in message
         or "hardware encoder failed" in message
@@ -53,8 +49,12 @@ def _classify_overlay_error(exc: BaseException) -> str:
         or "error while opening encoder" in message
     ):
         return "nvenc_session"
+    if "nvenc capacity" in message or "no capable" in message or "no nvenc" in message:
+        return "nvenc_capacity"
     if "out of memory" in message or "outofmemory" in message or "cuda" in message:
         return "nvenc_session"
+    if "cannot fit" in message or "tempo_unfit" in message or "shortage_ms" in message:
+        return "tempo_unfit"
     if "sticker" in message or "boxblur" in message or "region" in message:
         return "render_config"
     if "missing" in message or "not found" in message or "no such file" in message:
@@ -1704,21 +1704,17 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             audio_bitrate = str(encoder_conf.get("audio_bitrate") or "192k")
             fps = int(round(float(encoder_conf.get("fps") or 30)))
 
-            from sever.core.hwaccel import get_nvenc_candidate_gpus, pick_best_nvenc_gpu
+            from sever.config.static import get_render_gpu
+            from sever.core.hwaccel import get_nvenc_candidate_gpus
 
             hw = getattr(self._ffmpeg, "hwaccel", None) or HWAccelConfig.cpu()
-            if hw.use_gpu and "nvenc" in hw.encoder:
-                # Let FFmpegRunner own NVENC slot reservation/failover. Each
-                # attempt writes to a unique temporary path; only publish a
-                # verified output after encoding succeeds.
+            if hw.use_gpu and "nvenc" in hw.encoder and get_render_gpu() != "auto":
+                # Explicit pin: honor configured GPU(s) only.
                 gpu_candidates = get_nvenc_candidate_gpus()
-                primary = pick_best_nvenc_gpu()
-                if primary in gpu_candidates:
-                    gpu_candidates = [primary] + [g for g in gpu_candidates if g != primary]
-                # Respect configured pins. An empty auto-selection can still use
-                # FFmpegRunner's CPU fallback policy; never bypass that policy.
                 encoders = [(hw, gpu) for gpu in gpu_candidates] or [(hw, None)]
             else:
+                # Auto mode: delegate GPU selection, slot reservation, and
+                # immediate cross-GPU failover to FFmpegRunner._run_command.
                 encoders = [(hw, None)]
 
             for encoder_cfg, gpu_idx in encoders:
@@ -1764,8 +1760,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     logger.info("overlay_render: encoding with %s on GPU %s", active_hw.encoder, gpu_idx)
                     await self._ffmpeg._run_command(cmd, timeout=_overlay_render_timeout())
                     return True
-                except Exception:
-                    if gpu_idx is None or gpu_idx == encoders[-1][1]:
+                except Exception as exc:
+                    if (gpu_idx is None or gpu_idx == encoders[-1][1]
+                            or _classify_overlay_error(exc) not in {"nvenc_capacity", "nvenc_session"}):
                         raise
                     logger.warning("overlay_render: GPU %s encode failed; trying next eligible GPU", gpu_idx, exc_info=True)
             return False

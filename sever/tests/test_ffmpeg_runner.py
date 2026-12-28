@@ -213,8 +213,18 @@ async def test_sprite_real_media_retains_audio_packet_payloads(
 ], ids=["stall", "total-deadline", "ordinary-encoder-error"])
 async def test_nvenc_failover_preserves_terminal_timeouts(monkeypatch: pytest.MonkeyPatch, failure):
     runner = _runner_with(HWAccelConfig.for_encoder("h264_nvenc"))
-    acquire = AsyncMock(side_effect=[(1, "token-0"), (2, "token-1")])
-    release = AsyncMock()
+    held = set()
+
+    async def claim(*, gpu_index, **kwargs):
+        assert not held, "previous GPU slot was not released before retry"
+        held.add(gpu_index)
+        return gpu_index + 1, f"token-{gpu_index}"
+
+    async def free(slot_id, token, *, gpu_index):
+        held.remove(gpu_index)
+
+    acquire = AsyncMock(side_effect=claim)
+    release = AsyncMock(side_effect=free)
     execute = AsyncMock(side_effect=[failure, (b"ok", b"")])
     monkeypatch.setattr(runner, "_wait_nvenc_oom_cooldown", AsyncMock())
     monkeypatch.setattr(runner, "_acquire_nvenc_slot", acquire)

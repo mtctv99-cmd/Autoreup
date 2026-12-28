@@ -37,6 +37,14 @@ from sever.workers.overlay_chunk_worker import (
     OverlayChunkWorker,
 )
 
+@pytest.fixture(autouse=True)
+def _isolate_subtitle_detection():
+    """Fake-media concurrency tests must not launch real OCR/ffprobe."""
+    with patch("sever.workers.overlay_chunk_worker.WatermarkVisionService") as factory:
+        factory.return_value.detect_segment_subtitles = AsyncMock(return_value=[])
+        yield
+
+
 
 class _AdversarialOverlayRenderService:
     def __init__(self, delay_min: float = 0.005, delay_max: float = 0.02, fail_pct: float = 0.0) -> None:
@@ -129,7 +137,7 @@ async def test_adversarial_concurrent_atomic_writes_no_partial_or_corrupt_files(
             job_id="concurrent_atomic",
             chunk_index=chunk_id,
             source_video=str(src_video),
-            segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "a.mp3", "chunk_index": chunk_id}],
+            segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": str(src_video), "chunk_index": chunk_id}],
             output_path=str(out_file),
             render_config={},
             duration_ms=3000.0,
@@ -173,7 +181,7 @@ async def test_adversarial_render_failure_cleans_temporary_file_without_touching
         job_id="failure_job",
         chunk_index=5,
         source_video=str(src_video),
-        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "a.mp3", "chunk_index": 5}],
+        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": str(src_video), "chunk_index": 5}],
         output_path=str(out_file),
         render_config={},
         duration_ms=3000.0,
@@ -210,6 +218,8 @@ async def test_adversarial_continuous_reader_during_atomic_overwrite(tmp_path: P
     target_file.write_bytes(initial_content)
 
     stop_reader = asyncio.Event()
+    observed_initial = asyncio.Event()
+    observed_updated = asyncio.Event()
     read_observations: list[int] = []
 
     async def continuous_reader() -> None:
@@ -222,9 +232,14 @@ async def test_adversarial_continuous_reader_during_atomic_overwrite(tmp_path: P
                     f"Reader observed corrupted content: {content[:30]!r}"
                 )
                 read_observations.append(len(content))
+                if content == initial_content:
+                    observed_initial.set()
+                elif content.startswith(b"VALID_RENDER_CHUNK"):
+                    observed_updated.set()
             await asyncio.sleep(0.001)
 
     reader_task = asyncio.create_task(continuous_reader())
+    await asyncio.wait_for(observed_initial.wait(), timeout=2)
 
     src_video = tmp_path / "src.mp4"
     src_video.write_bytes(b"source_video")
@@ -233,7 +248,7 @@ async def test_adversarial_continuous_reader_during_atomic_overwrite(tmp_path: P
         job_id="overwrite_job",
         chunk_index=0,
         source_video=str(src_video),
-        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "a.mp3", "chunk_index": 0}],
+        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": str(src_video), "chunk_index": 0}],
         output_path=str(target_file),
         render_config={},
         duration_ms=2000.0,
@@ -244,10 +259,12 @@ async def test_adversarial_continuous_reader_during_atomic_overwrite(tmp_path: P
     output = await worker.execute_stage(stage_input)
     assert output.output_path == str(target_file)
 
+    await asyncio.wait_for(observed_updated.wait(), timeout=2)
     stop_reader.set()
     await reader_task
 
-    assert len(read_observations) >= 5, "Reader did not perform enough checks"
+    assert observed_initial.is_set() and observed_updated.is_set()
+    assert read_observations[0] == len(initial_content)
     final_content = target_file.read_bytes()
     assert final_content.startswith(b"VALID_RENDER_CHUNK_0")
 
@@ -384,7 +401,7 @@ async def test_adversarial_parallel_worker_stampede_single_execution(tmp_path: P
     assert service.render_count == 1, f"Expected exactly 1 render call, got {service.render_count}"
 
     # Verify output file exists and is intact
-    expected_file = output_dir / "overlay_chunks" / "chunk_0000_vi.mp4"
+    expected_file = Path((await bb.get_chunk_fields(job_id, 0))["overlay_chunk_path"])
     assert expected_file.exists()
 
 
@@ -612,8 +629,8 @@ async def test_adversarial_concurrent_jobs_chunk_isolation(tmp_path: Path) -> No
 
     await asyncio.gather(run_worker(worker_a), run_worker(worker_b))
 
-    out_file_a = dir_a / "chunk_0000_vi.mp4"
-    out_file_b = dir_b / "chunk_0000_vi.mp4"
+    out_file_a = Path((await bb.get_chunk_fields(job_a, 0))["overlay_chunk_path"])
+    out_file_b = Path((await bb.get_chunk_fields(job_b, 0))["overlay_chunk_path"])
     assert out_file_a.exists()
     assert out_file_b.exists()
     assert out_file_a != out_file_b

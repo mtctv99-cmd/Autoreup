@@ -1522,6 +1522,35 @@ async def test_upload_queue_worker_does_not_crash_when_entry_is_removed_during_u
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failures", [1, 3])
+async def test_facebook_schedule_retry_keeps_slot_and_parks_after_two_retries(tmp_path, failures):
+    base = tmp_path / "queue"
+    entry = _write_manifest(base, platform="facebook")
+    failed = entry.parent.parent / "failed" / entry.name
+    failed.parent.mkdir()
+    entry.rename(failed)
+    manifest_path = failed / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    scheduled = (datetime.now(tz=timezone.utc) + timedelta(minutes=29)).isoformat()
+    manifest.update(scheduled_time=scheduled, schedule="10:00", status="failed",
+                    series_key="series", episode_number=1,
+                    upload_result={"ok": False, "error_code": "FACEBOOK_SCHEDULE_VERIFY_FAILED"},
+                    facebook_schedule_failures=failures)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    worker = UploadQueueWorker(redis=_FakeRedis(), upload_queue_base=base)
+    recovered = worker._recover_failed_entry(failed, manifest)
+    assert recovered is (failures == 1)
+    stored = json.loads(((entry if recovered else failed) / "manifest.json").read_text(encoding="utf-8"))
+    assert stored["scheduled_time"] == scheduled
+    assert not stored.get("retry_exhausted")
+    if recovered:
+        assert stored["next_attempt_at"]
+    else:
+        assert stored["no_auto_retry"] == "true"
+        assert await worker._has_unready_earlier_manifest({**manifest, "episode_number": 2}, [])
+
+
+@pytest.mark.asyncio
 async def test_upload_queue_worker_requeues_failed_manifest_to_pending(tmp_path: Path) -> None:
     redis = _FakeRedis()
     base = tmp_path / "upload_queue"

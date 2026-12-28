@@ -264,10 +264,9 @@ async def test_tts_worker_fails_empty_text_when_silence_creation_fails(monkeypat
     await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": ""})
     worker = _worker(redis)
 
-    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
-
-    with pytest.raises(RuntimeError, match="failed to create silent audio"):
-        await worker.execute_stage(stage_input)
+    with pytest.raises(ValueError, match="missing or invalid translation"):
+        await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
+    assert not await redis.hgetall("queue:overlay_chunk")
 
 
 @pytest.mark.asyncio
@@ -277,10 +276,10 @@ async def test_tts_worker_handles_empty_translated_text_with_silence(tmp_path: P
     await redis.hset(segment_key("job-1", 0, 1), mapping={"translated": "   "})
     worker = _worker(redis)
 
-    stage_input = await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
-
-    # Empty text is now handled gracefully (generates silence) instead of raising
-    await worker.validate_preconditions(stage_input)
+    with pytest.raises(ValueError, match="missing or invalid translation"):
+        await worker.load_input({"job_id": "job-1", "chunk_index": 0, "segment_index": 1})
+    segment = await redis.hgetall(segment_key("job-1", 0, 1))
+    assert segment.get(b"tts_state") != b"DONE"
 
 
 @pytest.mark.asyncio
@@ -338,10 +337,10 @@ async def test_tts_worker_trims_silence_before_persisting(tmp_path: Path) -> Non
     output = await worker.execute_stage(stage_input)
     await worker.persist_done(output)
 
-    worker._audio_qc_service.trim_silence.assert_awaited_once()
+    worker._audio_qc_service.trim_silence.assert_not_awaited()
     segment = await redis.hgetall(segment_key("job-1", 0, 1))
-    assert segment[b"tts_audio_check_mode"] == b"trim_silence"
-    assert segment[b"tts_trimmed"] == b"true"
+    assert segment[b"tts_audio_check_mode"] == b"validated"
+    assert segment[b"tts_trimmed"] == b"false"
 
 
 @pytest.mark.asyncio
@@ -480,6 +479,7 @@ async def test_tts_worker_load_input_drops_chinese_for_non_zh_languages() -> Non
 
     worker = TTSWorker.__new__(TTSWorker)
     worker._blackboard = AsyncMock()
+    worker._blackboard.get_chunk_fields = AsyncMock(return_value={})
     # Segment has Chinese in translated_th
     worker._blackboard.get_segment_fields = AsyncMock(return_value={
         "text": "这是治疗需要",
@@ -494,15 +494,8 @@ async def test_tts_worker_load_input_drops_chinese_for_non_zh_languages() -> Non
         "engine": "remote_tts",
     })
 
-    inp = await worker.load_input({
-        "job_id": "j1",
-        "chunk_index": 0,
-        "segment_index": 0,
-        "language": "th",
-    })
-
-    # Chinese text must be replaced with empty string (triggers silent fallback)
-    assert inp.text == ""
+    with pytest.raises(ValueError, match="unexpected Han script"):
+        await worker.load_input({"job_id": "j1", "chunk_index": 0, "segment_index": 0, "language": "th"})
 
 
 @pytest.mark.asyncio
@@ -533,7 +526,8 @@ async def test_tts_worker_drain_batch_items(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_tts_worker_process_batch_end_to_end(tmp_path: Path) -> None:
+@pytest.mark.parametrize("contract", ["speech", "verified", "stale", "false", "qc_failed", "revision_changed", "lease_changed"])
+async def test_tts_worker_process_batch_end_to_end(tmp_path: Path, contract) -> None:
     from unittest.mock import AsyncMock
 
     redis = _FakeRedis()
@@ -543,6 +537,11 @@ async def test_tts_worker_process_batch_end_to_end(tmp_path: Path) -> None:
     worker._inflight.claim = AsyncMock(return_value=True)
     worker._inflight.release = AsyncMock(return_value=True)
     worker._inflight.renew = AsyncMock(return_value=True)
+    from sever.core.inflight import InflightService
+    real_inflight = InflightService(worker._blackboard)
+    worker._inflight.claim.side_effect = real_inflight.claim
+    worker._inflight.release.side_effect = real_inflight.release
+    worker._inflight.renew.side_effect = real_inflight.renew
     worker._inflight_ttl = 60
     worker.worker_id = "test-worker-1"
 
@@ -560,6 +559,16 @@ async def test_tts_worker_process_batch_end_to_end(tmp_path: Path) -> None:
     await redis.hset(segment_key("j1", 0, 0), mapping={"translated": "Xin chao"})
     await redis.hset(segment_key("j1", 0, 1), mapping={"translated": "Tam biet"})
 
+    if contract in {"verified", "stale", "false"}:
+        await redis.hset(chunk_key("j1", 0), mapping={"stt_fingerprint": "current"})
+        await redis.hset(segment_key("j1", 0, 0), mapping={
+            "source_quality_kind":"intentional_not_speech", "source_quality_reason":"music_only",
+            "source_verified":"false" if contract == "false" else "true",
+            "source_quality_fingerprint":"old" if contract == "stale" else "current"})
+    worker.handle_controlled_error = AsyncMock()
+    if contract == "qc_failed":
+        worker._audio_qc_service.validate_audio = AsyncMock(return_value=(False, "corrupt_file"))
+
     # Setup adapter with generate_batch
     batch_called_with = []
 
@@ -568,6 +577,11 @@ async def test_tts_worker_process_batch_end_to_end(tmp_path: Path) -> None:
         for _, _, _, out_p, _ in items:
             Path(out_p).parent.mkdir(parents=True, exist_ok=True)
             Path(out_p).write_bytes(b"fake-audio-bytes-for-qc")
+        if contract == "revision_changed":
+            await redis.hset(job_key("j1"), mapping={"revision:tts":"1"})
+        if contract == "lease_changed":
+            await redis.delete("inflight:tts:j1:c0:s0")
+            assert await worker._blackboard.create_inflight("tts", "j1:c0:s0", "new", 60, {"lease_token": "new"})
         return [True] * len(items)
 
     worker._adapter.generate_batch = fake_generate_batch
@@ -579,13 +593,151 @@ async def test_tts_worker_process_batch_end_to_end(tmp_path: Path) -> None:
 
     await worker._process_batch(items)
 
-    assert len(batch_called_with) == 2
-    assert batch_called_with[0][0] == "Xin chao"
-    assert batch_called_with[1][0] == "Tam biet"
-
+    assert len(batch_called_with) == (1 if contract == "verified" else 2)
+    assert batch_called_with[0][0] == ("Tam biet" if contract == "verified" else "Xin chao")
+    if contract != "verified":
+        assert batch_called_with[1][0] == "Tam biet"
+    if contract == "revision_changed":
+        assert worker._mark_stage_done.call_count == 0
+        assert worker._inflight.release.await_count == 2
+        worker.handle_controlled_error.assert_not_awaited()
+        return
+    if contract == "lease_changed":
+        assert (await worker._blackboard.get_inflight("tts", "j1:c0:s0"))["worker_id"] == "new"
+        assert not (await worker._blackboard.get_segment_fields("j1", 0, 0)).get("audio_path")
+        assert (await worker._blackboard.get_segment_fields("j1", 0, 1))["audio_path"]
+        assert worker.emit_next.await_count == 1
+        return
+    if contract == "qc_failed":
+        assert worker._mark_stage_done.call_count == 0
+        assert worker.handle_controlled_error.await_count == 2
+        for call in worker.handle_controlled_error.await_args_list:
+            error = call.args[1]
+            assert error.quality_state == "failed_quality"
+            assert Path(error.raw_path).exists()
+            assert len(error.raw_sha256) == 64
+        return
     assert worker._mark_stage_done.call_count == 2
     assert worker.emit_next.call_count == 2
     assert worker._inflight.release.call_count == 2
 
 
 
+
+
+@pytest.mark.asyncio
+async def test_verified_non_speech_bypasses_provider(tmp_path):
+    worker = _worker(_FakeRedis())
+    worker._generate_silent_audio = AsyncMock()
+    inp = TTSInput("j", 0, 0, "", "", "", str(tmp_path / "silent.mp3"), quality_kind="intentional_not_speech", quality_reason="verified_no_speech", source_verified=True)
+    out = await worker.execute_stage(inp)
+    assert out.audio_check_mode == "intentional_not_speech"
+    worker._generate_silent_audio.assert_awaited_once()
+    inp.source_verified = False
+    with pytest.raises(ValueError, match="speech text"):
+        await worker.execute_stage(inp)
+
+
+def test_fingerprint_changes_with_source_and_voice():
+    inp = TTSInput("j", 0, 0, "hello", "voice", "remote", "out")
+    original = TTSWorker.content_fingerprint(inp)
+    inp.source_file_hash = "changed"
+    assert TTSWorker.content_fingerprint(inp) != original
+
+
+@pytest.mark.asyncio
+async def test_real_quiet_onset_tail_preserved_by_execute_stage(tmp_path, monkeypatch):
+    import subprocess
+    import numpy as np
+    from sever.config.static import resolve_ffmpeg_path
+    from sever.core.audio_native import decode_audio
+    from sever.services.qc_service import QCService
+    worker = _worker(_FakeRedis())
+    worker._audio_qc_service = QCService()
+    output = tmp_path / "quiet.mp3"
+    subprocess.run([resolve_ffmpeg_path(), "-y", "-f", "lavfi", "-i",
+                    "sine=frequency=440:sample_rate=24000:duration=1", "-af", "volume=0.02", str(output)], check=True, capture_output=True)
+    original = output.read_bytes()
+    worker._adapter.generate_audio = AsyncMock(return_value=True)
+    monkeypatch.setenv("AUTOREUP_RAW_AUDIO_DIR", str(tmp_path / "raw"))
+    result = await worker.execute_stage(TTSInput("j", 0, 0, "quiet speech", "v", "remote", str(output)))
+    assert output.read_bytes() == original
+    assert result.trimmed is False
+    provenance = json.loads(output.with_suffix(".provenance.json").read_text())
+    assert Path(provenance["raw_path"]).read_bytes() == original
+    samples, rate = decode_audio(str(output))
+    for edge in (samples[:int(.2*rate)], samples[-int(.2*rate):]):
+        assert 0 < float(np.sqrt(np.mean(edge**2))) < .01
+
+
+def test_quality_error_carries_raw_provenance(tmp_path):
+    from sever.services.qc_service import AudioQualityError
+    from sever.services.raw_audio_store import preserve_raw_audio
+    path = tmp_path / "failed.mp3"
+    path.write_bytes(b"invalid-provider-output")
+    raw = preserve_raw_audio(str(path), root=tmp_path / "raw")
+    error = AudioQualityError("invalid", error_code="corrupt_file", audio_path=str(path))
+    assert error.quality_state == "failed_quality"
+    assert error.raw_path == raw
+    assert len(error.raw_sha256) == 64
+
+
+@pytest.mark.asyncio
+async def test_retry_exhaustion_never_completes_with_silence(tmp_path, monkeypatch):
+    from sever.core.stage_worker_base import StageWorkerBase
+    from sever.services.qc_service import AudioQualityError
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    await redis.hset(segment_key("j",0,0), mapping={"retry_count":"5"})
+    monkeypatch.setenv("AUTOREUP_ALLOW_TTS_SILENT_FALLBACK", "true")
+    parent = AsyncMock()
+    monkeypatch.setattr(StageWorkerBase, "handle_controlled_error", parent)
+    worker._generate_silent_audio = AsyncMock()
+    worker.persist_done = AsyncMock()
+    worker._mark_stage_done = AsyncMock()
+    error = AudioQualityError("bad provider audio")
+    await worker.handle_controlled_error(dict(job_id="j",chunk_index=0,segment_index=0),error)
+    parent.assert_awaited_once()
+    worker._generate_silent_audio.assert_not_awaited()
+    worker.persist_done.assert_not_awaited()
+    worker._mark_stage_done.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_cache_requires_current_fingerprint_and_file_hash(tmp_path):
+    import hashlib
+    from sever.workers.tts_worker import TTSOutput
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    path = tmp_path / "cached.mp3"
+    path.write_bytes(b"cached-provider-audio")
+    inp = TTSInput("j",0,0,"hello","voice","remote",str(path))
+    out = TTSOutput("j",0,0,str(path),fingerprint=worker.content_fingerprint(inp))
+    await worker.persist_done(out)
+    worker._adapter.generate_audio = AsyncMock(return_value=True)
+    assert (await worker.execute_stage(inp)).audio_path == str(path)
+    worker._adapter.generate_audio.assert_not_awaited()
+    inp.synthesis_settings = {"model_version":"new"}
+    assert await worker._cached_output(inp) is None
+    inp.synthesis_settings = {}
+    path.write_bytes(b"tampered")
+    assert await worker._cached_output(inp) is None
+
+
+def test_failed_raw_evidence_survives_byte_budget_until_retention_expiry(tmp_path):
+    import os, time
+    from sever.services.raw_audio_store import preserve_raw_audio, cleanup_raw_audio, retain_failed_audio
+    source = tmp_path / "failed.mp3"
+    source.write_bytes(b"provider-output")
+    root = tmp_path / "raw"
+    raw = Path(preserve_raw_audio(str(source), root=root))
+    old = time.time()-7200
+    os.utime(raw, (old,old))
+    retain_failed_audio(str(raw), "corrupt_file")
+    cleanup_raw_audio(root,max_bytes=0)
+    assert raw.exists()
+    expired = time.time()-8*86400
+    os.utime(raw.with_suffix('.review.json'), (expired,expired))
+    os.utime(raw, (expired,expired))
+    cleanup_raw_audio(root,max_bytes=0)
+    assert not raw.exists()

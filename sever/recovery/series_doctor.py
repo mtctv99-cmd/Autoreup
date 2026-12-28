@@ -6,8 +6,7 @@ when downstream episodes are finished or waiting.
 Cross-references dependent jobs, checks physical artifacts on disk, and makes
 intelligent, controlled recovery decisions:
   1. RESUME (giữ những gì đã có): Video & artifacts are valid; resume from the furthest safe stage.
-  2. CLEAN_RESTART (làm sạch & tải lại mới từ link): Video is missing/corrupted or repeated failures;
-     clean corrupt artifacts & chunk keys, re-download from source_url.
+  2. NEEDS_REVIEW: No safe automatic resume; preserve artifacts and series order.
   3. UNBLOCK_PRUNE: Target job is cancelled, deleted, or ghost in ZSET; prune from series ZSET.
 """
 
@@ -15,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -28,22 +26,25 @@ from sever.core.contracts import (
     CHUNK_STAGES,
     PIPELINE_STAGES,
     SEGMENT_STAGES,
+    all_target_languages_published,
+    normalize_target_languages,
 )
 from sever.core.enums import (
     JobStatus,
     StageState,
 )
+from sever.core.ffmpeg import FFmpegRunner
 from sever.core.keys import (
-    chunk_key,
     job_key,
+    lang_field,
     queue_key,
-    segment_key,
     series_episodes_key,
 )
-from sever.recovery.models import QueueState
 from sever.recovery.parent_hold import automatic_recovery_allowed
 from sever.core.stage_readiness import (
     build_queue_payload_for_stage,
+    check_stage_readiness,
+    cached_audio_chunks_state,
     choose_artifact_resume_target,
 )
 
@@ -53,6 +54,7 @@ _DOCTOR_COOLDOWN_SECONDS = 60
 _MAX_DOCTOR_HEAL_ATTEMPTS = 5
 _MIN_VALID_VIDEO_SIZE_BYTES = 100 * 1024  # 100 KB minimum for a valid video file
 _MAX_STALL_INACTIVE_SECONDS = 900  # 15 phut khong progress -> 80% treo
+_PROVIDER_HOLDS = {"TranslationProviderWait", "TranslationProviderProbeQueued", "TranslationProviderReview"}
 
 
 class SeriesDoctorDecision(str, Enum):
@@ -64,6 +66,7 @@ class SeriesDoctorDecision(str, Enum):
     ALREADY_DONE = "already_done"
     COOLDOWN = "cooldown"
     MAX_HEALS_EXCEEDED = "max_heals_exceeded"
+    NEEDS_REVIEW = "needs_review"
 
 
 @dataclass
@@ -81,6 +84,7 @@ class SeriesBlockerDiagnosis:
     final_video_valid: bool = False
     source_url: Optional[str] = None
     attempts: int = 0
+    target_language: Optional[str] = None
 
 
 def _get_file_size(path_str: Optional[str]) -> int:
@@ -96,26 +100,47 @@ def _get_file_size(path_str: Optional[str]) -> int:
     return 0
 
 
+def _select_pending_language(job: dict[str, str]) -> str:
+    languages = normalize_target_languages(job)
+    pending = [
+        language
+        for language in languages
+        if job.get(lang_field("publish_state", language)) != StageState.DONE.value
+    ]
+    return next(
+        (
+            language
+            for language in pending
+            if job.get(lang_field("final_concat_state", language)) == StageState.DONE.value
+            and _get_file_size(job.get(lang_field("final_video_path", language)))
+            >= _MIN_VALID_VIDEO_SIZE_BYTES
+        ),
+        pending[0] if pending else languages[0],
+    )
+
+
 async def _has_active_inflight(redis: aioredis.Redis, job_id: str) -> tuple[bool, str]:
     """Check if any worker currently holds an active inflight claim for job_id."""
-    cursor = 0
-    pattern = f"inflight:*:{job_id}*"
-    while True:
-        cursor, keys = await redis.scan(cursor=cursor, match=pattern, count=20)
-        for raw_k in keys:
-            k = raw_k.decode() if isinstance(raw_k, bytes) else str(raw_k)
-            ttl = await redis.ttl(k)
-            if ttl > 0:
-                parts = k.split(":")
-                stage_name = parts[1] if len(parts) > 1 else "unknown"
-                return True, stage_name
-        if cursor == 0:
-            break
+    for pattern in (f"inflight:*:{job_id}*", f"inflight:*:job:{job_id}:*"):
+        cursor = 0
+        while True:
+            cursor, keys = await redis.scan(cursor=cursor, match=pattern, count=20)
+            for raw in keys:
+                key = raw.decode() if isinstance(raw, bytes) else str(raw)
+                if await redis.ttl(key) != -2:
+                    return True, key.split(":", 2)[1]
+            if cursor == 0:
+                break
     return False, ""
 
 
-async def _is_job_in_queue(redis: aioredis.Redis, stage: str, job_id: str) -> bool:
-    """Check if job_id or its chunks/segments are already present in queue:<stage>."""
+async def _is_job_in_queue(
+    redis: aioredis.Redis,
+    stage: str,
+    job_id: str,
+    language: str | None = None,
+) -> bool:
+    """Check matching job work, restricting language-scoped queues to its lane."""
     base_stage = stage.split(":", 1)[0] if ":" in stage else stage
     q_key = queue_key(base_stage)
     items = await redis.lrange(q_key, 0, 500)
@@ -123,8 +148,12 @@ async def _is_job_in_queue(redis: aioredis.Redis, stage: str, job_id: str) -> bo
         try:
             item_str = raw_item.decode() if isinstance(raw_item, bytes) else raw_item
             payload = json.loads(item_str)
-            if payload.get("job_id") == job_id:
-                return True
+            if payload.get("job_id") != job_id:
+                continue
+            if language and base_stage in {"publish", "final_concat", "tts", "overlay_chunk"}:
+                if str(payload.get("language") or "vi").lower() != language:
+                    continue
+            return True
         except (json.JSONDecodeError, TypeError):
             continue
     return False
@@ -137,7 +166,7 @@ async def diagnose_series_blocker(
     series_key: str,
     waiting_job_id: Optional[str] = None,
 ) -> SeriesBlockerDiagnosis:
-    """Inspect the earlier episode blocker and decide whether to RESUME or CLEAN_RESTART."""
+    """Inspect the earlier episode blocker and find a safe resume point without discarding work."""
     cooldown_key = f"series:doctor:cooldown:{blocker_job_id}"
     if await redis.exists(cooldown_key):
         return SeriesBlockerDiagnosis(
@@ -188,7 +217,7 @@ async def diagnose_series_blocker(
 
     if (
         status in {"uploaded", "ready_for_upload", "completed", "done"}
-        or job.get("publish_state") == StageState.DONE.value
+        or all_target_languages_published(job)
     ):
         return SeriesBlockerDiagnosis(
             blocker_job_id=blocker_job_id,
@@ -215,27 +244,37 @@ async def diagnose_series_blocker(
             attempts=attempts,
         )
 
-    # 2. Inspect physical files on disk
-    final_video_path = job.get("final_video_path")
+    target_language = _select_pending_language(job)
+
+    # 2. Inspect physical files for the selected language lane.
+    final_path_field = lang_field("final_video_path", target_language)
+    final_video_path = job.get(final_path_field)
     final_size = _get_file_size(final_video_path)
-    final_video_valid = final_size >= _MIN_VALID_VIDEO_SIZE_BYTES
+    final_done = (
+        job.get(lang_field("final_concat_state", target_language))
+        == StageState.DONE.value
+    )
+    final_video_valid = bool(final_done and final_video_path and final_size
+                             and await FFmpegRunner().has_video_stream(final_video_path))
 
     if final_video_valid:
-        # Final video is already rendered on disk!
-        # Just needs to be published or transitioned.
         return SeriesBlockerDiagnosis(
             blocker_job_id=blocker_job_id,
             series_key=series_key,
             episode_number=episode_number,
             waiting_job_id=waiting_job_id,
             decision=SeriesDoctorDecision.RESUME,
-            target_stage="publish",
-            reason=f"final video already rendered on disk ({final_size} bytes); resuming publish",
+            target_stage=("publish" if target_language == "vi" else f"publish:{target_language}"),
+            reason=(
+                f"final video already rendered for {target_language} "
+                f"({final_size} bytes); resuming publish"
+            ),
             video_path=final_video_path,
             video_valid=True,
             video_size=final_size,
             final_video_valid=True,
             attempts=attempts,
+            target_language=target_language,
         )
 
     video_path = job.get("video_path")
@@ -243,87 +282,56 @@ async def diagnose_series_blocker(
     video_valid = video_size >= _MIN_VALID_VIDEO_SIZE_BYTES
     source_url = job.get("source_url")
 
-    # 3. Check attempt limit / circuit breaker
-    if attempts >= _MAX_DOCTOR_HEAL_ATTEMPTS:
-        # If we repeatedly failed to resume despite valid video, escalate to clean restart
-        has_tried_clean = job.get("series_doctor_tried_clean") == "true"
-        if not has_tried_clean and source_url:
+    # A missing source or exhausted upstream budget cannot invalidate downstream work.
+    for language in normalize_target_languages(job):
+        if job.get(lang_field("publish_state", language)) == StageState.DONE.value:
+            continue
+        for stage in ("publish", "final_concat"):
+            if await _is_job_in_queue(redis, stage, blocker_job_id, language=language):
+                return SeriesBlockerDiagnosis(
+                    blocker_job_id, series_key, episode_number, waiting_job_id,
+                    SeriesDoctorDecision.IN_QUEUE,
+                    stage if language == "vi" else f"{stage}:{language}",
+                    f"job item already queued in queue:{stage} for {language}",
+                    attempts=attempts, target_language=language,
+                )
+
+    for language in normalize_target_languages(job):
+        if job.get(lang_field("publish_state", language)) == StageState.DONE.value:
+            continue
+        final_stage = "final_concat" if language == "vi" else f"final_concat:{language}"
+        if attempts >= _MAX_DOCTOR_HEAL_ATTEMPTS and job.get("series_doctor_stage") == final_stage:
+            continue
+        if (await check_stage_readiness(blackboard, blocker_job_id, final_stage)).ready:
             return SeriesBlockerDiagnosis(
-                blocker_job_id=blocker_job_id,
-                series_key=series_key,
-                episode_number=episode_number,
-                waiting_job_id=waiting_job_id,
-                decision=SeriesDoctorDecision.CLEAN_RESTART,
-                target_stage="download",
-                reason=(
-                    f"blocker exceeded {attempts} resume attempts; "
-                    "escalating to CLEAN_RESTART from source URL"
-                ),
-                video_path=video_path,
-                video_valid=video_valid,
-                video_size=video_size,
-                source_url=source_url,
-                attempts=attempts,
+                blocker_job_id, series_key, episode_number, waiting_job_id,
+                SeriesDoctorDecision.RESUME, final_stage,
+                f"overlay chunks ready for {language}; resuming final concat",
+                attempts=attempts, target_language=language,
             )
+
+    if job.get("error_code") in _PROVIDER_HOLDS or job.get("translation_retry_at"):
+        review = job.get("error_code") == "TranslationProviderReview"
         return SeriesBlockerDiagnosis(
-            blocker_job_id=blocker_job_id,
-            series_key=series_key,
-            episode_number=episode_number,
-            waiting_job_id=waiting_job_id,
-            decision=SeriesDoctorDecision.MAX_HEALS_EXCEEDED,
-            target_stage=None,
-            reason=f"maximum automatic heal attempts ({_MAX_DOCTOR_HEAL_ATTEMPTS}) exceeded",
-            video_path=video_path,
-            video_valid=video_valid,
-            video_size=video_size,
-            source_url=source_url,
-            attempts=attempts,
+            blocker_job_id, series_key, episode_number, waiting_job_id,
+            SeriesDoctorDecision.NEEDS_REVIEW if review else SeriesDoctorDecision.COOLDOWN,
+            None, "translation provider requires review" if review else "translation retry owned by recovery",
+            attempts=attempts, target_language=target_language,
         )
 
-    # 4. If source video is MISSING or CORRUPTED (< 100KB)
-    if not video_valid:
-        if source_url:
-            return SeriesBlockerDiagnosis(
-                blocker_job_id=blocker_job_id,
-                series_key=series_key,
-                episode_number=episode_number,
-                waiting_job_id=waiting_job_id,
-                decision=SeriesDoctorDecision.CLEAN_RESTART,
-                target_stage="download",
-                reason=(
-                    f"source video missing or corrupted ({video_size} bytes); "
-                    f"clean restart from link {source_url}"
-                ),
-                video_path=video_path,
-                video_valid=False,
-                video_size=video_size,
-                source_url=source_url,
-                attempts=attempts,
-            )
+    if attempts >= _MAX_DOCTOR_HEAL_ATTEMPTS or not video_valid:
+        reason = (
+            f"maximum automatic heal attempts ({_MAX_DOCTOR_HEAL_ATTEMPTS}) exceeded"
+            if attempts >= _MAX_DOCTOR_HEAL_ATTEMPTS
+            else f"source video missing or incomplete ({video_size} bytes)"
+        )
         return SeriesBlockerDiagnosis(
-            blocker_job_id=blocker_job_id,
-            series_key=series_key,
-            episode_number=episode_number,
-            waiting_job_id=waiting_job_id,
-            decision=SeriesDoctorDecision.UNBLOCK_PRUNE,
-            target_stage=None,
-            reason="source video missing and job has no source_url to re-download",
-            video_path=video_path,
-            video_valid=False,
-            video_size=video_size,
-            attempts=attempts,
+            blocker_job_id, series_key, episode_number, waiting_job_id,
+            SeriesDoctorDecision.NEEDS_REVIEW, None, reason,
+            video_path=video_path, video_valid=video_valid, video_size=video_size,
+            source_url=source_url, attempts=attempts,
         )
 
-    # 5. Source video EXISTS and is VALID: Find furthest safe stage to RESUME
-    # Determine the earliest non-done stage
-    stuck_stage = "download"
-    for st in PIPELINE_STAGES:
-        st_val = job.get(f"{st}_state")
-        if st_val != StageState.DONE.value:
-            stuck_stage = st
-            break
-
-    # If ANY non-done stage item is already sitting in Redis queue, don't double-enqueue
     from datetime import datetime, timezone
     now_utc = datetime.now(tz=timezone.utc)
     updated_str = job.get("updated_at") or job.get("created_at")
@@ -338,23 +346,55 @@ async def diagnose_series_blocker(
         except Exception:
             pass
 
-    for st in PIPELINE_STAGES:
-        st_val = job.get(f"{st}_state")
+    for st in reversed(PIPELINE_STAGES):
+        if st in {"final_concat", "publish"}:
+            continue
+        state_language = target_language if st in {"final_concat", "publish"} else None
+        st_val = job.get(lang_field(f"{st}_state", state_language))
         if st_val != StageState.DONE.value:
-            if not is_stale_in_queue and await _is_job_in_queue(redis, st, blocker_job_id):
+            if not is_stale_in_queue and await _is_job_in_queue(
+                redis, st, blocker_job_id, language=target_language
+            ):
                 return SeriesBlockerDiagnosis(
                     blocker_job_id=blocker_job_id,
                     series_key=series_key,
                     episode_number=episode_number,
                     waiting_job_id=waiting_job_id,
                     decision=SeriesDoctorDecision.IN_QUEUE,
-                    target_stage=st,
-                    reason=f"job item already queued in queue:{st}",
+                    target_stage=(f"{st}:{target_language}" if st in {"publish", "final_concat"} and target_language != "vi" else st),
+                    reason=f"job item already queued in queue:{st} for {target_language}",
                     video_path=video_path,
                     video_valid=True,
                     video_size=video_size,
                     attempts=attempts,
+                    target_language=target_language,
                 )
+
+    stuck_stage = "download"
+    for st in PIPELINE_STAGES:
+        state_language = target_language if st in {"final_concat", "publish"} else None
+        if job.get(lang_field(f"{st}_state", state_language)) != StageState.DONE.value:
+            stuck_stage = st
+            break
+
+    if stuck_stage == "audio_chunk":
+        cached_reusable, _ = await cached_audio_chunks_state(redis, blocker_job_id, job)
+        if cached_reusable:
+            return SeriesBlockerDiagnosis(
+                blocker_job_id=blocker_job_id,
+                series_key=series_key,
+                episode_number=episode_number,
+                waiting_job_id=waiting_job_id,
+                decision=SeriesDoctorDecision.RESUME,
+                target_stage="job_init",
+                reason="cached audio chunks reusable; re-routing via job_init",
+                video_path=video_path,
+                video_valid=True,
+                video_size=video_size,
+                source_url=source_url,
+                attempts=attempts,
+                target_language=target_language,
+            )
 
     # Use stage readiness artifact resolution
     try:
@@ -363,6 +403,8 @@ async def diagnose_series_blocker(
             job_id=blocker_job_id,
             current_stage=stuck_stage,
             requested_stage=stuck_stage,
+            language=target_language,
+            require_final_done_for_publish=True,
         )
         target_stage = resume_target.stage
     except Exception as exc:
@@ -370,7 +412,11 @@ async def diagnose_series_blocker(
         target_stage = stuck_stage
 
     if target_stage in CHUNK_STAGES or target_stage in SEGMENT_STAGES:
-        target_stage = "audio_chunk"
+        # Re-route through job_init so cached audio chunks are reused instead of
+        # replaying audio_chunk over them (which trips the split-replay guard).
+        target_stage = "job_init"
+    elif target_stage in {"final_concat", "publish"} and target_language != "vi":
+        target_stage = f"{target_stage}:{target_language}"
 
     return SeriesBlockerDiagnosis(
         blocker_job_id=blocker_job_id,
@@ -385,6 +431,7 @@ async def diagnose_series_blocker(
         video_size=video_size,
         source_url=source_url,
         attempts=attempts,
+        target_language=target_language,
     )
 
 
@@ -398,7 +445,7 @@ async def heal_series_blocker(
     blocker_job_id = diagnosis.blocker_job_id
     series_key = diagnosis.series_key
 
-    async def allowed() -> bool:
+    async def allowed(language: str | None = None) -> bool:
         # Ghost pruning remains possible, but an unreadable or held record is
         # never authority for a reset, child unlink, queue cleanup or restart.
         if not await automatic_recovery_allowed(
@@ -406,9 +453,14 @@ async def heal_series_blocker(
             require_parent=decision != SeriesDoctorDecision.UNBLOCK_PRUNE,
         ):
             return False
+        waiter_language = language or diagnosis.target_language
         return not diagnosis.waiting_job_id or await automatic_recovery_allowed(
             blackboard, diagnosis.waiting_job_id, require_parent=False,
-            publish_dependency_stage="publish",
+            publish_dependency_stage=(
+                f"publish:{waiter_language}"
+                if waiter_language and waiter_language != "vi"
+                else "publish"
+            ),
         )
 
     if not await allowed():
@@ -430,51 +482,80 @@ async def heal_series_blocker(
     try:
         if not await allowed():
             return False
+        # Diagnosis can become stale while a worker takes ownership.
+        if decision != SeriesDoctorDecision.UNBLOCK_PRUNE:
+            active, _ = await _has_active_inflight(redis, blocker_job_id)
+            if active:
+                return False
         cooldown_key = f"series:doctor:cooldown:{blocker_job_id}"
         attempts_key = f"series:doctor:attempts:{blocker_job_id}"
 
         if decision == SeriesDoctorDecision.RESUME:
-            target_stage = diagnosis.target_stage or "audio_chunk"
+            target_stage = diagnosis.target_stage or "job_init"
             if target_stage in CHUNK_STAGES or target_stage in SEGMENT_STAGES:
-                target_stage = "audio_chunk"
-            from sever.recovery.candidate_builder import remove_queue_item
-            for st in PIPELINE_STAGES:
-                await remove_queue_item(redis, st, blocker_job_id)
+                target_stage = "job_init"
+            base_stage = target_stage.split(":", 1)[0]
+            stage_language = target_stage.partition(":")[2]
+            language = diagnosis.target_language or stage_language
+            if not language and base_stage in {"final_concat", "publish"}:
+                current_fields = await blackboard.get_job_fields(blocker_job_id)
+                language = _select_pending_language(current_fields or {})
+            language = language or "vi"
+            if base_stage in {"final_concat", "publish"}:
+                target_stage = (
+                    base_stage if language == "vi" else f"{base_stage}:{language}"
+                )
 
-            logger.info(
-                "[SERIES DOCTOR] Resuming blocker job=%s (series=%s ep=%s) at stage=%s. Reason: %s",
-                blocker_job_id, series_key, diagnosis.episode_number, target_stage, diagnosis.reason,
+            if base_stage == "publish":
+                readiness_stage = "publish" if language == "vi" else f"publish:{language}"
+                readiness = await check_stage_readiness(
+                    blackboard,
+                    blocker_job_id,
+                    readiness_stage,
+                )
+                path = (await blackboard.get_job_fields(blocker_job_id)).get(lang_field("final_video_path", language), "")
+                if not readiness.ready or not path or not await FFmpegRunner().has_video_stream(path):
+                    logger.info(
+                        "series doctor: withholding publish job=%s language=%s reason=%s",
+                        blocker_job_id,
+                        language,
+                        readiness.reason,
+                    )
+                    return False
+
+            payload = build_queue_payload_for_stage(
+                target_stage,
+                job_id=blocker_job_id,
+                language=language,
             )
-
-            # Clear error flags & stall markers
-            await blackboard.clear_job_fields(
-                blocker_job_id,
-                (
-                    "error_code",
-                    "error_message",
-                    "series_stall_detected",
-                    "series_blocking_downstream",
+            if not await allowed(language) or await _is_job_in_queue(redis, base_stage, blocker_job_id, language):
+                return False
+            fields = await blackboard.get_job_fields(blocker_job_id)
+            provider_hold = fields.get("error_code") in _PROVIDER_HOLDS or fields.get("translation_retry_at")
+            if provider_hold and base_stage not in {"publish", "final_concat"}:
+                return False
+            current = await blackboard.get_stage_state(blocker_job_id, target_stage)
+            if current == StageState.DONE and base_stage == "publish":
+                return False
+            if base_stage == "final_concat" and not (await check_stage_readiness(
+                blackboard, blocker_job_id, target_stage,
+            )).ready:
+                return False
+            revision_field = f"revision:{base_stage}"
+            accepted = await blackboard.schedule_stage_recovery(
+                blocker_job_id, target_stage, current, next_state=StageState.PENDING, payload=payload,
+                expected_fields={key: fields.get(key, "") for key in (
+                    "status", revision_field, "error_code", "translation_retry_at",
+                )},
+                automatic_parent=True,
+                updates={key: fields[key] for key in ("error_code", "error_message") if provider_hold and key in fields},
+                clear_fields=("series_stall_detected", "series_blocking_downstream") + (
+                    () if provider_hold else ("error_code", "error_message")
                 ),
             )
-
-            # Reset the target stage state
-            await blackboard.reset_stage_state_for_recovery(
-                blocker_job_id, target_stage, next_state=StageState.PENDING
-            )
-
-            # Re-enqueue item to target stage
-            payload = build_queue_payload_for_stage(target_stage, job_id=blocker_job_id)
-            base_stage = target_stage.split(":", 1)[0] if ":" in target_stage else target_stage
-            await blackboard.enqueue_stage_item(base_stage, payload)
-
-            # Ensure job status is running (bypass FSM for terminal states)
-            cur_status = await blackboard.get_job_status(blocker_job_id)
-            if cur_status not in (JobStatus.RUNNING, JobStatus.PENDING):
-                try:
-                    await blackboard.set_job_status(blocker_job_id, cur_status, JobStatus.RUNNING)
-                except Exception:
-                    # FSM doesn't allow failed→running; force-write via raw hset
-                    await redis.hset(job_key(blocker_job_id), "status", JobStatus.RUNNING.value)
+            if not accepted:
+                return False
+            logger.info("[SERIES DOCTOR] Resuming blocker job=%s at stage=%s: %s", blocker_job_id, target_stage, diagnosis.reason)
 
             # Update attempts & cooldown
             await redis.setex(cooldown_key, _DOCTOR_COOLDOWN_SECONDS, "1")
@@ -491,91 +572,19 @@ async def heal_series_blocker(
             )
             return True
 
-        elif decision == SeriesDoctorDecision.CLEAN_RESTART:
-            logger.warning(
-                "[SERIES DOCTOR] Clean restarting blocker job=%s (series=%s ep=%s) from link. Reason: %s",
-                blocker_job_id, series_key, diagnosis.episode_number, diagnosis.reason,
-            )
-
-            # Clean corrupt/partial artifacts on disk
-            job_data = await blackboard.get_job_fields(blocker_job_id)
-            out_dir = job_data.get("output_dir")
-            if out_dir and Path(out_dir).is_dir():
-                try:
-                    for item in Path(out_dir).iterdir():
-                        if item.suffix in {".mp4", ".wav", ".mp3", ".jsonl", ".ass", ".srt"}:
-                            item.unlink(missing_ok=True)
-                except OSError as exc:
-                    logger.debug("Failed removing partial files in %s: %s", out_dir, exc)
-
-            # Clean Redis chunk & segment keys for this job
-            cursor = 0
-            while True:
-                cursor, chunk_keys = await redis.scan(
-                    cursor=cursor, match=f"job:{blocker_job_id}:chunk:*", count=100
-                )
-                if chunk_keys:
-                    str_keys = [k.decode() if isinstance(k, bytes) else str(k) for k in chunk_keys]
-                    unlink_fn = getattr(redis, "unlink", redis.delete)
-                    await unlink_fn(*str_keys)
-                if cursor == 0:
-                    break
-
-            # Reset all stage states to pending
-            reset_fields: dict[str, str] = {
-                "retry_count": "0",
-                "retry_count_current_stage": "0",
-                "series_doctor_tried_clean": "true",
-            }
-            for st in PIPELINE_STAGES:
-                reset_fields[f"{st}_state"] = StageState.PENDING.value
-            await blackboard.set_job_fields(blocker_job_id, reset_fields)
-
-            # Clear artifact paths
-            await blackboard.clear_job_fields(
-                blocker_job_id,
-                (
-                    "video_path",
-                    "vocals_path",
-                    "final_video_path",
-                    "segments_manifest",
-                    "error_code",
-                    "error_message",
-                    "series_stall_detected",
-                    "series_blocking_downstream",
-                ),
-            )
-
-            from sever.recovery.candidate_builder import remove_queue_item
-            for st in PIPELINE_STAGES:
-                await remove_queue_item(redis, st, blocker_job_id)
-
-            # Enqueue to download stage
-            payload = build_queue_payload_for_stage("download", job_id=blocker_job_id)
-            await blackboard.enqueue_stage_item("download", payload)
-
-            cur_status = await blackboard.get_job_status(blocker_job_id)
-            if cur_status not in (JobStatus.RUNNING, JobStatus.PENDING):
-                try:
-                    await blackboard.set_job_status(blocker_job_id, cur_status, JobStatus.RUNNING)
-                except Exception:
-                    await redis.hset(job_key(blocker_job_id), "status", JobStatus.RUNNING.value)
-
+        elif decision in {
+            SeriesDoctorDecision.NEEDS_REVIEW,
+            SeriesDoctorDecision.CLEAN_RESTART,
+            SeriesDoctorDecision.MAX_HEALS_EXCEEDED,
+        }:
+            await blackboard.set_job_fields(blocker_job_id, {
+                "series_doctor_last_action": "needs_review",
+                "series_doctor_reason": diagnosis.reason,
+            })
             await redis.setex(cooldown_key, _DOCTOR_COOLDOWN_SECONDS, "1")
-            new_attempts = await redis.incr(attempts_key)
-            await redis.expire(attempts_key, 86400)
+            return False
 
-            await blackboard.set_job_fields(
-                blocker_job_id,
-                {
-                    "series_doctor_last_action": "clean_restart",
-                    "series_doctor_stage": "download",
-                    "series_doctor_attempts": str(new_attempts),
-                },
-            )
-            return True
-
-        elif decision in {SeriesDoctorDecision.UNBLOCK_PRUNE, SeriesDoctorDecision.MAX_HEALS_EXCEEDED}:
+        elif decision == SeriesDoctorDecision.UNBLOCK_PRUNE:
             logger.warning(
                 "[SERIES DOCTOR] Pruning unrecoverable blocker job=%s from series=%s index. Reason: %s",
                 blocker_job_id, series_key, diagnosis.reason,
@@ -639,6 +648,7 @@ async def check_and_heal_series_dependency(
     )
     if diagnosis.decision in {
         SeriesDoctorDecision.RESUME,
+        SeriesDoctorDecision.NEEDS_REVIEW,
         SeriesDoctorDecision.CLEAN_RESTART,
         SeriesDoctorDecision.UNBLOCK_PRUNE,
         SeriesDoctorDecision.MAX_HEALS_EXCEEDED,

@@ -1,5 +1,15 @@
 # sever Current Repo Mapping
 
+> **[TRẠNG THÁI TÀI LIỆU — CẬP NHẬT 2026-12-22]:** Tài liệu lịch sử dưới đây được giữ nguyên để tham chiếu, nhưng **nhiều đánh giá và tên module đã lỗi thời (`docDrift`)** so với mã nguồn hiện tại và kết quả kiểm toán đại tu:
+> - Các module/worker cũ nêu bên dưới (`adapters_video_clip.py`, `adapters_segment_render.py`, `adapters_merge.py`, `adapters_dynamic_config.py`, `VideoClipWorker`, `SegmentRenderWorker`, `QCWorker`, `MergeWorker`) không còn tồn tại (đã hợp nhất vào `overlay_chunk_worker.py` và `final_concat_worker.py` theo `sever/core/contracts.py:53-56` và `sever/control/factory.py:36-48`).
+> - Các service API đã bỏ tiền tố `v2_` (`jobs.py`, `workers.py`, `metrics.py`, `system.py`, `actions.py` thay cho `v2_*.py`).
+> - Đánh giá `đúng` cho `core/`, `recovery/`, `observer/`, `startup/`, và `Stage worker implementations` không còn phản ánh thực tế vận hành: `JobInitWorker` tự quản lý `pipeline:active_jobs` & slot, `ObserverWorker` ghi trực tiếp `runtime_status="dead"` và xóa đĩa, `RecoveryWorker` + `tts_gap_reconciler` + `stuck_job_sweeper` + `series_doctor` thực hiện healing/điều phối trực tiếp, `FinalConcatWorker` ghi SQLite trực tiếp, còn `ThumbnailWorker` chạy ngoài `StageWorkerBase`.
+> - **Chỉ dẫn mới:** Xem bộ tài liệu chuẩn bị đại tu tại `sever/docs/overhaul/`:
+>   - `sever/docs/overhaul/00-OVERHAUL-MASTER-AUDIT.md` (Kiểm toán tổng thể & `docDrift`)
+>   - `sever/docs/overhaul/01-RELATED-REPOS-ECOSYSTEM.md` (Hệ sinh thái repo liên quan)
+>   - `sever/docs/overhaul/02-PGRUST-TARGET-ARCHITECTURE.md` (Kiến trúc mục tiêu Postgres + Rust + Python Media Workers)
+>   - `sever/docs/overhaul/03-STRANGLER-MIGRATION-PLAN.md` (Lộ trình chuyển đổi Strangler Fig)
+
 This document maps the current codebase against the `sever` constitution.
 
 ## Rating scale

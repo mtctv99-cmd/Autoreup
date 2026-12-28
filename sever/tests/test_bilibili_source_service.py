@@ -30,6 +30,42 @@ async def test_source_html_fetch_uses_runtime_bilibili_scan_tier(monkeypatch: py
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("code", [-404, 62002])
+async def test_source_html_soft_404_raises_unavailable(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    import httpx
+    from sever.services.bilibili_scraper_service import ScraperUnavailableError
+
+    class _FakeResp:
+        text = f'<script>window.__INITIAL_STATE__={{"error":{{"code":404,"trueCode":{code}}}}};</script>'
+
+    class _FakeClient:
+        def __init__(self, *a, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return None
+        async def get(self, url): return _FakeResp()
+
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeClient)
+    service = BilibiliSourceService()
+    service._bili_service = _BilibiliService()
+    with pytest.raises(ScraperUnavailableError, match=str(code)):
+        await service.get_videos_from_html("https://www.bilibili.com/video/BV11TUuzuEaE")
+
+
+def test_browser_scraper_propagates_missing_playlist_as_unavailable(monkeypatch):
+    from unittest.mock import Mock
+    from sever.services.bilibili_scraper_service import BilibiliScraperService, ScraperUnavailableError
+
+    scraper = BilibiliScraperService()
+    scraper.page = Mock()
+    scraper.page.run_js.return_value = None
+    scraper.page.ele.return_value = None
+    monkeypatch.setattr(scraper, "_init_browser", lambda: None)
+    monkeypatch.setattr("sever.services.bilibili_scraper_service.time.sleep", lambda _: None)
+    with pytest.raises(ScraperUnavailableError, match="Playlist container not found"):
+        scraper.get_playlist_videos("https://www.bilibili.com/video/BV1234567890")
+
+
+@pytest.mark.asyncio
 async def test_discover_videos_expands_direct_bv_when_html_has_series_context(monkeypatch: pytest.MonkeyPatch) -> None:
     service = BilibiliSourceService()
     expected = [

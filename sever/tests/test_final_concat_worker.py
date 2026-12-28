@@ -89,6 +89,9 @@ async def test_final_concat_applies_channel_final_speed(tmp_path: Path, monkeypa
         return True
 
     worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.get_duration.return_value = 8.5
+    worker._ffmpeg.has_video_stream.return_value = True
+    worker._ffmpeg.has_audio_stream.return_value = True
     worker._ffmpeg.concat_videos = AsyncMock(side_effect=fake_concat)
     worker._ffmpeg.apply_speed = AsyncMock(side_effect=fake_apply_speed)
 
@@ -135,6 +138,9 @@ async def test_final_concat_skips_speed_when_one(tmp_path: Path, monkeypatch: py
         return True
 
     worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.get_duration.return_value = 8.5
+    worker._ffmpeg.has_video_stream.return_value = True
+    worker._ffmpeg.has_audio_stream.return_value = True
     worker._ffmpeg.concat_videos = AsyncMock(side_effect=fake_concat)
     worker._ffmpeg.apply_speed = AsyncMock(side_effect=fake_apply_speed)
 
@@ -183,6 +189,9 @@ async def test_final_concat_reuses_checkpoint_after_speed_failure(tmp_path: Path
         return True
 
     worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.get_duration.return_value = 8.5
+    worker._ffmpeg.has_video_stream.return_value = True
+    worker._ffmpeg.has_audio_stream.return_value = True
     worker._ffmpeg.concat_videos = AsyncMock(side_effect=fake_concat)
     worker._ffmpeg.apply_speed = AsyncMock(side_effect=flaky_apply_speed)
 
@@ -211,14 +220,83 @@ async def test_final_concat_reuses_checkpoint_after_speed_failure(tmp_path: Path
     assert len(speed_attempts) == 2
 
 
+@pytest.mark.asyncio
+async def test_final_concat_different_leases_do_not_share_output_file(tmp_path):
+    from sever.core.revisions import lease_context
+
+    worker = _worker(_FakeRedis())
+    chunk = tmp_path / "chunk.mp4"
+    chunk.write_bytes(b"chunk")
+    await worker._blackboard.set_job_fields("j", {"num_chunks": "1", "output_dir": str(tmp_path)})
+    await worker._blackboard.set_chunk_fields("j", 0, {"overlay_chunk_path": str(chunk)})
+    paths = []
+    for token in ("first", "second"):
+        context = lease_context.set(("inflight:final_concat:j:vi", token))
+        try:
+            paths.append((await worker.load_input({"job_id": "j", "language": "vi"})).output_path)
+        finally:
+            lease_context.reset(context)
+    assert paths[0] != paths[1]
+    assert Path(paths[0]).parent == Path(paths[1]).parent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalidate", [False, True])
+async def test_final_concat_reuses_verified_post_speed_checkpoint_after_sticker_failure(tmp_path, monkeypatch, invalidate):
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    chunk = tmp_path / "chunk.mp4"
+    chunk.write_bytes(b"chunk")
+    final = tmp_path / "final.mp4"
+    monkeypatch.setattr("sever.workers.final_concat_worker.get_scratch_dir", lambda: str(tmp_path))
+    worker._resolve_final_speed = AsyncMock(return_value=1.0)
+    worker._resolve_download_speed = AsyncMock(return_value=0.85)
+    worker._resolve_sticker_config = AsyncMock(return_value={
+        "mode": "gif", "path": "sticker.gif", "height_ratio": 0.1, "position": "bottom-right", "margin": 1,
+    })
+    worker._ffmpeg = AsyncMock()
+    worker._ffmpeg.get_duration.return_value = 8.5
+    worker._ffmpeg.has_video_stream.return_value = True
+    worker._ffmpeg.has_audio_stream.return_value = True
+
+    async def concat(chunks, output, **kwargs):
+        Path(output).write_bytes(b"concat")
+        return True
+
+    async def speed(source, factor, output):
+        Path(output).write_bytes(b"speed")
+        return True
+
+    async def sticker(source, path, output, **kwargs):
+        assert Path(source).read_bytes() == b"speed"
+        if worker._ffmpeg.overlay_looping_gif.await_count == 1:
+            return False
+        Path(output).write_bytes(b"final")
+        return True
+
+    worker._ffmpeg.concat_videos.side_effect = concat
+    worker._ffmpeg.apply_speed.side_effect = speed
+    worker._ffmpeg.overlay_looping_gif.side_effect = sticker
+    from sever.workers.final_concat_worker import FinalConcatInput
+    inputs = FinalConcatInput(job_id="j", chunk_paths=[str(chunk)], output_path=str(final), language="vi")
+    with pytest.raises(RuntimeError, match="Required sticker overlay failed"):
+        await worker.execute_stage(inputs)
+    if invalidate:
+        chunk.write_bytes(b"different input")
+    await worker.execute_stage(inputs)
+    assert final.read_bytes() == b"final"
+    assert worker._ffmpeg.concat_videos.await_count == (2 if invalidate else 1)
+    assert worker._ffmpeg.apply_speed.await_count == (2 if invalidate else 1)
+
+
 # ---------------------------------------------------------------------------
 # Pipeline slot release tests
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_persist_done_releases_pipeline_slot_when_all_langs_done(tmp_path: Path) -> None:
-    """persist_done removes job from pipeline:active_jobs when all target languages finished."""
+async def test_persist_done_keeps_pipeline_slot_until_final_completion(tmp_path: Path) -> None:
+    """Writing the output cannot free a slot before the final state CAS."""
     redis = _FakeRedis()
     worker = _worker(redis)
     final_path = tmp_path / "final.mp4"
@@ -233,8 +311,7 @@ async def test_persist_done_releases_pipeline_slot_when_all_langs_done(tmp_path:
 
     await worker.persist_done(FinalConcatOutput("job-multi", str(final_path), language="vi"))
 
-    members = await redis.smembers(pipeline_active_jobs_key())
-    assert b"job-multi" not in members
+    assert b"job-multi" in await redis.smembers(pipeline_active_jobs_key())
 
 
 @pytest.mark.asyncio
@@ -258,21 +335,29 @@ async def test_persist_done_keeps_slot_when_other_lang_pending(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_persist_done_releases_slot_single_lang(tmp_path: Path) -> None:
-    """Single-language job releases slot immediately on persist_done."""
-    redis = _FakeRedis()
-    worker = _worker(redis)
-    final_path = tmp_path / "final.mp4"
-    final_path.write_bytes(b"video")
+@pytest.mark.parametrize("stale", [True, False])
+async def test_final_completion_releases_slot_only_for_current_owner(stale) -> None:
+    from sever.core.keys import inflight_key
+    from sever.core.revisions import lease_context, revision_context
 
-    await redis.sadd(pipeline_active_jobs_key(), "job-vi")
-    # No target_languages field → defaults to ["vi"]
-    await redis.hset(job_key("job-vi"), mapping={})
-
-    await worker.persist_done(FinalConcatOutput("job-vi", str(final_path), language="vi"))
-
-    members = await redis.smembers(pipeline_active_jobs_key())
-    assert b"job-vi" not in members
+    fakeredis = pytest.importorskip("fakeredis.aioredis")
+    async with fakeredis.FakeRedis() as redis:
+        bb = BlackboardClient(redis)
+        await redis.sadd(pipeline_active_jobs_key(), "job-vi")
+        await redis.hset(job_key("job-vi"), mapping={"final_concat_state": "running"})
+        await bb.create_inflight("final_concat", "job-vi:vi", "owner", 60, {"lease_token": "owner"})
+        lease = lease_context.set((inflight_key("final_concat", "job-vi:vi"), "stale" if stale else "owner"))
+        rev = revision_context.set(("job-vi", "final_concat", "0"))
+        try:
+            applied = await bb.cas_stage_state_for_item(
+                {"job_id": "job-vi", "language": "vi"}, "final_concat", StageState.RUNNING, StageState.DONE,
+            )
+        finally:
+            revision_context.reset(rev)
+            lease_context.reset(lease)
+        assert applied is not stale
+        assert bool(await redis.sismember(pipeline_active_jobs_key(), "job-vi")) is stale
+        assert await bb.get_stage_state("job-vi", "final_concat") == (StageState.RUNNING if stale else StageState.DONE)
 
 
 @pytest.mark.asyncio
@@ -332,11 +417,12 @@ async def test_invalid_download_baseline_fails(value):
 
 
 @pytest.mark.parametrize("config, expected", [
-    ({"final_speed": 1}, 1.15),
-    ({"final_speed": 1.05}, 1.15),
+    ({"final_speed": 1}, 1),
+    ({"final_speed": 1.05}, 1.05),
     ({"final_speed": 1.3}, 1.3),
     ({"final_speed": 1, "final_speed_reference": "original"}, 1),
     ({"final_speed": 1.05, "final_speed_reference": "original"}, 1.05),
+    ({}, 1.0),
 ])
 def test_speed_compatibility_migration(config, expected):
     from sever.config.runtime_settings import normalize_speed_config
@@ -345,7 +431,7 @@ def test_speed_compatibility_migration(config, expected):
     assert result["final_speed_reference"] == "original"
 
 
-@pytest.mark.parametrize("marker, expected", [(None, 1.15), ("original", 1.0)])
+@pytest.mark.parametrize("marker, expected", [(None, 1.0), ("original", 1.0)])
 def test_channel_speed_migration_reaches_upload_target(marker, expected):
     from sever.api.services.profiles import flatten_browser_profile, upload_target_from_browser_profile
     config = {"final_speed": 1.0}
@@ -359,7 +445,7 @@ def test_channel_speed_migration_reaches_upload_target(marker, expected):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("marker, expected", [(None, 1.15), ("original", 1.0)])
+@pytest.mark.parametrize("marker, expected", [(None, 1.0), ("original", 1.0)])
 async def test_global_speed_migrates_before_default_merge(monkeypatch, marker, expected):
     from sever.config import runtime_settings
     config = {"final_speed": 1.0}

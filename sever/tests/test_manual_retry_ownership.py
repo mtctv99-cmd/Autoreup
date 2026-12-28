@@ -5,8 +5,40 @@ import pytest
 
 from sever.api.services.actions import enqueue_manual_retry
 from sever.core.blackboard import BlackboardClient
+from sever.core.keys import chunk_key, pipeline_active_jobs_key
 from sever.core.stage_readiness import ResumeTarget
 from sever.tests.test_blackboard import _FakeRedis
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", ["TranslationProviderReview", "TranslationProviderWait"])
+async def test_manual_provider_retry_preserves_cache_and_waits_for_slot(monkeypatch, code):
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    await bb.set_job_fields("j", {"status": "running", "translate_state": "failed", "num_chunks": "1",
+                                  "error_code": code, "pipeline_slot_released": "true", "retry_count": "3",
+                                  "translation_wait_started_at": "1000", "translation_provider_probes": "4"})
+    partial = {"stt_state": "done", "segments": '[{"text":"你好"}]', "translation_partial:vi": "kept"}
+    await redis.hset(chunk_key("j", 0), mapping=partial)
+    monkeypatch.setattr("sever.config.static.get_max_active_pipeline_jobs", lambda: 1)
+    await redis.sadd(pipeline_active_jobs_key(), "other")
+    result = await enqueue_manual_retry(redis, job_id="j", stage="translate")
+    assert result["status"] == "busy"
+    assert (await bb.get_job_fields("j"))["error_code"] == code
+    assert not await redis.llen("queue:translate")
+    assert not await redis.llen("queue:download")
+
+    await redis.srem(pipeline_active_jobs_key(), "other")
+    result = await enqueue_manual_retry(redis, job_id="j", stage="translate")
+    assert result == {"status": "queued", "job_id": "j", "stage": "translate"}
+    assert await redis.smembers(pipeline_active_jobs_key()) == {b"j"}
+    assert await bb.get_chunk_fields("j", 0) == partial
+    fields = await bb.get_job_fields("j")
+    assert fields["translate_state"] == "retry_scheduled"
+    assert fields["retry_count"] == "3"
+    assert not fields.get("error_code")
+    assert not fields.get("translation_wait_started_at")
+    assert [json.loads(raw)["item_id"] for raw in await redis.lrange("queue:translate", 0, -1)] == ["j:translate"]
 
 
 @pytest.mark.asyncio
@@ -162,11 +194,12 @@ async def test_manual_existing_final_requires_exact_lane_done(
 
 
 @pytest.mark.asyncio
-async def test_existing_chooser_callers_keep_file_based_publish_default(tmp_path):
+async def test_chooser_requires_final_done_even_when_a_file_exists(tmp_path):
     from sever.core.stage_readiness import choose_artifact_resume_target
     redis = _FakeRedis()
     final = tmp_path / "final.mp4"
     final.write_bytes(b"final")
     await BlackboardClient(redis).set_job_fields("j", {"final_concat_state": "failed", "final_video_path": str(final)})
     target = await choose_artifact_resume_target(redis, job_id="j", current_stage="final_concat")
-    assert target.stage == "publish"
+    # A final file alone no longer authorizes publish; final ownership must be DONE.
+    assert target.stage == "final_concat"

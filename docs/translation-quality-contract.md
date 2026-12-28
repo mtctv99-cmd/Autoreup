@@ -1,0 +1,5 @@
+# Confirmed translation glossary backend contract
+
+Authorized job producers may supply `translation_glossary:<target-language>` through `BlackboardClient.set_job_fields(job_id, fields)` before translation. The value is a JSON object mapping exact source names/terms to confirmed target strings, for example `{"Alice":"An"}`. Both keys and values must be nonempty strings. Invalid input fails translation; absent input means an empty glossary. The worker never infers confirmed names. This backend contract currently has no dedicated UI editor.
+
+The glossary and read-only neighboring source lines participate in the translation content identity, so changing them invalidates cached translations. Each chunk receives up to two source lines before and after it with IDs outside requested IDs; context is never a requested translation. Each provider subbatch permits one repair within its shared timeout, then existing fallback tiers receive only unresolved IDs. Exhausted contradiction checks produce structured review flags rather than TTS content.

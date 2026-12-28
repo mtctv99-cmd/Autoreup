@@ -80,6 +80,12 @@ class _ThumbnailRedis:
         self.processing = []
         self.attempts = []
         self.worker = None
+        self.registry = set()
+    async def sadd(self, key, value): self.registry.add(value); return 1
+    async def smembers(self, key): return self.registry.copy()
+    async def srem(self, key, value): self.registry.discard(value); return 1
+    async def exists(self, key): return key.endswith(":lease")
+    async def llen(self, key): return len(self.processing)
     async def set(self,*args,**kw): return True
     async def delete(self,*args): return 1
     async def expire(self,*args): return True
@@ -95,7 +101,13 @@ class _ThumbnailRedis:
     async def lset(self,key,index,value):
         self.processing[index]=value
     async def hgetall(self,key): return {"status":"running"}
-    async def eval(self,script,n,processing,queue,raw,retry):
+    async def eval(self,script,n,*args):
+        if n == 3:
+            # The current owner's processing lease is live; recovery must leave
+            # its durable claim alone, exactly as the Lua EXISTS guard does.
+            assert await self.exists(args[1])
+            return 0
+        processing,queue,raw,retry=args
         self.processing.remove(raw)
         if retry: self.pending.append(retry)
         return 1
@@ -133,7 +145,10 @@ async def test_thumbnail_cancellation_preserves_claim(monkeypatch):
 @pytest.mark.asyncio
 async def test_tts_batch_waits_before_provider_dispatch(monkeypatch):
     worker = tts_worker.TTSWorker.__new__(tts_worker.TTSWorker)
-    worker._blackboard = SimpleNamespace(get_job_fields=AsyncMock(return_value={}))
+    worker._blackboard = SimpleNamespace(
+        get_job_fields=AsyncMock(return_value={}),
+        get_segment_fields=AsyncMock(return_value={}),
+    )
     worker.stage = "tts"
     worker.worker_id = "test"
     worker._inflight_ttl = 60
@@ -242,14 +257,28 @@ async def test_thumbnail_thread_only_publishes_complete_owned_image(tmp_path, mo
         hgetall=AsyncMock(return_value={"output_dir": str(tmp_path), "cover_path": str(cover)}),
         hset=AsyncMock(), eval=AsyncMock(return_value=1),
     )
-    token = None
+    locks = {}
     async def acquire(key, value, **kwargs):
-        nonlocal token
-        token = value
+        assert kwargs.get("nx") is True
+        assert kwargs.get("ex", 0) > 0
+        if kwargs.get("nx") and key in locks:
+            return False
+        locks[key] = value
         return True
     async def current(key):
-        return b"replacement" if outcome == "lost_lock" else token.encode()
+        if outcome == "lost_lock" and key == "lock:thumbnail:job1":
+            return b"replacement"
+        value = locks.get(key)
+        return value.encode() if value is not None else None
+    async def lock_script(script, count, key, token):
+        if await current(key) != token.encode():
+            return 0
+        if "'del'" in script:
+            del locks[key]
+        return 1
     redis.set, redis.get = acquire, current
+    redis.eval = AsyncMock(side_effect=lock_script)
+    monkeypatch.setattr(thumbnail_worker, "_post_json_sync", Mock(return_value={}))
     monkeypatch.setattr(thumbnail_worker, "_collect_transcript_lines", AsyncMock(return_value=["speech"]))
     monkeypatch.setattr(thumbnail_worker.SettingsDB, "hydrated_shared_tier_configs", lambda: [])
     monkeypatch.setattr(thumbnail_worker, "_resolve_endpoints_from_tiers", lambda _: ("", "", "", []))
@@ -273,7 +302,8 @@ async def test_thumbnail_thread_only_publishes_complete_owned_image(tmp_path, mo
                 await task
             assert not target.exists()
             # The lock has been returned while the old composer is still alive.
-            assert redis.eval.await_count == 1
+            assert "lock:thumbnail:job1" not in locks
+            assert thumbnail_worker.THUMBNAIL_IMAGE_GEN_LOCK_KEY not in locks
         finish.set()
         assert await asyncio.to_thread(finished.wait, 5)
         if outcome == "lost_lock":

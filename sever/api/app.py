@@ -26,7 +26,7 @@ from sever.core.blackboard import BlackboardClient
 from sever.config.runtime_settings import ConfigClass
 from sever.config.static import ensure_scratch_dir, get_redis_url, get_required_bool_env
 from sever.config.activation import get_active_config
-from sever.api.routes import jobs, metrics, api, workers, crud, short_films, external_upload, youtube_oauth
+from sever.api.routes import jobs, metrics, api, workers, crud, short_films, external_upload, youtube_oauth, hunter
 from sever.config.static import get_sever_api_key
 from sever.services.admin_config import AdminConfigService, backfill_sqlite_from_active_settings
 from sever.api.services.profiles import ProfileService
@@ -262,6 +262,7 @@ app.include_router(crud.router)
 app.include_router(short_films.router)
 app.include_router(external_upload.router)
 app.include_router(youtube_oauth.router)
+app.include_router(hunter.router)
 
 # ---------------------------------------------------------------------------
 # WebSocket endpoint — real-time worker status

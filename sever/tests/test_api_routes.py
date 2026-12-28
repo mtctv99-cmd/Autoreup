@@ -54,6 +54,8 @@ from sever.api.app import (
 from fastapi import HTTPException
 
 from sever.api.routes import crud
+from sever.api.routes import api as api_routes
+from sever.api.routes.api import PlaylistReupRequest, activate_reup_job
 from sever.api.services.artifacts import ArtifactService
 from sever.api.services.profiles import ProfileService
 from sever.api.services.jobs import (
@@ -81,6 +83,28 @@ def _isolate_sqlite_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     test_db = tmp_path / "test_sever.db"
     monkeypatch.setattr(_db_module, "_DB_PATH", test_db)
     monkeypatch.setattr(_db_module, "_db_initialized", False)
+
+
+@pytest.mark.asyncio
+async def test_activate_reup_job_maps_policy_conflict_to_409(monkeypatch: pytest.MonkeyPatch) -> None:
+    class ConflictingWatcherService:
+        def __init__(self, redis):
+            pass
+
+        async def create_reup_job(self, playlist_id, video_id, target_channels):
+            raise ValueError("Existing policy job has different destinations")
+
+    monkeypatch.setattr(api_routes, "WatcherService", ConflictingWatcherService)
+    with pytest.raises(HTTPException) as exc_info:
+        await activate_reup_job(
+            "playlist-1",
+            "video-1",
+            PlaylistReupRequest(target_channels=["channel-1"]),
+            redis=_FakeRedis(),
+        )
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "Existing policy job has different destinations"
 
 
 def test_artifact_path_rejects_sibling_prefix_traversal(tmp_path: Path) -> None:
@@ -1868,6 +1892,18 @@ async def test_api_create_and_list_jobs() -> None:
 @pytest.mark.asyncio
 async def test_api_create_job_persists_pipeline_config_fields() -> None:
     redis = _FakeRedis()
+    _db_module.BrowserProfilesDB.create(
+        "yt-main",
+        "YouTube Main",
+        platform="youtube",
+        type="upload",
+    )
+    _db_module.BrowserProfilesDB.create(
+        "yt-secondary",
+        "YouTube Secondary",
+        platform="youtube",
+        type="upload",
+    )
 
     created = await create_job(
         CreateJobRequest(
@@ -1876,7 +1912,7 @@ async def test_api_create_job_persists_pipeline_config_fields() -> None:
             download_type="video",
             render_profile_id="fast-cpu",
             voice_id="vi_female_1",
-            target_channels=["yt-main", "tt-main"],
+            target_channels=["yt-main", "yt-secondary"],
             upload_immediately=True,
             series_title_reuse=True,
         ),
@@ -1887,7 +1923,7 @@ async def test_api_create_job_persists_pipeline_config_fields() -> None:
     assert job[b"download_type"] == b"video"
     assert job[b"render_profile_id"] == b"fast-cpu"
     assert job[b"voice_id"] == b"vi_female_1"
-    assert json.loads(job[b"target_channels"].decode()) == ["yt-main", "tt-main"]
+    assert json.loads(job[b"target_channels"].decode()) == ["yt-main", "yt-secondary"]
     assert job[b"upload_immediately"] == b"true"
     assert job[b"series_title_reuse"] == b"true"
 

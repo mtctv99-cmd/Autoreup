@@ -38,6 +38,8 @@ class TranslationBatch:
     title_mode: bool = False
     source_language: str = "zh"
     target_language: str = "vi"
+    glossary: Dict[str, str] = field(default_factory=dict)
+    neighbor_context: List[TranslationSegment] = field(default_factory=list)
 
 @dataclass
 class TranslationResult:
@@ -46,6 +48,36 @@ class TranslationResult:
     error: Optional[str] = None
     tier_used: Optional[str] = None
     is_degraded: bool = False
+    quality_flags: List[str] = field(default_factory=list)
+    failure_kind: Optional[str] = None
+    retry_after_seconds: int = 0
+
+
+class TranslationProviderError(RuntimeError):
+    """A provider cannot serve this request; repeating its content is not a repair."""
+
+    def __init__(self, kind: str, status: Optional[int] = None):
+        self.kind = kind
+        self.status = status
+        super().__init__(f"provider_{kind}" + (f" (HTTP {status})" if status else ""))
+
+    @property
+    def cooldown_seconds(self) -> int:
+        if self.kind == "quota":
+            return QUOTA_COOLDOWN_SECONDS
+        if self.kind in {"authentication", "configuration"}:
+            return AUTH_COOLDOWN_SECONDS
+        return UPSTREAM_COOLDOWN_SECONDS
+
+
+class TranslationContentError(ValueError):
+    """The provider replied, but its response cannot contain translation text."""
+
+
+class TranslationQualityError(ValueError):
+    def __init__(self, flags: list[str]):
+        super().__init__(", ".join(flags))
+        self.flags = flags
 
 # --- Dynamic Prompt Builders ---------------------------------------------------
 
@@ -73,7 +105,8 @@ VĂN PHONG DỊCH THOẠI (DUBBING/VOICEOVER) & RÀNG BUỘC ĐỘ DÀI:
 
 CHUẨN HÓA ĐỌC CHO TTS (TTS NORMALIZATION):
 5. CHUYỂN 100% SỐ VÀ KÝ HIỆU THÀNH CHỮ:
-   - Số đếm/thứ tự/số lượng: "123" -> "một trăm hai mươi ba", "tập 3" -> "tập ba", "1/2" -> "một phần hai".
+   - TUYỆT ĐỐI KHÔNG để chữ số Ả Rập, %, $, hay ký hiệu toán trong bản dịch; mọi con số phải viết thành chữ tiếng Việt.
+   - Số đếm/thứ tự/số lượng: "123" -> "một trăm hai mươi ba", "tập 3" -> "tập ba", "1/2" -> "một phần hai", "3,5" -> "ba phẩy năm".
    - Thời gian/ngày tháng: "14:30" -> "mười bốn giờ ba mươi phút", "15/8" -> "ngày mười lăm tháng tám".
    - Tiền tệ & đơn vị: "$" -> "đô la", "100k" -> "một trăm nghìn", "50%" -> "năm mươi phần trăm", "10kg" -> "mười ki lô gam".
    - Viết tắt: "VIP" -> "víp", "OK" -> "ô kê", "MC" -> "em-xi".
@@ -87,6 +120,8 @@ CHUẨN HÓA ĐỌC CHO TTS (TTS NORMALIZATION):
    - Giáo viên - học sinh: "thầy/cô - em"; học sinh xưng "em", gọi "thầy/cô".
    - CẤM TUYỆT ĐỐI: gọi cha/mẹ là "con" hoặc "em"; mẹ gọi con trai là "ông/anh"; dùng "cô" cho nhân vật nam; tự xưng "mẹ" khi nói với chồng/con dâu; hai bên cùng xưng "em" hoặc cùng gọi "anh".
 9. TÊN RIÊNG & CHỮ HÁN SÓT: Không bịa tên, không đổi tên nhân vật/địa danh/thương hiệu so với câu gốc (giữ phiên âm Hán-Việt nhất quán trong cả batch). Chữ Hán còn sót phải chuyển hết sang tiếng Việt, kể cả số Hán (二十 -> hai mươi, 三 -> ba). Giữ viết hoa cho tên thương hiệu Latin (Coca, Kelly, VIP).
+   - TÊN RIÊNG TIẾNG ANH/LATIN (người, địa danh) phải chuyển sang phiên âm Việt dễ đọc thay vì giữ chữ Latin: "John" -> "Giôn", "Mike" -> "Mai-cơ", "Mary" -> "Mê-ri", "Steve" -> "Xtíp", "David" -> "Đê-vít", "Anna" -> "An-na", "New York" -> "Niu Oóc".
+   - Tên thương hiệu quen thuộc giữ nguyên: Coca-Cola, iPhone, YouTube, Facebook, TikTok.
 10. KHÔNG NỐI Ý SANG SEGMENT KHÁC: Mỗi segment chỉ dịch đúng phần lời trong segment đó. Nếu câu gốc bị cắt giữa dòng, dịch phần đang có và dừng; không tự thêm vế còn thiếu, không gộp ý của segment kế tiếp.
 11. ĐẦU RA: CHỈ XUẤT JSON ARRAY. Không giải thích, không markdown.
 """,
@@ -306,10 +341,34 @@ class TranslationValidator:
         "lo": re.compile(r'[\u0E80-\u0EFF]'),
         "id": re.compile(r'[a-zA-Z]'),
         "ms": re.compile(r'[a-zA-Z]'),
-        "ja": re.compile(r'[\u3040-\u309F\u30A0-\u30FF]'),
+        "ja": re.compile(r'[\u3040-\u309F\u30A0-\u30FF\u4e00-\u9fff]'),
         "ko": re.compile(r'[\uAC00-\uD7AF\u1100-\u11FF]'),
         "hi": re.compile(r'[\u0900-\u097F]'),
     }
+
+    def source_quality_flags(self, original: str, translated: str, target_language: str = "vi") -> list[str]:
+        """Conservative contradiction signals, not a general semantic verdict.
+
+        Evaluate joined response text so a sentence split across subtitle IDs can
+        move a negation between adjacent IDs without causing false rejection.
+        """
+        if target_language.lower() != "vi" or not self.has_chinese(original):
+            return []
+        flags = []
+        source_numbers = re.findall(r"(?<![\d.])\d+(?:[.,]\d+)?", original)
+        target_numbers = re.findall(r"(?<![\d.])\d+(?:[.,]\d+)?", translated)
+        if source_numbers and target_numbers and sorted(source_numbers) != sorted(target_numbers):
+            flags.append("needs_review:numeric_contradiction")
+        # Only explicit, unambiguous negative assertions; questions, idioms and
+        # short fragments require contextual human review rather than this gate.
+        if re.search(r"(?:我|他|她)(?:没有|从未|绝不)", original) and not re.search(
+            r"\b(?:không|chưa|chẳng|đừng|chả)\b", translated, re.I
+        ):
+            flags.append("needs_review:missing_explicit_negation")
+        words = translated.casefold().split()
+        if len(words) >= 16 and len(set(words)) <= 2 and len(original) >= 12 and len(set(original)) >= 8:
+            flags.append("needs_review:degenerate_repetition")
+        return flags
 
     def has_chinese(self, text: str) -> bool:
         return bool(self.CHINESE_PATTERN.search(text))
@@ -328,25 +387,25 @@ class TranslationValidator:
             fixed = re.sub(gp, '', fixed, flags=re.IGNORECASE | re.MULTILINE).strip()
         return fixed
 
-    def is_valid(self, original: str, translated: str, target_language: str = "vi") -> bool:
-        if not translated or not translated.strip():
-            return False
-        # Reject if target language is not Chinese and translated contains Chinese characters
-        if target_language != "zh" and self.has_chinese(translated):
-            return False
-        # Ratio check: translated shouldn't be suspiciously short compared to original
+    def validation_error(self, original: str, translated: str, target_language: str = "vi") -> Optional[str]:
+        if not isinstance(translated, str):
+            return "nonstring_translation"
+        if not translated.strip():
+            return "empty_translation"
+        if target_language.lower() not in {"zh", "ja"} and self.has_chinese(translated):
+            return "untranslated_chinese"
         if len(original) > 10 and len(translated) < 2:
-            return False
-        # If original has words/letters, verify translated contains characters from target language script
+            return "translation_too_short"
         pattern = self.TARGET_LANG_PATTERNS.get(target_language.lower())
         if pattern:
-            if not pattern.search(translated):
-                if re.search(r'[\u4e00-\u9fff\w]', original):
-                    return False
-        else:
-            if not re.search(r'[a-zA-Z0-9\u00C0-\u1EF9\u0E00-\u0E7F\u0E80-\u0EFF\u1780-\u17FF\u0900-\u097F\u3040-\u309F\uAC00-\uD7AF]', translated):
-                return False
-        return True
+            if not pattern.search(translated) and re.search(r'[\u4e00-\u9fff\w]', original):
+                return "target_script_mismatch"
+        elif not re.search(r'[a-zA-Z0-9\u00C0-\u1EF9\u0E00-\u0E7F\u0E80-\u0EFF\u1780-\u17FF\u0900-\u097F\u3040-\u309F\uAC00-\uD7AF]', translated):
+            return "target_script_mismatch"
+        return None
+
+    def is_valid(self, original: str, translated: str, target_language: str = "vi") -> bool:
+        return self.validation_error(original, translated, target_language) is None
 
 # --- Service ------------------------------------------------------------------
 
@@ -379,7 +438,7 @@ class TranslationService:
         self.tiers = [t for t in tier_configs if t.get("enabled", True)]
         self._redis = redis
         self.validator = TranslationValidator()
-        self.max_retries = 3
+        self.max_retries = 2
         self._local_tier_cooldowns: Dict[str, float] = {}
 
     async def translate_batch(
@@ -389,8 +448,16 @@ class TranslationService:
         if not batch.segments:
             return TranslationResult(segments=[])
 
+        quality_flags: Dict[int, set[str]] = {}
+        provider_failures: Dict[int, set[str]] = {}
         pending = list(batch.segments)
         all_translated_map: Dict[int, TranslatedSegment] = {}
+        tier_names: list[str] = []
+
+        def record_provider_failure(kind: str) -> None:
+            for segment in pending:
+                if segment.index not in all_translated_map:
+                    provider_failures.setdefault(segment.index, set()).add(kind)
 
         for tier in self.tiers:
             if not pending:
@@ -399,74 +466,101 @@ class TranslationService:
             tier_name = tier.get("tier_key") or tier.get("provider_name") or tier.get("provider") or f"tier_{tier.get('model')}"
             if not tier_name or tier_name == "unknown":
                 tier_name = f"tier_{tier.get('model', 'default')}"
+            tier_names.append(tier_name)
             if await self._is_tier_cooling(tier_name):
+                record_provider_failure("cooldown")
                 continue
 
             logger.info("translation_service: tier [%s] processing %d segments", tier_name, len(pending))
-            
             batch_size = int(tier.get("batch_size") or 100)
             sub_batches = [pending[i:i + batch_size] for i in range(0, len(pending), batch_size)]
-            
-            tier_successful = True
+
             for sub in sub_batches:
+                remaining = list(sub)
+                feedback = None
+                deadline = time.monotonic() + float(tier.get("timeout") or (120.0 if not batch.title_mode else 20.0))
                 for attempt in range(self.max_retries):
+                    # Another request may have put this tier in cooldown meanwhile.
+                    if await self._is_tier_cooling(tier_name):
+                        record_provider_failure("cooldown")
+                        break
                     try:
                         res = await asyncio.wait_for(
-                            self._call_tier(tier, sub, batch.history, batch.context, batch.title_mode,
-                                           source_language=batch.source_language, target_language=batch.target_language),
-                            timeout=float(tier.get("timeout") or (120.0 if not batch.title_mode else 20.0))
+                            self._call_tier(tier, remaining, batch.history, batch.context, batch.title_mode,
+                                           source_language=batch.source_language, target_language=batch.target_language,
+                                           glossary=batch.glossary, neighbor_context=batch.neighbor_context or batch.segments,
+                                           repair_feedback=feedback),
+                            timeout=max(0.01, deadline - time.monotonic())
                         )
-                        if res:
-                            for r in res:
-                                all_translated_map[r.index] = r
-                            if on_partial_success:
-                                await on_partial_success(res)
-                        else:
-                            logger.warning(
-                                "translation_service: tier [%s] returned empty result on attempt %d/%d",
-                                tier_name, attempt + 1, self.max_retries,
-                            )
-                            tier_successful = False
+                    except TranslationContentError as exc:
+                        feedback = str(exc)
+                        res = None
+                    except TranslationQualityError as exc:
+                        for segment in remaining:
+                            quality_flags.setdefault(segment.index, set()).update(exc.flags)
+                        feedback = ", ".join(exc.flags)
+                        res = None
+                    except (TranslationProviderError, asyncio.TimeoutError) as exc:
+                        failure = exc if isinstance(exc, TranslationProviderError) else TranslationProviderError("transient")
+                        record_provider_failure(failure.kind)
+                        # _call_tier applies its own HTTP/transport cooldown. The
+                        # outer deadline also needs one when it cancels a request.
+                        if not isinstance(exc, TranslationProviderError):
+                            await self._start_tier_cooldown(tier_name, failure.cooldown_seconds)
+                        logger.warning("translation_service: tier [%s] unavailable: %s; falling back", tier_name, failure)
                         break
-                    except Exception as exc:
-                        if attempt < self.max_retries - 1:
-                            logger.warning(
-                                "translation_service: tier [%s] attempt %d/%d failed: %s — retrying",
-                                tier_name, attempt + 1, self.max_retries, exc,
-                                exc_info=True,
-                            )
-                            await asyncio.sleep(2 ** attempt)
-                            continue
-                        logger.warning(
-                            "translation_service: tier [%s] failed after %d attempts: %s",
-                            tier_name, self.max_retries, exc,
-                            exc_info=True,
-                        )
-                        tier_successful = False
 
-                # Stop sending sub-batches to a failed provider; the next tier
-                # receives only segments that have not already succeeded.
-                if not tier_successful:
+                    if res:
+                        for row in res:
+                            all_translated_map[row.index] = row
+                            quality_flags.pop(row.index, None)
+                            provider_failures.pop(row.index, None)
+                        if on_partial_success:
+                            await on_partial_success(res)
+                    remaining = [s for s in remaining if s.index not in all_translated_map]
+                    if not remaining:
+                        break
+                    logger.warning(
+                        "translation_service: tier [%s] invalid content on attempt %d/%d; %d IDs unresolved",
+                        tier_name, attempt + 1, self.max_retries, len(remaining),
+                    )
+                    feedback = feedback or "missing IDs, empty text, invalid schema or target-language script"
+                    if time.monotonic() >= deadline:
+                        break
+
+                # Content failure is specific to this batch, not a provider outage.
+                # Do not cool the tier globally or translate already accepted IDs.
+                if remaining:
                     break
 
-            if not tier_successful and not await self._is_tier_cooling(tier_name):
-                await self._start_tier_cooldown(tier_name)
-            
             pending = [s for s in batch.segments if s.index not in all_translated_map]
 
-        # If all LLM tiers failed, do not use low-quality Google Translate or silent passthrough.
-        # Reject the batch with success=False and empty segments so recovery/retry can take over.
         if pending:
+            unresolved_flags = sorted({flag for s in pending for flag in quality_flags.get(s.index, set())})
+            unresolved_providers = {kind for s in pending for kind in provider_failures.get(s.index, set())}
+            if not self.tiers:
+                unresolved_providers.add("configuration")
+            failure_kind = (
+                "provider_" + next(iter(unresolved_providers))
+                if len(unresolved_providers) == 1 else
+                "provider_configuration" if unresolved_providers == {"authentication", "configuration"} else
+                "provider_unavailable" if unresolved_providers else "invalid_content"
+            )
             logger.warning(
-                "translation_service: all %d LLM tiers exhausted; %d segments remaining untranslated (passthrough strictly blocked)",
-                len(self.tiers), len(pending)
+                "translation_service: all %d LLM tiers exhausted (%s); %d segments remaining untranslated (passthrough strictly blocked)",
+                len(self.tiers), failure_kind, len(pending),
             )
             return TranslationResult(
                 segments=[],
+                quality_flags=unresolved_flags,
                 success=False,
-                error=f"all translation tiers exhausted; {len(pending)} segments remaining",
+                error=f"all translation tiers exhausted ({failure_kind}); {len(pending)} segments remaining",
                 tier_used="multi",
                 is_degraded=True,
+                failure_kind=failure_kind,
+                retry_after_seconds=await self._provider_retry_delay(tier_names)
+                if failure_kind in {"provider_transient", "provider_unavailable", "provider_cooldown", "provider_quota"}
+                else 0,
             )
 
         final_results = sorted(all_translated_map.values(), key=lambda x: x.index)
@@ -477,6 +571,17 @@ class TranslationService:
             tier_used="multi",
             is_degraded=False,
         )
+
+    async def _provider_retry_delay(self, tier_names: list[str]) -> int:
+        if self._redis and tier_names:
+            try:
+                delays = [await self._redis.ttl(GLOBAL_COOLDOWN_PREFIX.format(name)) for name in tier_names]
+                # An available tier is eligible next time even when a fallback is still cooling.
+                if all(delay > 0 for delay in delays):
+                    return min(QUOTA_COOLDOWN_SECONDS, min(delays) + 1)
+            except Exception as exc:
+                logger.warning("translation_service: cooldown TTL lookup failed: %s", type(exc).__name__)
+        return UPSTREAM_COOLDOWN_SECONDS
 
     async def _is_tier_cooling(self, tier_name: str) -> bool:
         if self._redis:
@@ -499,12 +604,36 @@ class TranslationService:
                 logger.warning("translation_service: redis set cooldown failed: %s", e)
         logger.warning("translation_service: tier [%s] global cooldown for %ds (%.1fh)", tier_name, duration, duration / 3600)
 
+    @staticmethod
+    def _provider_error(status: int, response_text: str) -> TranslationProviderError:
+        text = response_text.lower()
+        # Routers may wrap an upstream status in HTTP 200 or 502/503.
+        codes = {status} | {int(code) for code in re.findall(
+            r'(?:\[|"(?:code|status|status_code)"\s*:\s*"?)(\d{3})\b', text
+        )}
+        if codes & {402, 429} or any(marker in text for marker in QUOTA_MARKERS):
+            kind = "quota"
+        elif codes & {401, 403} or any(marker in text for marker in (
+            "invalid_api_key", "authentication_error", "unauthorized", "invalid api key",
+        )):
+            kind = "authentication"
+        elif codes & {400, 404, 405, 422} or any(marker in text for marker in (
+            "model_not_found", "invalid_request_error", "context_length_exceeded", "unsupported_parameter",
+        )):
+            kind = "configuration"
+        else:
+            kind = "transient"
+        return TranslationProviderError(kind, status)
+
     async def _call_tier(
         self, tier: Dict[str, Any], segments: List[TranslationSegment],
         history: Optional[List[TranslatedSegment]], context: Optional[str],
         title_mode: bool,
         source_language: str = "zh",
         target_language: str = "vi",
+        glossary: Optional[Dict[str, str]] = None,
+        neighbor_context: Optional[List[TranslationSegment]] = None,
+        repair_feedback: Optional[str] = None,
     ) -> Optional[List[TranslatedSegment]]:
         url = tier.get("base_url") or tier.get("baseUrl") or "http://localhost:20128/v1"
         api_key = tier.get("api_key") or tier.get("apiKey") or "sk-empty"
@@ -527,7 +656,19 @@ class TranslationService:
 CRITICAL: Return ONLY a valid JSON object with key "translations". No markdown, no code fences, no explanations.
 OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1, "translated": "..."}, ...]}
 """
-        user_content = output_fmt
+        user_content = output_fmt + "\nPreserve negation, subjects, numbers and action relationships. Keep names consistent with supplied context/history. Translate only requested IDs. Context is read-only. Do not complete unsupported clauses or duplicate meaning across boundaries; preserve each timing anchor while using adjacent clauses for understanding.\n"
+        if repair_feedback:
+            user_content += (
+                f"\nREPAIR REQUIRED: Previous output failed validation: {repair_feedback}. "
+                f"Return every requested ID with nonempty {target_language} text using the target script. "
+                "Translate short fragments and foreign words too; never substitute untranslated source or placeholders.\n"
+            )
+        if glossary:
+            user_content += "\nCONFIRMED NAME GLOSSARY (use exact target names):\n" + json.dumps(glossary, ensure_ascii=False) + "\n"
+        if neighbor_context:
+            requested = {s.index for s in segments}
+            neighbors = [s for s in neighbor_context if s.index not in requested and any(abs(s.index - i) <= 2 for i in requested)]
+            user_content += "\nREAD-ONLY ADJACENT SOURCE (understand joined clauses; never return these IDs):\n" + json.dumps([{"index": s.index, "text": s.text} for s in neighbors], ensure_ascii=False) + "\n"
         if context:
             user_content += f"\nCONTEXT (video title):\n{context}\n\n"
         if history:
@@ -568,89 +709,38 @@ OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1,
                 timeout=aiohttp.ClientTimeout(total=tier_timeout)
             ) as session:
                 async with session.post(base, json=payload, headers=headers) as resp:
+                    try:
+                        content = await resp.text()
+                    except UnicodeError as exc:
+                        if resp.status >= 400:
+                            raise self._provider_error(resp.status, "") from exc
+                        raise TranslationContentError("response text could not be decoded") from exc
                     if resp.status >= 400:
-                        response_text = await resp.text()
-                        # Routers can wrap upstream quota errors in HTTP 503.
-                        quota = resp.status in (402, 429) or any(
-                            marker in response_text.lower()
-                            for marker in QUOTA_MARKERS
-                        )
-                        reason = "quota" if quota else "authentication" if resp.status in (401, 403) else "upstream"
-                        duration = (
-                            QUOTA_COOLDOWN_SECONDS
-                            if quota
-                            else AUTH_COOLDOWN_SECONDS
-                            if resp.status in (401, 403)
-                            else UPSTREAM_COOLDOWN_SECONDS
-                        )
-                        logger.warning(
-                            "translation_service: tier [%s] error HTTP %d (%s) -> cooldown %ds (%.1fh)",
-                            tier_name, resp.status, reason, duration, duration / 3600
-                        )
-                        await self._start_tier_cooldown(tier_name, duration=duration)
-                        return None
-                    content = await resp.text()
-                    # Check if response payload contains an upstream error disguised as 200 OK
-                    if any(marker in content.lower() for marker in ('"error":', "insufficient_quota", "quota_exceeded")):
-                        try:
-                            check_obj = json.loads(content)
-                            if isinstance(check_obj, dict) and "error" in check_obj:
-                                err_str = str(check_obj.get("error")).lower()
-                                quota = any(
-                                    m in err_str
-                                    for m in (
-                                        "429",
-                                        "quota",
-                                        "rate_limit",
-                                        "resource_exhausted",
-                                        "limit",
-                                        "credit",
-                                    )
-                                )
-                                duration = QUOTA_COOLDOWN_SECONDS if quota else BACKOFF_BASE_SECONDS
-                                logger.warning(
-                                    "translation_service: tier [%s] returned error in HTTP 200 payload (%s) -> cooldown %ds (%.1fh)",
-                                    tier_name,
-                                    "quota" if quota else "error",
-                                    duration,
-                                    duration / 3600,
-                                )
-                                await self._start_tier_cooldown(tier_name, duration=duration)
-                                return None
-                        except Exception:
-                            pass
-                    content = self._unpack_sse_response(content)
+                        raise self._provider_error(resp.status, content if isinstance(content, str) else "")
+                    content = self._unpack_sse_response(content, status=resp.status)
                     parsed = self._parse_tier_response(content, segments, tier_name, target_language=target_language)
-                    # Some OpenAI-compatible proxies honour response_format=json_object
-                    # by collapsing the batch into one object, silently dropping the
-                    # rest. Retry once without it when the batch came back short.
-                    if (
-                        parsed is not None
-                        and len(segments) > 1
-                        and len(parsed) < len(segments)
-                        and "response_format" in payload
-                    ):
-                        retry_payload = dict(payload)
-                        retry_payload.pop("response_format", None)
-                        try:
-                            async with session.post(base, json=retry_payload, headers=headers) as retry_resp:
-                                if retry_resp.status < 400:
-                                    retry_content = self._unpack_sse_response(await retry_resp.text())
-                                    retry_parsed = self._parse_tier_response(
-                                        retry_content, segments, tier_name, target_language=target_language,
-                                    )
-                                    if retry_parsed is not None and len(retry_parsed) > len(parsed):
-                                        logger.info(
-                                            "translation_service: tier [%s] retried without response_format (%d/%d segments)",
-                                            tier_name, len(retry_parsed), len(segments),
-                                        )
-                                        parsed = retry_parsed
-                        except Exception as exc:
-                            logger.debug("translation_service: tier [%s] retry without response_format failed: %s", tier_name, exc)
+                    if parsed:
+                        flags = self.validator.source_quality_flags(
+                            " ".join(r.text for r in parsed), " ".join(r.translated for r in parsed), target_language
+                        )
+                        if flags:
+                            logger.warning("translation_service: source quality gate %s", flags)
+                            raise TranslationQualityError(flags)
+                    if parsed and glossary:
+                        # Exact confirmed-name mismatches are actionable; no inference of unconfirmed names.
+                        parsed = [r for r in parsed if all(source not in r.text or target.casefold() in r.translated.casefold() for source, target in glossary.items() if source and target)]
                     return parsed
-        except Exception as e:
-            logger.warning("translation_service: tier [%s] request failed (%s)", tier_name, type(e).__name__)
-            return None
+        except TranslationProviderError as exc:
+            await self._start_tier_cooldown(tier_name, exc.cooldown_seconds)
+            raise
+        except aiohttp.InvalidURL as exc:
+            failure = TranslationProviderError("configuration")
+            await self._start_tier_cooldown(tier_name, failure.cooldown_seconds)
+            raise failure from exc
+        except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+            failure = TranslationProviderError("transient")
+            await self._start_tier_cooldown(tier_name, failure.cooldown_seconds)
+            raise failure from exc
 
     def _salvage_segments_from_raw(self, raw_text: str) -> dict[int, str]:
         """Salvage individual segment translations from malformed/truncated LLM outputs.
@@ -702,9 +792,15 @@ OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1,
         tier_name: str,
         target_language: str = "vi",
     ) -> Optional[List[TranslatedSegment]]:
+        if not isinstance(content, str):
+            logger.warning("translation_service: tier [%s] returned nonstring content (%s)", tier_name, type(content).__name__)
+            return None
         item_map: dict[int, str] = {}
         try:
             json_text = self._extract_json_payload(content)
+            # A truncated array must retain its complete prefix objects.
+            if content.lstrip().startswith("["):
+                json_text = content.strip()
             data = None
             try:
                 data = json.loads(json_text, strict=False)
@@ -714,6 +810,23 @@ OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1,
                     tier_name, json_err,
                 )
 
+            if data is None and json_text.lstrip().startswith("["):
+                # Decode only consecutive complete objects at the start of a
+                # truncated array. Never scan past a broken string/object.
+                decoder = json.JSONDecoder(strict=False)
+                remaining_text = json_text.lstrip()[1:].lstrip()
+                completed = []
+                while remaining_text.startswith("{"):
+                    try:
+                        obj, end = decoder.raw_decode(remaining_text)
+                    except ValueError:
+                        break
+                    completed.append(obj)
+                    remaining_text = remaining_text[end:].lstrip()
+                    if not remaining_text.startswith(","):
+                        break
+                    remaining_text = remaining_text[1:].lstrip()
+                data = completed
             if isinstance(data, (dict, list)):
                 items = data if isinstance(data, list) else data.get("segments") or data.get("translations") or data.get("data")
                 if isinstance(items, list):
@@ -721,18 +834,18 @@ OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1,
                         if not isinstance(item, dict) or "index" not in item or "translated" not in item:
                             continue
                         try:
-                            item_map[int(item["index"])] = str(item["translated"])
+                            idx = item["index"]
+                            value = item["translated"]
+                            if type(idx) is not int or not isinstance(value, str):
+                                continue
+                            if idx in item_map:
+                                item_map[idx] = ""  # Ambiguous duplicate ID must be retried.
+                            else:
+                                item_map[idx] = value
                         except (ValueError, TypeError):
                             pass
         except Exception as e:
             logger.warning("translation_service: parse error: %s — content=%r", e, content[:300])
-
-        # If standard JSON didn't recover all segments, attempt regex salvaging
-        if len(item_map) < len(original):
-            salvaged = self._salvage_segments_from_raw(content)
-            for idx, trans_text in salvaged.items():
-                if idx not in item_map:
-                    item_map[idx] = trans_text
 
         if not item_map:
             logger.warning("translation_service: tier [%s] produced 0 parsable segments — content=%r", tier_name, content[:300])
@@ -742,11 +855,12 @@ OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1,
         for orig in original:
             if orig.index not in item_map:
                 continue
-            trans = self.validator.clean_text(str(item_map[orig.index]))
-            if not self.validator.is_valid(orig.text, trans, target_language=target_language):
+            trans = self.validator.clean_text(item_map[orig.index])
+            error = self.validator.validation_error(orig.text, trans, target_language=target_language)
+            if error:
                 logger.warning(
-                    "translation_service: tier [%s] rejected segment %d: contains Chinese or invalid script (%r -> %r, lang=%s)",
-                    tier_name, orig.index, orig.text, trans, target_language
+                    "translation_service: tier [%s] rejected segment %d: %s (%r -> %r, lang=%s)",
+                    tier_name, orig.index, error, orig.text, trans, target_language
                 )
                 continue
             result.append(TranslatedSegment(
@@ -792,65 +906,94 @@ OUTPUT FORMAT: {"translations": [{"index": 0, "translated": "..."}, {"index": 1,
             pass
         return clean
 
-    def _unpack_sse_response(self, raw: str) -> str:
-        """Convert SSE streaming response to extract actual content.
-
-        Handles 3 formats:
-          1. Standard JSON: pass through
-          2. Mixed: JSON + data: [DONE]
-          3. Pure SSE: data: {...} lines with delta.content
-        """
-        import json
-        lines = raw.strip().split(chr(10))
-        sse_lines = [l for l in lines if l.strip().startswith("data: ")]
-
-        if not sse_lines:
-            # Non-SSE: try standard json.loads or fallback raw_decode
-            try:
-                obj = json.loads(raw.strip())
-                if isinstance(obj, dict):
-                    c = obj.get("choices", [{}])[0].get("message", {}).get("content", "")
-                    if c:
-                        return c
-            except Exception:
-                try:
-                    decoder = json.JSONDecoder()
-                    start = raw.find("{")
-                    if start != -1:
-                        obj, _ = decoder.raw_decode(raw[start:])
-                        c = obj.get("choices", [{}])[0].get("message", {}).get("content", "")
-                        if c:
-                            return c
-                except Exception:
-                    pass
-            return raw
-
-        non_sse = [l for l in lines if l.strip() and not l.strip().startswith("data: ")]
-        if non_sse:
-            try:
-                decoder = json.JSONDecoder()
-                obj, _ = decoder.raw_decode(non_sse[0].strip())
-                content = obj.get("choices", [{}])[0].get("message", {}).get("content", "")
-                if content:
-                    return content
-            except Exception:
-                pass
-
+    def _envelope_content(self, envelope: Any, *, streaming: bool = False, status: int = 200) -> Optional[str]:
+        """Validate chat containers before exposing any response text to the parser."""
+        if not isinstance(envelope, dict):
+            if streaming:
+                raise TranslationContentError("SSE frame must be an object")
+            return None  # Raw translation arrays are parsed separately.
+        error = envelope.get("error")
+        if error is not None:
+            if not isinstance(error, (str, dict)):
+                raise TranslationContentError("response error must be a string or object")
+            if error:
+                raise self._provider_error(status, json.dumps(error))
+        if "choices" not in envelope:
+            if streaming:
+                raise TranslationContentError("SSE frame is missing choices")
+            return None  # Raw translation objects are parsed separately.
+        choices = envelope["choices"]
+        if not isinstance(choices, list):
+            raise TranslationContentError("response choices must be an array")
         contents = []
-        for sse_line in sse_lines:
-            json_str = sse_line[6:].strip()
-            if json_str == "[DONE]" or not json_str:
+        for choice in choices:
+            if not isinstance(choice, dict):
+                raise TranslationContentError("response choice must be an object")
+            parts = {}
+            for field in ("delta", "message"):
+                if field not in choice:
+                    continue
+                part = choice[field]
+                if not isinstance(part, dict):
+                    raise TranslationContentError(f"response {field} must be an object")
+                content = part.get("content", "")
+                # Some streaming role/finish frames explicitly carry no delta text.
+                if streaming and field == "delta" and content is None:
+                    content = ""
+                if not isinstance(content, str):
+                    raise TranslationContentError(f"response {field}.content must be a string")
+                parts[field] = content
+            if not parts and not (streaming and isinstance(choice.get("finish_reason"), str)):
+                raise TranslationContentError("response choice is missing message or delta")
+            contents.append(parts.get("delta", "") or parts.get("message", ""))
+        return "".join(contents) if streaming else (contents[0] if contents else "")
+
+    def _unpack_sse_response(self, raw: str, *, status: int = 200) -> str:
+        """Extract validated text from JSON, SSE, or JSON followed by SSE frames."""
+        if not isinstance(raw, str):
+            raise TranslationContentError("response body must be a string")
+        lines = [line.strip() for line in raw.strip().split("\n")]
+        sse_lines = [line for line in lines if line.startswith("data:")]
+        decoder = json.JSONDecoder()
+        if not sse_lines:
+            try:
+                envelope = json.loads(raw)
+            except ValueError:
+                start = raw.find("{")
+                if start == -1:
+                    return raw
+                try:
+                    envelope, _ = decoder.raw_decode(raw[start:])
+                except ValueError:
+                    return raw
+            content = self._envelope_content(envelope, status=status)
+            return raw if content is None else content
+
+        # Keep a JSON prefix, but validate all following frames before returning
+        # any text: a malformed trailing frame invalidates the whole response.
+        prefix_lines = [line for line in lines if line and not line.startswith(
+            ("data:", ":", "event:", "id:", "retry:")
+        )]
+        contents = []
+        if prefix_lines:
+            prefix = "\n".join(prefix_lines)
+            try:
+                envelope, _ = decoder.raw_decode(prefix)
+            except ValueError as exc:
+                raise TranslationContentError("malformed JSON before SSE frames") from exc
+            content = self._envelope_content(envelope, status=status)
+            contents.append(prefix if content is None else content)
+        for line in sse_lines:
+            frame = line[5:].strip()
+            if not frame or frame == "[DONE]":
                 continue
             try:
-                chunk = json.loads(json_str)
-            except json.JSONDecodeError:
-                continue
-            for choice in chunk.get("choices", []):
-                delta = choice.get("delta", {}) or {}
-                frag = delta.get("content", "") or choice.get("message", {}).get("content", "")
-                if frag:
-                    contents.append(frag)
-
+                envelope = json.loads(frame)
+            except ValueError as exc:
+                raise TranslationContentError("malformed SSE JSON frame") from exc
+            content = self._envelope_content(envelope, streaming=True, status=status)
+            if content:
+                contents.append(content)
         return "".join(contents) if contents else raw
 
 async def translate_title(title: str, redis: Any | None = None, source_language: str = "zh", target_language: str = "vi", context: str | None = None) -> str:

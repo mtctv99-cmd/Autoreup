@@ -14,6 +14,7 @@ from pydub.generators import Sine
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
+from sever.core.inflight import InflightService
 from sever.core.keys import chunk_key, job_key
 from sever.adapters_stt import STTAdapter, STTTranscriber
 from sever.tests.test_blackboard import _FakeRedis
@@ -47,7 +48,7 @@ def _worker(redis: _FakeRedis, segments: list[dict]) -> STTWorker:
     worker = STTWorker.__new__(STTWorker)
     worker._blackboard = BlackboardClient(redis)
     worker._queue_consumer = type("Queue", (), {"enqueue": AsyncMock()})()
-    worker._inflight = type("Inflight", (), {"claim": AsyncMock(return_value=True), "release": AsyncMock(), "renew": AsyncMock(return_value=True)})()
+    worker._inflight = AsyncMock(wraps=InflightService(worker._blackboard))
     worker._metrics = type(
         "Metrics",
         (),
@@ -100,7 +101,8 @@ async def test_stt_empty_segments_are_persisted_and_do_not_fail(tmp_path: Path) 
     redis = _FakeRedis()
     worker = _worker(redis, [])
     audio_path = tmp_path / "chunk.wav"
-    audio_path.write_bytes(b"fake wav")
+    from pydub import AudioSegment
+    AudioSegment.silent(duration=1000).export(audio_path, format="wav")
     await redis.hset(
         job_key("job-1"),
         mapping={"output_dir": str(tmp_path)},
@@ -266,12 +268,11 @@ def test_stt_adapter_splits_short_text_long_segment_by_audio_islands(tmp_path: P
 
     cleaned = adapter._clean_segments_with_audio([_segment("谢谢。", 0.0, 5.0)], str(audio_path))
 
-    assert len(cleaned) == 2
-    assert [seg["text"] for seg in cleaned] == ["谢谢。", ""]
-    assert 0.9 <= cleaned[0]["start"] <= 1.1
-    assert 1.4 <= cleaned[0]["end"] <= 1.6
-    assert 3.4 <= cleaned[1]["start"] <= 3.6
-    assert 3.9 <= cleaned[1]["end"] <= 4.1
+    # Without token alignment it is unsafe to duplicate the text over islands.
+    assert len(cleaned) == 1
+    assert cleaned[0]["text"] == "\u8c22\u8c22\u3002"
+    assert cleaned[0]["start"] < cleaned[0]["end"]
+
 
 
 @pytest.mark.asyncio
@@ -289,15 +290,12 @@ async def test_stt_adapter_audio_cleanup_preserves_result_contract(monkeypatch, 
 
     monkeypatch.setattr(adapters_stt, "get_stt_transcriber", lambda: FakeTranscriber())
 
-    result = await STTAdapter().transcribe_chunk(str(audio_path))
+    from sever.adapters_stt import STTQualityError
+    with pytest.raises(STTQualityError) as caught:
+        await STTAdapter().transcribe_chunk(str(audio_path))
+    assert caught.value.segment_indices == [0]
+    assert caught.value.attempts == 2
 
-    assert result.num_segments == 1
-    assert len(result.segments) == 1
-    assert result.segments[0]["text"] == "你好。"
-    assert result.segments[0]["start"] < result.segments[0]["end"]
-    assert result.segments[0]["duration"] == round(
-        result.segments[0]["end"] - result.segments[0]["start"], 3
-    )
 
 
 def _frag(text: str, start: float, end: float) -> dict:

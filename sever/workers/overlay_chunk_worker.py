@@ -306,9 +306,11 @@ class OverlayChunkWorker(StageWorkerBase):
             render_config["subtitle"] = {"enabled": False}
         render_config = self._merge_detected_blur_regions(render_config, job_data)
         render_config = self._apply_subtitle_policy(render_config, policy)
-        from sever.core.revisions import revision_context
+        from sever.core.revisions import lease_context, revision_context
         context = revision_context.get()
         suffix = f"_r{context[2]}" if context else ""
+        if lease := lease_context.get():
+            suffix += f"_{lease[1][:12]}"
         output_path = str(Path(output_dir) / "overlay_chunks" / f"chunk_{chunk_index:04d}_{language}{suffix}.mp4")
         no_vocals_path = str(Path(output_dir) / f"audio_chunk_{chunk_index}_no_vocals.wav")
 
@@ -593,6 +595,10 @@ class OverlayChunkWorker(StageWorkerBase):
             config["blur_regions"] = [r for r in regions if isinstance(r, dict)
                                       and str(r.get("label", "")).lower() in logos]
             config.pop("_subtitle_auto_box", None)
+            # Source subtitles are kept, so no zoom/crop is needed to make room.
+            config["zoom"] = 1.0
+            for key in ("crop_w", "crop_h", "crop_x", "crop_y"):
+                config.pop(key, None)
         else:
             config["blur_regions"] = [dict(r, mode="boxblur", inpaint_mode="boxblur") if isinstance(r, dict)
                                       and str(r.get("label", "")).lower() not in logos else r

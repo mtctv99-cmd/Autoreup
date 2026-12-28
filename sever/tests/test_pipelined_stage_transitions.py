@@ -168,7 +168,8 @@ async def test_translate_worker_processes_chunk_and_waits_for_tts() -> None:
             return _MockTranslator()
 
         def to_translation_batch(self, segments, history, context):
-            return type("Batch", (), {"segments": segments, "source_language": "zh", "target_language": "vi"})
+            from sever.adapters_translate import TranslateAdapter
+            return TranslateAdapter().to_translation_batch(segments, history, context)
 
     worker = TranslateWorker.__new__(TranslateWorker)
     worker._blackboard = bb

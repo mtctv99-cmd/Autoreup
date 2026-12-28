@@ -49,6 +49,28 @@ async def test_download_adapter_short_bbdown_falls_back_to_ytdlp(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_manual_part_does_not_fall_back_to_unverified_download(tmp_path, monkeypatch):
+    adapter = DownloadAdapter()
+    monkeypatch.setattr("sever.data.db.BilibiliAccountDB.list", lambda: [])
+    monkeypatch.setattr("sever.adapters_download.asyncio.sleep", AsyncMock())
+    adapter._download_bbdown = AsyncMock(return_value=None)
+    adapter._download_browser = AsyncMock(side_effect=AssertionError("browser cannot verify the selected part"))
+    adapter._download_ytdlp = AsyncMock(side_effect=AssertionError("yt-dlp fallback cannot verify the selected part"))
+
+    with pytest.raises(RuntimeError, match="BBDown"):
+        await adapter.download_and_validate(
+            job_id="manual-p3",
+            video_url="https://www.bilibili.com/video/BV1yhCezwEBg?p=3",
+            output_dir=str(tmp_path),
+            download_type="video",
+            cookie_path=None,
+            profile_id=None,
+            estimated_duration=120.0,
+            exact_bilibili_part=True,
+        )
+
+
+@pytest.mark.asyncio
 async def test_download_worker_unavailable_content_is_permanent(tmp_path):
     adapter = DownloadAdapter()
     adapter._clean_output_dir = MagicMock()

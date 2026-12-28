@@ -22,6 +22,101 @@ def _worker(redis: _FakeRedis) -> TranslateWorker:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("retry_count", [1, 3])
+async def test_provider_cooldown_defers_job_without_spending_retry_budget(monkeypatch, retry_count):
+    from sever.adapters_translate import TranslateAdapter
+    from sever.recovery.classifier import ClassifierDecisionType, classify
+    from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
+    from sever.recovery.recovery_executor import execute_decision
+    from sever.recovery.snapshot import RecoverySnapshotBuilder
+    from sever.startup.resume import _resume_job
+
+    monkeypatch.setenv("SEVER_STAGE_RETRY_BUDGETS", '{"translate": 3}')
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker.stage = "translate"
+    worker._inflight = AsyncMock()
+    worker._queue_consumer = AsyncMock()
+    worker._metrics = AsyncMock()
+    worker._event_emitter = None
+    worker._workflow_mode = AsyncMock(return_value="tts_dubbed")
+    tiers = [{"tier_key": name} for name in ("primary", "fallback")]
+    service = TranslationService(tiers, redis=redis)
+    worker._adapter = TranslateAdapter()
+    worker._adapter.get_translator = AsyncMock(return_value=service)
+    await redis.set("translation:tier:primary:cooldown", "1", ex=120)
+    await redis.set("translation:tier:fallback:cooldown", "1", ex=21600)
+    await redis.hset(job_key("job-1"), mapping={
+        "status": "running", "translate_state": "running", "retry_count": str(retry_count), "num_chunks": "1",
+    })
+    await redis.hset(chunk_key("job-1", 0), mapping={
+        "stt_state": "done", "segments": '[{"text":"你好"}]',
+    })
+    item = {"job_id": "job-1", "item_id": "job-1:translate", "language": "vi"}
+    with pytest.raises(RuntimeError, match="provider_cooldown") as failure:
+        await worker.execute_stage(await worker.load_input(item))
+    await worker.handle_controlled_error(item, failure.value)
+
+    fields = await worker._blackboard.get_job_fields("job-1")
+    assert fields["retry_count"] == str(retry_count)
+    worker._queue_consumer.enqueue.assert_not_awaited()
+    assert fields["translate_state"] == "retry_scheduled"
+    candidate = RecoveryCandidate("job-1", "job-1:translate", "translate", QueueState.NONE,
+                                  RuntimeState.FAILED, retry_count, 0, "TranslationProviderWait", None, None)
+    snapshot = RecoverySnapshotBuilder(redis, worker._blackboard)
+    assert classify((await snapshot.build_for_candidate(candidate)).to_classifier_input()).decision_type == ClassifierDecisionType.SKIP
+    assert not await worker._mark_stage_running(item)
+
+    # Advance beyond the first tier, not the six-hour fallback.
+    retry_at = float(fields["translation_retry_at"])
+    import time
+    assert 100 <= retry_at - time.time() <= 125
+    monkeypatch.setattr("sever.recovery.snapshot.time.time", lambda: retry_at + 1)
+    assert not await _resume_job(redis, "job:job-1", "translate", "job-1", item["item_id"], None, fields=fields)
+    assert await redis.llen("queue:translate") == 0
+    decision = classify((await snapshot.build_for_candidate(candidate)).to_classifier_input())
+    assert decision.decision_type == ClassifierDecisionType.REQUEUE_SAME_STAGE
+    await execute_decision(redis, worker._blackboard, None, decision, candidate)
+    queued = [json.loads(row) for row in await redis.lrange("queue:translate", 0, -1)]
+    assert [row["job_id"] for row in queued] == ["job-1"]
+    assert await redis.llen("queue:job_init") == 0
+    assert (await worker._blackboard.get_job_fields("job-1"))["retry_count"] == str(retry_count)
+    assert not await redis.keys("retry:attempt:*")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason,delay", [("provider_authentication", 0), ("provider_configuration", 0), ("provider_transient", 60)])
+async def test_provider_stops_without_spending_retry_budget_when_review_required(monkeypatch, reason, delay):
+    from sever.recovery.classifier import ClassifierDecisionType, classify
+    from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
+    from sever.recovery.snapshot import RecoverySnapshotBuilder
+    from sever.startup.resume import _resume_job
+    from sever.workers.translate_worker import TranslationProviderWait
+
+    monkeypatch.setattr("sever.workers.translate_worker.time.time", lambda: 90000)
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker.stage = "translate"
+    worker._inflight = AsyncMock()
+    bb = worker._blackboard
+    await bb.set_job_fields("job-1", {"status": "running", "translate_state": "running", "retry_count": "3",
+                                     "translation_wait_started_at": "1000" if delay else ""})
+    item = {"job_id": "job-1", "item_id": "job-1:translate", "language": "vi"}
+    await worker.handle_controlled_error(item, TranslationProviderWait(reason, delay))
+    state = await bb.get_job_fields("job-1")
+    assert state["error_code"] == "TranslationProviderReview"
+    assert state["translate_state"] == "failed"
+    assert state["retry_count"] == "3"
+    assert not state["translation_retry_at"]
+    candidate = RecoveryCandidate("job-1", "job-1:translate", "translate", QueueState.NONE,
+                                  RuntimeState.FAILED, 3, 0, None, None, None)
+    snapshot = await RecoverySnapshotBuilder(redis, bb).build_for_candidate(candidate)
+    assert classify(snapshot.to_classifier_input()).decision_type == ClassifierDecisionType.SKIP
+    assert not await _resume_job(redis, "job:job-1", "translate", "job-1", item["item_id"], None)
+    assert not await redis.llen("queue:translate")
+
+
+@pytest.mark.asyncio
 async def test_translate_preconditions_accept_empty_segments_for_speechless_chunks() -> None:
     """Empty segments are valid — speechless chunks produce no STT output."""
     worker = TranslateWorker.__new__(TranslateWorker)
@@ -280,7 +375,7 @@ async def test_translation_service_retries_invalid_output_before_falling_back_to
 
     assert result.success is True
     assert result.segments[0].translated.lower() == "xin chào"
-    assert service.calls == ["gpt", "ollama"]
+    assert service.calls == ["gpt", "gpt", "ollama"]
 
 
 @pytest.mark.asyncio
@@ -544,6 +639,70 @@ async def test_translate_worker_fails_stage_when_translation_service_reports_fai
 
 
 @pytest.mark.asyncio
+async def test_provider_recovers_after_four_probes_without_resending_partial(monkeypatch):
+    from sever.adapters_translate import TranslateAdapter
+    from sever.recovery.classifier import classify
+    from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
+    from sever.recovery.recovery_executor import execute_decision
+    from sever.recovery.snapshot import RecoverySnapshotBuilder
+    from sever.services.translation_service import TranslationResult
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker.stage = "translate"
+    worker._inflight = AsyncMock()
+    bb = worker._blackboard
+    service = AsyncMock(tiers=[], max_retries=3)
+    worker._adapter = TranslateAdapter()
+    worker._adapter.get_translator = AsyncMock(return_value=service)
+    worker._workflow_mode = AsyncMock(return_value="subtitle_only")
+    seen = []
+    now = 1000
+    monkeypatch.setattr("sever.workers.translate_worker.time.time", lambda: now)
+
+    async def translate(batch, on_partial_success):
+        seen.append([entry.index for entry in batch.segments])
+        if len(seen) == 1:
+            await on_partial_success([TranslatedSegment(0, "你好", "xin chào")])
+        if len(seen) <= 4:
+            return TranslationResult([], success=False, error="provider", failure_kind="provider_transient", retry_after_seconds=60)
+        return TranslationResult([TranslatedSegment(entry.index, entry.text, "tạm biệt") for entry in batch.segments])
+
+    service.translate_batch = translate
+    await redis.hset(job_key("partial"), mapping={"status": "running", "translate_state": "pending", "retry_count": "3", "num_chunks": "1"})
+    await redis.hset(chunk_key("partial", 0), mapping={"stt_state": "done", "segments": '[{"text":"你好"}, {"text":"再见"}]'})
+    item = {"job_id": "partial", "item_id": "partial:translate", "language": "vi"}
+    candidate = RecoveryCandidate("partial", "partial:translate", "translate", QueueState.NONE,
+                                  RuntimeState.FAILED, 3, 0, "TranslationProviderWait", None, None)
+    snapshots = RecoverySnapshotBuilder(redis, bb)
+    for attempt in range(4):
+        assert await worker._mark_stage_running(item)
+        with pytest.raises(RuntimeError, match="provider_transient") as failure:
+            await worker.execute_stage(await worker.load_input(item))
+        await worker.handle_controlled_error(item, failure.value)
+        fields = await bb.get_job_fields("partial")
+        assert fields["translation_provider_probes"] == str(attempt + 1)
+        assert float(fields["translation_wait_started_at"]) == 1000
+        assert fields["retry_count"] == "3"
+        now += 61
+        decision = classify((await snapshots.build_for_candidate(candidate)).to_classifier_input())
+        await execute_decision(redis, bb, None, decision, candidate)
+        assert await redis.llen("queue:translate") == 1
+        item = json.loads(await redis.lpop("queue:translate"))
+
+    assert await worker._mark_stage_running(item)
+    out = await worker.execute_stage(await worker.load_input(item))
+    await worker.persist_done(out)
+    assert seen == [[0, 1], [1], [1], [1], [1]]
+    assert [seg["translated"] for seg in out.chunks[0]["segments"]] == ["xin chào", "tạm biệt"]
+    fields = await bb.get_job_fields("partial")
+    assert fields["translate_state"] == "done"
+    assert fields["retry_count"] == "3"
+    assert not fields["translation_retry_at"]
+    assert not await redis.keys("retry:attempt:*")
+
+
+@pytest.mark.asyncio
 async def test_translate_worker_on_partial_does_not_emit_tts_on_batch_failure() -> None:
     enqueue_mock = AsyncMock()
 
@@ -573,6 +732,7 @@ async def test_translate_worker_on_partial_does_not_emit_tts_on_batch_failure() 
         (),
         {
             "get_job_fields": AsyncMock(return_value={}),
+            "set_job_fields": AsyncMock(),
             "get_chunk_fields": AsyncMock(return_value={}),
             "set_chunk_fields": AsyncMock(),
             "get_segment_fields": AsyncMock(return_value={}),
@@ -964,7 +1124,7 @@ async def test_translate_worker_marks_empty_chunk_translate_done() -> None:
 @pytest.mark.asyncio
 async def test_translation_service_quota_sets_6h_cooldown(monkeypatch: pytest.MonkeyPatch) -> None:
     """When a tier hits quota limits, cooldown must be 6 hours (21600s)."""
-    from sever.services.translation_service import QUOTA_COOLDOWN_SECONDS, TranslationService, TranslationSegment
+    from sever.services.translation_service import QUOTA_COOLDOWN_SECONDS, TranslationProviderError, TranslationService, TranslationSegment
 
     cooldown_calls: list[tuple[str, int]] = []
 
@@ -1001,15 +1161,17 @@ async def test_translation_service_quota_sets_6h_cooldown(monkeypatch: pytest.Mo
         tier_configs=[{"provider": "gemini", "base_url": "http://localhost:20128/v1", "api_key": "sk-test", "model": "gemini-3.8-flash"}]
     )
 
-    res = await service._call_tier(
-        service.tiers[0],
-        [TranslationSegment(index=0, text="你好", start=0.0, end=1.0)],
-        history=None,
-        context=None,
-        title_mode=False,
-    )
+    with pytest.raises(TranslationProviderError) as failure:
+        await service._call_tier(
+            service.tiers[0],
+            [TranslationSegment(index=0, text="你好", start=0.0, end=1.0)],
+            history=None,
+            context=None,
+            title_mode=False,
+        )
 
-    assert res is None
+    assert failure.value.kind == "quota"
+    assert failure.value.status == 429
     assert len(cooldown_calls) == 1
     assert cooldown_calls[0][1] == QUOTA_COOLDOWN_SECONDS
     assert cooldown_calls[0][1] == 21600
@@ -1053,10 +1215,8 @@ def test_parse_tier_response_recovers_from_invalid_control_character():
   {"index": 1, "translated": "Thế giới"}
 ]"""
     result = service._parse_tier_response(raw_content, original, "test_tier")
-    assert result is not None
-    assert len(result) == 2
-    assert result[0].translated == "Xin chào"
-    assert result[1].translated == "Thế giới"
+    # A broken string before later objects is ambiguous and must be retried.
+    assert result is None
 
 
 def test_parse_tier_response_salvages_truncated_json():
@@ -1095,3 +1255,228 @@ Hy vọng bạn thích!"""
     assert data == [{"index": 0, "translated": "Chào bạn"}]
 
 
+
+
+@pytest.mark.asyncio
+async def test_translation_persistence_preserves_operator_text():
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="subtitle_only")
+    await worker._blackboard.set_segment_fields("manual-job", 0, 0, {
+        "manual_translation:vi": "Operator translation",
+        "manual_source_text": "Operator source",
+    })
+    await worker._persist_segments("manual-job", 0, [TranslatedSegment(0, "old source", "Provider text")], emit_tts=False)
+    current = await worker._blackboard.get_segment_fields("manual-job", 0, 0)
+    assert current["translated"] == "Operator translation"
+    assert current["text"] == "Operator source"
+
+
+@pytest.mark.asyncio
+async def test_translation_persistence_accepts_japanese_kanji():
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="subtitle_only")
+    await worker._persist_segments("ja-job", 0, [TranslatedSegment(0, "source", "日本語の文章です。")], language="ja", emit_tts=False)
+    current = await worker._blackboard.get_segment_fields("ja-job", 0, 0)
+    assert current["translated_ja"] == "日本語の文章です。"
+
+
+@pytest.mark.asyncio
+async def test_verified_translation_enqueues_invalidated_pending_tts():
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="dub")
+    await worker._blackboard.set_segment_fields("edited-job", 0, 0, {"tts_state": StageState.PENDING.value})
+    worker._blackboard.enqueue_stage_item = AsyncMock()
+    await worker._persist_segments("edited-job", 0, [TranslatedSegment(0, "edited source", "Verified translation")], emit_tts=True)
+    worker._blackboard.enqueue_stage_item.assert_awaited_once()
+    assert worker._blackboard.enqueue_stage_item.call_args.args[0] == "tts"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language,rows,degraded", [
+    pytest.param("vi", [], False, id="empty-success"),
+    pytest.param("vi", [(0, "Hello", None)], False, id="incomplete-success"),
+    pytest.param("vi", [(0, "Hello", None), (0, "World", None)], False, id="duplicate-id"),
+    pytest.param("vi", [(0, "Hello", None), (2, "World", None)], False, id="unexpected-id"),
+    pytest.param("vi", [(False, "Hello", None), (1, "World", None)], False, id="boolean-id"),
+    pytest.param("vi", [("0", "Hello", None), (1, "World", None)], False, id="string-id"),
+    pytest.param("vi", [(0, None, None), (1, "World", None)], False, id="null-text"),
+    pytest.param("vi", [(0, 12, None), (1, "World", None)], False, id="numeric-text"),
+    pytest.param("vi", [(0, "  ", None), (1, "World", None)], False, id="blank-text"),
+    pytest.param("vi", [(0, "Hello 你好", None), (1, "World", None)], False, id="chinese-leakage"),
+    pytest.param("km", [(0, "Hello", None), (1, "World", None)], False, id="wrong-target-script"),
+    pytest.param("vi", [(0, "Hello", "passthrough"), (1, "World", None)], False, id="passthrough"),
+    pytest.param("vi", [(0, "Hello", None), (1, "World", None)], True, id="degraded-success"),
+])
+async def test_reported_success_must_be_complete_and_valid_before_tts(language, rows, degraded):
+    from sever.adapters_translate import TranslateAdapter
+    from sever.services.translation_service import TranslationResult
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="tts_dubbed")
+    service = TranslationService([])
+    service.translate_batch = AsyncMock(return_value=TranslationResult(
+        segments=[TranslatedSegment(index, "source", translated, tier_used=tier) for index, translated, tier in rows],
+        is_degraded=degraded,
+    ))
+    worker._adapter = TranslateAdapter()
+    worker._adapter.get_translator = AsyncMock(return_value=service)
+
+    with pytest.raises(RuntimeError, match="invalid_content"):
+        await worker.execute_stage(TranslateInput(
+            "malformed", [{"chunk_index": 0, "segments": [{"text": "你好"}, {"text": "世界"}]}],
+            None, target_languages=[language],
+        ))
+
+    assert await redis.llen("queue:tts") == 0
+    assert await worker._blackboard.get_segment_fields("malformed", 0, 0) == {}
+    fields = await worker._blackboard.get_chunk_fields("malformed", 0)
+    assert fields[f"translation_failure_kind:{language}"] == "invalid_content"
+    assert fields[f"translation_needs_review:{language}"] == "false"
+    snapshot = "translated_segments" if language == "vi" else f"translated_segments:{language}"
+    assert snapshot not in fields
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_kind,flags,needs_review", [
+    ("provider_transient", ["needs_review:missing_explicit_negation"], False),
+    ("provider_unavailable", ["needs_review:numeric_contradiction"], False),
+    ("provider_cooldown", ["needs_review:numeric_contradiction"], False),
+    ("invalid_content", [], False),
+    ("invalid_content", ["needs_review:missing_explicit_negation"], True),
+])
+async def test_worker_reserves_permanent_quality_review_for_content_failures(failure_kind, flags, needs_review):
+    from sever.adapters_translate import TranslateAdapter
+    from sever.core.quality import QualityReviewError
+    from sever.services.translation_service import TranslationResult
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="tts_dubbed")
+    service = TranslationService([])
+    service.translate_batch = AsyncMock(return_value=TranslationResult(
+        segments=[], success=False, error="exhausted", failure_kind=failure_kind, quality_flags=flags,
+    ))
+    worker._adapter = TranslateAdapter()
+    worker._adapter.get_translator = AsyncMock(return_value=service)
+
+    with pytest.raises(QualityReviewError if needs_review else RuntimeError):
+        await worker.execute_stage(TranslateInput(
+            "classified", [{"chunk_index": 0, "segments": [{"text": "我没有去"}]}], None,
+        ))
+
+    assert await redis.llen("queue:tts") == 0
+    fields = await worker._blackboard.get_chunk_fields("classified", 0)
+    assert fields["translation_failure_kind:vi"] == failure_kind
+    assert json.loads(fields["translation_quality_flags:vi"]) == flags
+    assert fields["translation_needs_review:vi"] == str(needs_review).lower()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["vi", "en"])
+@pytest.mark.parametrize("path,tts_state", [
+    pytest.param("fresh", None, id="fresh"),
+    pytest.param("cache", None, id="cache-missing-tts"),
+    pytest.param("cache", StageState.PENDING.value, id="cache-pending-tts"),
+    pytest.param("cache", StageState.RUNNING.value, id="cache-running-tts"),
+    pytest.param("cache", StageState.DONE.value, id="cache-done-tts"),
+])
+async def test_manual_cjk_translation_reaches_storage_snapshot_history_and_tts(language, path, tts_state):
+    from sever.adapters_translate import TranslateAdapter
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="subtitle_only" if path == "cache" else "tts_dubbed")
+    service = TranslationService([{"provider": "primary", "model": "primary"}])
+    service._call_tier = AsyncMock(return_value=[
+        TranslatedSegment(0, "你好", "Xin chào", start=0.0, end=1.2, tier_used="primary"),
+    ])
+    worker._adapter = TranslateAdapter()
+    worker._adapter.get_translator = AsyncMock(return_value=service)
+    stage_input = TranslateInput(
+        "manual-cjk", [{"chunk_index": 0, "segments": [{"text": "你好", "start": 0.0, "end": 1.2}]}],
+        None, target_languages=[language],
+    )
+    await worker._blackboard.set_segment_fields("manual-cjk", 0, 0, {
+        f"manual_translation:{language}": "王琳", "manual_source_text": "Operator source",
+    })
+    manual_text, manual_source = "王琳", "Operator source"
+    translated_field = "translated" if language == "vi" else f"translated_{language}"
+    tts_field = "tts_state" if language == "vi" else f"tts_state:{language}"
+    snapshot_field = "translated_segments" if language == "vi" else f"translated_segments:{language}"
+    done_field = "translate_state" if language == "vi" else f"translate_state:{language}"
+
+    if path == "cache":
+        seed = await worker.execute_stage(stage_input)
+        await worker.persist_done(seed)
+        assert await redis.llen("queue:tts") == 0
+        fields = {}
+        if tts_state not in {StageState.RUNNING.value, StageState.DONE.value}:
+            manual_text, manual_source = "李华", "Updated operator source"
+            fields.update({
+                translated_field: "", "text": "", f"manual_translation:{language}": manual_text,
+                "manual_source_text": manual_source,
+            })
+        if tts_state is not None:
+            fields[tts_field] = tts_state
+        await worker._blackboard.set_segment_fields("manual-cjk", 0, 0, fields)
+        worker._workflow_mode.return_value = "tts_dubbed"
+
+    output = await worker.execute_stage(stage_input)
+    await worker.persist_done(output)
+    await worker.emit_next(output)
+
+    service._call_tier.assert_awaited_once()
+    current = await worker._blackboard.get_segment_fields("manual-cjk", 0, 0)
+    assert current[translated_field] == manual_text
+    assert current["text"] == manual_source
+    already_emitted = tts_state in {StageState.RUNNING.value, StageState.DONE.value}
+    assert current[tts_field] == (tts_state if already_emitted else StageState.PENDING.value)
+    expected = [{
+        "index": 0, "text": manual_source, "translated": manual_text, "start": 0.0,
+        "end": 1.2, "tier": "primary", "language": language,
+    }]
+    assert output.chunks[0]["segments"] == expected
+    chunk = await worker._blackboard.get_chunk_fields("manual-cjk", 0)
+    assert json.loads(chunk[snapshot_field]) == expected
+    assert chunk[done_field] == StageState.DONE.value
+    assert chunk[f"translation_identity:{language}"]
+    assert (await worker._blackboard.get_job_fields("manual-cjk"))[done_field] == StageState.DONE.value
+    assert json.loads(await redis.get(f"ctx:manual-cjk:last_segments:{language}")) == expected
+    queued = [json.loads(row) for row in await redis.lrange("queue:tts", 0, -1)]
+    assert queued == ([] if already_emitted else [{
+        "job_id": "manual-cjk", "chunk_index": 0, "segment_index": 0,
+        "item_id": f"manual-cjk:chunk:0:segment:0:{language}", "language": language,
+    }])
+
+
+@pytest.mark.asyncio
+async def test_manual_override_does_not_hide_invalid_provider_success():
+    from sever.adapters_translate import TranslateAdapter
+    from sever.services.translation_service import TranslationResult
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._workflow_mode = AsyncMock(return_value="tts_dubbed")
+    service = TranslationService([])
+    service.translate_batch = AsyncMock(return_value=TranslationResult([
+        TranslatedSegment(0, "你好", "未翻译的文本", tier_used="primary"),
+    ]))
+    worker._adapter = TranslateAdapter()
+    worker._adapter.get_translator = AsyncMock(return_value=service)
+    manual = {"manual_translation:vi": "王琳"}
+    await worker._blackboard.set_segment_fields("invalid-provider", 0, 0, manual)
+
+    with pytest.raises(RuntimeError, match="invalid_content"):
+        await worker.execute_stage(TranslateInput(
+            "invalid-provider", [{"chunk_index": 0, "segments": [{"text": "你好"}]}], None,
+        ))
+
+    assert await worker._blackboard.get_segment_fields("invalid-provider", 0, 0) == manual
+    assert await redis.llen("queue:tts") == 0
+    chunk = await worker._blackboard.get_chunk_fields("invalid-provider", 0)
+    assert "translated_segments" not in chunk
+    assert chunk.get("translate_state") != StageState.DONE.value

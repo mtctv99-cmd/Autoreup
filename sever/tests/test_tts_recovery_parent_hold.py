@@ -100,11 +100,12 @@ async def test_nonheld_gap_keeps_mark_reemit_overlay_behavior(tmp_path, monkeypa
     redis, bb = await _seed(tmp_path)
     monkeypatch.setattr(gap, "check_stage_readiness", AsyncMock(return_value=SimpleNamespace(ready=True)))
     result = await gap.reconcile_job(bb, "held")
-    assert result == {"marked": 1, "tts_emitted": 1, "overlay_pushed": 1, "watermark_pushed": 0}
+    assert result == {"marked": 1, "tts_emitted": 1, "overlay_pushed": 2, "watermark_pushed": 0}
     assert (await bb.get_segment_fields("held", 0, 0))["tts_state"] == "done"
     assert (await bb.get_chunk_fields("held", 0))["translate_state"] == "done"
     assert (await bb.get_job_fields("held"))["retry_count"] == "1008"
-    assert bb.enqueue_stage_item.await_count == 2
+    # overlay chunk + final_concat lane (final barrier gap heal)
+    assert bb.enqueue_stage_item.await_count == 3
 
 
 @pytest.mark.asyncio

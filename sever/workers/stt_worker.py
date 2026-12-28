@@ -31,6 +31,7 @@ class STTOutput:
     chunk_index: int
     segments: List[Dict[str, Any]]
     output_dir: str
+    fingerprint: str = ""
 
 class STTWorker(StageWorkerBase):
     def __init__(self, *args, adapter: STTAdapter | None = None, **kwargs) -> None:
@@ -61,10 +62,6 @@ class STTWorker(StageWorkerBase):
             if disk_wav.exists():
                 audio_path = str(disk_wav)
                 await self._blackboard.set_chunk_fields(job_id, chunk_index, {"audio_segment_path": audio_path})
-            else:
-                disk_stt = Path(output_dir) / "stt" / f"chunk_{chunk_index}_segments.jsonl"
-                if disk_stt.exists():
-                    audio_path = str(disk_stt)
 
         if not audio_path:
             raise ValueError(f"Missing audio_segment_path for job {job_id} chunk {chunk_index}")
@@ -77,44 +74,66 @@ class STTWorker(StageWorkerBase):
         )
 
     async def validate_preconditions(self, stage_input: STTInput) -> None:
-        if stage_input.output_dir:
-            disk_stt = Path(stage_input.output_dir) / "stt" / f"chunk_{stage_input.chunk_index}_segments.jsonl"
-            if disk_stt.exists():
-                return
         if not Path(stage_input.audio_path).exists():
             raise FileNotFoundError(f"Audio file not found: {stage_input.audio_path}")
 
     async def execute_stage(self, stage_input: STTInput) -> STTOutput:
-        # Check if segments already exist on disk (artifact reuse)
-        if stage_input.output_dir:
-            existing = await self._stt_service.read_segments_from_file(
-                stage_input.output_dir, stage_input.chunk_index
-            )
-            if existing:
-                logger.info(
-                    "stt_worker: reusing %d existing segments from disk for job %s chunk %d",
-                    len(existing), stage_input.job_id, stage_input.chunk_index,
-                )
-                return STTOutput(
-                    job_id=stage_input.job_id,
-                    chunk_index=stage_input.chunk_index,
-                    segments=existing,
-                    output_dir=stage_input.output_dir,
-                )
-
-        result = await self._adapter.transcribe_chunk(stage_input.audio_path)
+        from sever.core.content_identity import content_fingerprint
+        from sever.adapters_stt import STTQualityError, _MODEL_IDS
+        from sever.config.static import get_models_dir, get_stt_device
+        model_root = get_models_dir() / "modelscope/hub/models/iic"
+        # Include local model/config bytes, so replacing weights at the same path
+        # cannot authorize reuse. Remote-only model IDs remain explicit inputs.
+        model_files = sorted(path for model_id in _MODEL_IDS.values()
+                             for path in (model_root / model_id.split("/", 1)[-1]).rglob("*")
+                             if path.is_file() and path.suffix.lower() in {".pt", ".pth", ".bin", ".onnx", ".json", ".yaml", ".yml", ".txt"})
+        identity = await asyncio.to_thread(
+            content_fingerprint, "stt", inputs={"chunk": stage_input.chunk_index},
+            config={"models": _MODEL_IDS, "model_root": str(get_models_dir()),
+                    "device": str(get_stt_device()), "segmentation_policy": "token_islands_v2"},
+            files=[stage_input.audio_path, *model_files],
+        )
+        stored = await self._blackboard.get_chunk_fields(stage_input.job_id, stage_input.chunk_index)
+        if stored.get("stt_fingerprint") == identity and "segments" in stored:
+            return STTOutput(stage_input.job_id, stage_input.chunk_index,
+                             json.loads(stored["segments"]), stage_input.output_dir, identity)
+        # Legacy disk artifacts are retained for diagnostics/manual recovery, never
+        # accepted solely because their filename or segment count matches.
+        try:
+            result = await self._adapter.transcribe_chunk(stage_input.audio_path)
+        except STTQualityError as exc:
+            await self._blackboard.set_chunk_fields(stage_input.job_id, stage_input.chunk_index, {
+                "stt_quality_state": exc.quality_state, "stt_quality_reason": exc.reason,
+                "stt_quality_segments": json.dumps(exc.segment_indices),
+                "stt_quality_attempts": str(exc.attempts),
+            })
+            raise
         if not result.segments:
+            from pydub import AudioSegment
+            samples = await asyncio.to_thread(AudioSegment.from_file, stage_input.audio_path)
+            if not len(samples) or any(samples.get_array_of_samples()):
+                from sever.core.quality import QualityReviewError
+                raise QualityReviewError("empty transcript without verified digital silence")
             logger.warning(
                 "stt_worker: transcription returned 0 segments for job %s chunk %d",
                 stage_input.job_id,
                 stage_input.chunk_index,
             )
 
+        for segment in result.segments:
+            index = int(segment.get("index", 0))
+            existing = await self._blackboard.get_segment_fields(stage_input.job_id, stage_input.chunk_index, index)
+            if isinstance(existing.get("manual_source_text"), str):
+                if stored.get("segments") and len(json.loads(stored["segments"])) != len(result.segments):
+                    from sever.core.quality import QualityReviewError
+                    raise QualityReviewError("recognition boundaries changed around operator edits", [index])
+                segment["text"] = existing["manual_source_text"]
         return STTOutput(
             job_id=stage_input.job_id,
             chunk_index=stage_input.chunk_index,
             segments=result.segments,
             output_dir=stage_input.output_dir,
+            fingerprint=identity,
         )
 
     async def persist_done(self, output: STTOutput) -> None:
@@ -125,6 +144,8 @@ class STTWorker(StageWorkerBase):
             output.chunk_index,
             {
                 "segments": segments_json,
+                "stt_fingerprint": output.fingerprint,
+                "stt_quality_state": "validated",
                 "stt_segments_count": str(len(output.segments)),
                 "total_segments": str(len(output.segments)),
             },
@@ -132,9 +153,20 @@ class STTWorker(StageWorkerBase):
         
         # 2. Save to file via service (delegate file I/O)
         if output.output_dir:
+            from sever.core.revisions import revision_context
+            context = revision_context.get()
+            output_dir = (str(Path(output.output_dir) / "revisions" / f"stt_{context[2]}")
+                          if context else output.output_dir)
+            legacy = Path(output_dir) / "stt" / f"chunk_{output.chunk_index}_segments.jsonl"
+            if legacy.exists():
+                import shutil
+                from sever.core.content_identity import file_digest
+                backup = legacy.with_name(legacy.name + "." + file_digest(legacy) + ".bak")
+                if not backup.exists():
+                    shutil.copy2(legacy, backup)
             stt_file = await self._stt_service.save_segments_to_file(
                 segments=output.segments,
-                output_dir=output.output_dir,
+                output_dir=output_dir,
                 chunk_index=output.chunk_index,
             )
             logger.info("stt_worker: saved segments to %s", stt_file)

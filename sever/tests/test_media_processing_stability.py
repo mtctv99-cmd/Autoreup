@@ -164,7 +164,7 @@ async def test_once_erase_uses_mp4_temp_and_retries_old_failure(tmp_path, monkey
         Path(kwargs["output_path"]).write_bytes(b"x" * (1024 * 1024 + 1))
         return True
     renderer._inpaint_video_with_telea = AsyncMock(side_effect=inpaint)
-    monkeypatch.setattr(module, "get_render_config", AsyncMock(return_value={}))
+    monkeypatch.setattr(module, "get_render_config", AsyncMock(return_value={"inpaint_engine": "telea"}))
     monkeypatch.setattr(module, "OverlayRenderService", lambda: renderer)
     monkeypatch.setattr(module, "WatermarkVisionService", lambda: SimpleNamespace(vote_once_regions=AsyncMock(return_value={"stable": True, "regions": [{"label": "subtitle"}], "band": {"y": 900, "h": 50}})))
     result = await module.ensure_once_subtitle_erase(board, "once", {"subtitle_erase_skipped": "true", "subtitle_erase_reason": "inpaint_error:old suffix"}, str(source))
@@ -201,16 +201,18 @@ async def test_once_erase_cancellation_discards_partial_media(tmp_path, monkeypa
         _ffmpeg=SimpleNamespace(get_dimensions=AsyncMock(return_value=(1920, 1080))),
         _inpaint_video_with_telea=inpaint,
     )
-    monkeypatch.setattr(module, "get_render_config", AsyncMock(return_value={}))
+    monkeypatch.setattr(module, "get_render_config", AsyncMock(return_value={"inpaint_engine": "telea"}))
     monkeypatch.setattr(module, "OverlayRenderService", lambda: renderer)
     monkeypatch.setattr(module, "WatermarkVisionService", lambda: SimpleNamespace(
         vote_once_regions=AsyncMock(return_value={"stable": True, "regions": [{"label": "subtitle"}]}),
     ))
     task = asyncio.create_task(module.ensure_once_subtitle_erase(board, "cancel", {}, str(source)))
-    await started.wait()
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
     assert list(tmp_path.iterdir()) == [source]
     assert not (await board.get_job_fields("cancel")).get("subtitle_erase_done")
 

@@ -49,6 +49,7 @@ class DownloadInput:
     source_provider: Optional[str] = None
     series_mode: Optional[str] = None
     video_identity: Optional[str] = None
+    exact_bilibili_part: bool = False
 
 
 @dataclass
@@ -56,6 +57,7 @@ class DownloadOutput:
     job_id: str
     video_path: str
     duration: float
+    source_duration: float | None = None
 
 
 class StaticSlideshowError(RuntimeError):
@@ -86,6 +88,31 @@ class DownloadWorker(StageWorkerBase):
     # Interface methods
     # ------------------------------------------------------------------
 
+    def _transient_retry_delay(self, item: dict, error: Exception, attempt: int) -> int:
+        if "BilibiliProfileExpiredError" in type(error).__name__:
+            return 0
+        msg = str(error).lower()
+        if any(
+            m in msg
+            for m in (
+                "412",
+                "429",
+                "502",
+                "503",
+                "504",
+                "http error 5",
+                "rate limit",
+                "temporarily unavailable",
+                "connection",
+                "remote end closed",
+                "reset by peer",
+                "tls",
+                "ssl",
+            )
+        ):
+            return min(60 * (2 ** min(max(attempt, 0), 3)), 600)
+        return super()._transient_retry_delay(item, error, attempt)
+
     async def _read_job_fields(self, job_id: str) -> dict[str, str]:
         return await self._blackboard.get_job_fields(job_id)
 
@@ -97,7 +124,8 @@ class DownloadWorker(StageWorkerBase):
 
         job_data = await self._read_job_fields(job_id)
 
-        video_url = job_data.get("video_url", "")
+        exact_bilibili_part = job_data.get("manual_short_film") == "true"
+        video_url = job_data.get("source_url" if exact_bilibili_part else "video_url", "")
         output_dir = job_data.get("output_dir", "")
         download_type = job_data.get("download_type", "video").strip().lower() or "video"
         from sever.services.iqiyi_source_service import detect_source_provider
@@ -148,6 +176,7 @@ class DownloadWorker(StageWorkerBase):
             source_provider=provider if provider != "unknown" else None,
             series_mode=job_data.get("series_mode") or None,
             video_identity=job_data.get("video_identity") or None,
+            exact_bilibili_part=exact_bilibili_part,
         )
 
     async def validate_preconditions(self, stage_input: DownloadInput) -> None:
@@ -194,6 +223,7 @@ class DownloadWorker(StageWorkerBase):
                 "series_mode": stage_input.series_mode,
                 "video_identity": stage_input.video_identity,
             }.items() if value is not None},
+            **({"exact_bilibili_part": True} if stage_input.exact_bilibili_part else {}),
         )
         from sever.config.static import get_skip_static_slideshow, get_static_vision_enabled
         if get_skip_static_slideshow():
@@ -235,6 +265,7 @@ class DownloadWorker(StageWorkerBase):
             job_id=stage_input.job_id,
             video_path=video_path,
             duration=duration,
+            source_duration=result.duration,
         )
 
     async def _apply_default_speed(self, video_path: str, job_id: str = "") -> tuple[str, float]:
@@ -287,17 +318,23 @@ class DownloadWorker(StageWorkerBase):
         transition RUNNING → DONE qua matrix sau khi persist_done() trả về.
         """
         now = datetime.now(tz=timezone.utc).isoformat()
+        job_fields = await self._blackboard.get_job_fields(output.job_id)
         fields = {
             "video_path": output.video_path,
             "duration": str(int(output.duration)),
             "updated_at": now,
         }
+        # Keep the metadata estimate and the pre-speed source duration so later
+        # audits can detect partial downloads after ``duration`` is overwritten.
+        if job_fields.get("duration") and not job_fields.get("metadata_duration"):
+            fields["metadata_duration"] = job_fields["duration"]
+        if output.source_duration is not None:
+            fields["source_duration"] = str(int(output.source_duration))
         await self._blackboard.set_job_fields(output.job_id, fields)
         # Erase once before watermark/audio chunking on the fresh-download path.
         from sever.workers.job_init_worker import ensure_once_subtitle_erase
-        job_fields = await self._blackboard.get_job_fields(output.job_id)
         output.video_path = await ensure_once_subtitle_erase(
-            self._blackboard, output.job_id, job_fields, output.video_path
+            self._blackboard, output.job_id, {**job_fields, **fields}, output.video_path
         )
 
 

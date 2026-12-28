@@ -17,7 +17,7 @@ from sever.core.contracts import QUEUE_ITEM_SCHEMAS, validate_queue_item
 from sever.core.enums import JobStatus, StageState
 from sever.core.events import AuditTrailRecord
 from sever.core.keys import audit_key
-from sever.core.stage_readiness import build_queue_payload_for_stage, choose_artifact_resume_target
+from sever.core.stage_readiness import build_queue_payload_for_stage, check_stage_readiness, choose_artifact_resume_target
 
 
 async def enqueue_manual_retry(
@@ -74,6 +74,33 @@ async def enqueue_manual_retry(
     if "language" in QUEUE_ITEM_SCHEMAS[stage].required_fields:
         requested_payload["language"] = language
     validate_queue_item(stage, requested_payload)
+
+    if stage == "translate":
+        fields = await blackboard.get_job_fields(job_id)
+        provider_code = fields.get("error_code", "")
+        if provider_code in {"TranslationProviderReview", "TranslationProviderWait", "TranslationProviderProbeQueued"}:
+            if not (await check_stage_readiness(blackboard, job_id, stage)).ready:
+                return {"status": "blocked", "job_id": job_id, "stage": stage}
+            state = fields.get("translate_state")
+            if state not in {StageState.FAILED.value, StageState.RETRY_SCHEDULED.value}:
+                return {"status": "busy", "job_id": job_id, "stage": stage}
+            payload = build_queue_payload_for_stage(stage, job_id=job_id, item_id=f"{job_id}:translate")
+            applied = await blackboard.schedule_stage_recovery(
+                job_id, stage, StageState(state), payload=payload, automatic_parent=True,
+                expected_fields={key: fields.get(key, "") for key in (
+                    "error_code", "translation_retry_at", "revision:translate",
+                )},
+                clear_fields=("error_code", "error_message", "translation_retry_at",
+                              "translation_wait_started_at", "translation_provider_probes"),
+            )
+            if not applied:
+                return {"status": "busy", "job_id": job_id, "stage": stage}
+            await blackboard.append_audit_record(AuditTrailRecord(
+                job_id=job_id, stage=stage, attempt=await redis.llen(audit_key(job_id)),
+                decision="requeue_failed", reason=reason, actor="api_manual_retry",
+                ts=datetime.now(tz=timezone.utc).isoformat(),
+            ))
+            return {"status": "queued", "job_id": job_id, "stage": stage}
 
     target = await choose_artifact_resume_target(
         redis,

@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 import redis.asyncio as aioredis
 
+from sever.adapters_translate import TranslateAdapter
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import QUEUE_ITEM_SCHEMAS, QueueItemScope
 from sever.core.enums import StageState
@@ -80,7 +81,7 @@ class _FastMockTranslateAdapter:
         return self._translator
 
     def to_translation_batch(self, segments, history, context):
-        return type("B", (), {"segments": segments, "source_language": "zh", "target_language": "vi"})
+        return TranslateAdapter().to_translation_batch(segments, history, context)
 
 
 class _FastMockOverlayService:

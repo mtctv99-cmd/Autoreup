@@ -71,11 +71,11 @@ _FORBIDDEN_ORCHESTRATION_CALLS = {
 
 
 def _observer_tree() -> ast.Module:
-    return ast.parse(OBSERVER_WORKER_PATH.read_text())
+    return ast.parse(OBSERVER_WORKER_PATH.read_text(encoding="utf-8"))
 
 
 def _blackboard_tree() -> ast.Module:
-    return ast.parse(BLACKBOARD_PATH.read_text())
+    return ast.parse(BLACKBOARD_PATH.read_text(encoding="utf-8"))
 
 
 def _forbidden_blackboard_mutators() -> set[str]:

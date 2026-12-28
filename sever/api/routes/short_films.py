@@ -5,10 +5,11 @@ from datetime import datetime, timezone
 import json
 import re
 from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import redis.asyncio as aioredis
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
 from pydantic import AnyUrl, BaseModel, Field
 
 from sever.api.schemas import ApiResponse, ok
@@ -23,13 +24,57 @@ async def _get_redis() -> aioredis.Redis:
 router = APIRouter(prefix="/api/v2", tags=["Short Films"])
 
 class ShortFilmCreateRequest(BaseModel):
-    url: AnyUrl
+    url: AnyUrl | None = None
+    urls: list[str] | None = Field(default=None, min_length=1, max_length=1000)
     name: Optional[str] = None
     profile_id: Optional[str] = None
     voice_id: Optional[str] = None
     target_channels: List[str] = Field(default_factory=list)
     excluded_episodes: List[int] = Field(default_factory=list, description="Danh sách số tập muốn bỏ (ví dụ [4] để bỏ Tập 4 quảng cáo)")
-    intro_trim_seconds: float = Field(default=0.0, description="Số giây đầu video cần cắt bỏ (ví dụ 35s để cắt intro)")
+    intro_trim_seconds: float = Field(default=0.0, ge=0, allow_inf_nan=False, description="Số giây đầu video cần cắt bỏ (ví dụ 35s để cắt intro)")
+
+
+def _manual_episode_items(urls: list[str]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    seen: dict[str, int] = {}
+    for line, value in enumerate(urls, 1):
+        url = value.strip()
+        if not url:
+            continue
+        try:
+            parsed = urlsplit(url)
+            video = re.fullmatch(r"/video/(BV[A-Za-z0-9]{10})/?", parsed.path)
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            pages = query.get("p", []) + query.get("page", [])
+            if (
+                len(url) > 4096 or any(ch.isspace() or ord(ch) < 32 for ch in url)
+                or parsed.scheme not in {"http", "https"}
+                or parsed.netloc.lower() not in {"bilibili.com", "www.bilibili.com", "m.bilibili.com"}
+                or not video
+                or (pages and (len(pages) != 1 or not re.fullmatch(r"[0-9]{1,9}", pages[0])))
+            ):
+                raise ValueError
+            page = int(pages[0]) if pages else 1
+            if page < 1:
+                raise ValueError
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"Dòng {line}: link video Bilibili không hợp lệ (cần link /video/BV…).") from None
+        bvid = video[1]
+        identity = f"{bvid}:p{page}"
+        if identity in seen:
+            raise HTTPException(status_code=422, detail=f"Dòng {line}: trùng dòng {seen[identity]}.")
+        seen[identity] = line
+        items.append({
+            "url": f"https://www.bilibili.com/video/{bvid}" + (f"?p={page}" if pages else ""),
+            "bvid": bvid,
+            "identity": identity,
+            "episode": len(items) + 1,
+            "order_index": len(items),
+            "watcher_status": "queued",
+        })
+    if not items:
+        raise HTTPException(status_code=422, detail="Nhập ít nhất một link video Bilibili.")
+    return items
 
 
 async def create_short_film_source(
@@ -41,6 +86,7 @@ async def create_short_film_source(
     target_channels: list[str] | None = None,
     excluded_episodes: list[int] | None = None,
     intro_trim_seconds: float = 0.0,
+    manual_episodes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     source_id = f"sf-{uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
@@ -52,8 +98,8 @@ async def create_short_film_source(
         with get_db() as conn:
             conn.execute(
                 """INSERT INTO short_film_sources
-                   (id, url, name, voice_id, target_channels, excluded_episodes, intro_trim_seconds, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (id, url, name, voice_id, target_channels, excluded_episodes, intro_trim_seconds, manual_episodes, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     source_id,
                     str(url),
@@ -62,6 +108,7 @@ async def create_short_film_source(
                     json.dumps(target_channels or []),
                     json.dumps(excluded_episodes or []),
                     float(intro_trim_seconds or 0.0),
+                    json.dumps(manual_episodes) if manual_episodes is not None else None,
                     "pending",
                     now,
                     now,
@@ -81,10 +128,16 @@ async def create_short_film(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[Dict[str, Any]]:
     from sever.api.routes.api import _validate_source_url
-    await _validate_source_url(str(request.url))
+
+    if (request.url is None) == (request.urls is None):
+        raise HTTPException(status_code=422, detail="Chọn một chế độ: quét nguồn hoặc nhập danh sách tập.")
+    manual_episodes = _manual_episode_items(request.urls) if request.urls is not None else None
+    url = manual_episodes[0]["url"] if manual_episodes else str(request.url)
+    await _validate_source_url(url)
     return ok(await create_short_film_source(
         redis,
-        url=request.url,
+        url=url,
+        manual_episodes=manual_episodes,
         name=request.name,
         voice_id=request.voice_id,
         target_channels=request.target_channels,
@@ -147,6 +200,13 @@ async def delete_short_film_episode(
     redis: aioredis.Redis = Depends(_get_redis),
 ) -> ApiResponse[Dict[str, Any]]:
     """Xóa 1 tập lẻ trong queue (ví dụ bỏ Tập 4 quảng cáo) trước khi drip."""
+    def _is_manual() -> bool:
+        with get_db() as conn:
+            row = conn.execute("SELECT manual_episodes FROM short_film_sources WHERE id = ?", (source_id,)).fetchone()
+            return row is not None and row["manual_episodes"] is not None
+
+    if await asyncio.to_thread(_is_manual):
+        raise HTTPException(status_code=409, detail="Không thể đổi danh sách tập đã tạo bằng link nhập tay.")
     from sever.workers.watcher_worker import decode_watcher_video_item, encode_watcher_video_item
     queue_key = f"source:shortfilm:{source_id}:queue"
     seen_key = f"source:shortfilm:{source_id}:seen"

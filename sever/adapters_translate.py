@@ -31,7 +31,9 @@ class TranslateAdapter:
         self,
         segments: List[Dict[str, Any]],
         history: List[Dict[str, Any]],
-        context: str | None = None
+        context: str | None = None,
+        glossary: Dict[str, str] | None = None,
+        neighbor_context: List[TranslationSegment] | None = None,
     ) -> TranslationBatch:
         """Convert raw Redis data into TranslationBatch."""
         
@@ -60,5 +62,7 @@ class TranslateAdapter:
         return TranslationBatch(
             segments=input_segments,
             history=history_segments,
-            context=context
+            context=context,
+            glossary=dict(glossary or {}),
+            neighbor_context=list(neighbor_context or []),
         )

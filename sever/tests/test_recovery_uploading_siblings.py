@@ -1,9 +1,11 @@
 """Recovery must see unfinished language siblings while another upload runs."""
 
 import json
+import subprocess
 from unittest.mock import AsyncMock
 import pytest
 
+from sever.config.static import resolve_ffmpeg_path
 from sever.core.blackboard import BlackboardClient
 from sever.core.contracts import JOB_STAGES
 from sever.core.enums import TERMINAL_JOB_STATUSES, JobStatus
@@ -24,7 +26,8 @@ async def _scenario(tmp_path, *, status="uploading", active=False):
     if active:
         await redis.sadd("jobs:active", "siblings")
     video = tmp_path / "final.mp4"
-    video.write_bytes(b"v" * (100 * 1024))
+    subprocess.run([resolve_ffmpeg_path(), "-v", "error", "-f", "lavfi", "-i", "color=s=32x32:d=0.1",
+                    "-c:v", "libx264", str(video)], check=True, capture_output=True)
     fields = {
         "status": status,
         "target_languages": '["vi", "km"]',
@@ -155,7 +158,11 @@ async def test_uploading_publish_gap_preserves_existing_guards(tmp_path, guard):
         await redis.hset(job_key("siblings"), mapping={"queue_gap_recovered_at": "9999999999"})
     else:
         await redis.hset(job_key("siblings"), mapping={"final_video_path:km": str(tmp_path / "missing.mp4")})
-    assert await RecoveryWorker(redis, bb, None).scan_blackboard() == []
+    candidates = await RecoveryWorker(redis, bb, None).scan_blackboard()
+    if guard == "not_ready":
+        assert [(candidate.stage, candidate.error_code) for candidate in candidates] == [("final_concat:km", "ArtifactMissing")]
+    else:
+        assert candidates == []
 
 
 @pytest.mark.asyncio

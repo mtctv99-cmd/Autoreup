@@ -23,6 +23,16 @@ _MODEL_IDS = {
 }
 
 
+class STTQualityError(RuntimeError):
+    quality_state = "needs_review"
+    reason = "digital_silence_text_conflict"
+
+    def __init__(self, segment_indices, attempts=2):
+        self.segment_indices = list(segment_indices)
+        self.attempts = attempts
+        super().__init__(f"STT needs review: text on digital silence at segments {self.segment_indices} after {attempts} attempts")
+
+
 @dataclass(frozen=True)
 class STTResult:
     segments: List[Dict[str, Any]]
@@ -568,7 +578,13 @@ class STTAdapter:
 
     async def transcribe_chunk(self, audio_path: str) -> STTResult:
         transcriber = get_stt_transcriber()
-        segments = await asyncio.to_thread(transcriber.transcribe_chunk, audio_path)
+        for attempt in range(2):
+            segments = await asyncio.to_thread(transcriber.transcribe_chunk, audio_path)
+            conflicts = self._digital_silence_conflicts(segments, audio_path)
+            if not conflicts:
+                break
+            if attempt == 1:
+                raise STTQualityError(conflicts)
         segments = self._refine_segments(segments)
         segments = self._split_long_segments(segments)
         segments = self._split_segments_by_silence(segments, audio_path)
@@ -577,6 +593,22 @@ class STTAdapter:
         segments = self._merge_fragmented_segments(segments)
         segments = self._apply_start_offset(segments)
         return STTResult(segments=segments, num_segments=len(segments))
+
+    @staticmethod
+    def _digital_silence_conflicts(segments, audio_path):
+        # Exact zero samples are strong evidence; low RMS/VAD alone is not.
+        from pydub import AudioSegment
+        audio = AudioSegment.from_file(audio_path)
+        conflicts = []
+        for index, seg in enumerate(segments):
+            if not str(seg.get("text") or seg.get("src_text") or "").strip():
+                continue
+            start = max(0, int(float(seg.get("start", 0)) * 1000))
+            end = min(len(audio), int(float(seg.get("end", 0)) * 1000))
+            window = audio[start:end]
+            if end > start and window.max == 0:
+                conflicts.append(index)
+        return conflicts
 
     def _split_segments_by_silence(
         self, segments: List[Dict[str, Any]], audio_path: str, min_silence_ms: int = 300
@@ -814,7 +846,7 @@ class STTAdapter:
             return False
         start_ms = max(0, int(float(seg.get("start_ms") or seg.get("start", 0.0) * 1000.0)))
         end_ms = max(start_ms, int(float(seg.get("end_ms") or seg.get("end", 0.0) * 1000.0)))
-        return audio[start_ms:end_ms].dBFS == float("-inf") or audio[start_ms:end_ms].dBFS < -45
+        return audio[start_ms:end_ms].max == 0
 
     def _trim_segment_to_audio(self, seg: Dict[str, Any], audio: Any, silence_thresh: float, detect_nonsilent: Any) -> Dict[str, Any] | None:
         start_ms = max(0, int(float(seg.get("start_ms") or seg.get("start", 0.0) * 1000.0)))
@@ -922,16 +954,43 @@ class STTAdapter:
             return None
         if any(islands[index + 1][0] - islands[index][1] < self._SHORT_TEXT_ISLAND_MIN_GAP_MS for index in range(len(islands) - 1)):
             return None
+        token_ts = seg.get("token_timestamps") or []
+        # Without an exact character/token mapping, retain the original segment.
+        if not token_ts:
+            return None
         split_segments: List[Dict[str, Any]] = []
-        for index, (island_start, island_end) in enumerate(islands):
+        assigned = set()
+        for island_start, island_end in islands:
+            lo, hi = start_ms + island_start, start_ms + island_end
+            selected = [i for i, (ts, te) in enumerate(token_ts)
+                        if i not in assigned and ts < hi and te > lo]
+            if not selected:
+                continue
+            # Use disjoint token ranges; timestamp trim has padding and can duplicate tokens.
+            chars = []
+            ti = 0
+            selected_set = set(selected)
+            for char in text:
+                if char in "，。！？、；：,.!?;: \t\n":
+                    if ti - 1 in selected_set:
+                        chars.append(char)
+                else:
+                    if ti in selected_set:
+                        chars.append(char)
+                    ti += 1
+            if ti != len(token_ts):
+                return None
             sub_seg = dict(seg)
-            if index > 0:
-                sub_seg["text"] = ""
-                sub_seg["src_text"] = ""
-            self._set_segment_start(sub_seg, (start_ms + island_start) / 1000.0)
-            self._set_segment_end(sub_seg, (start_ms + island_end) / 1000.0)
-            if sub_seg.get("end", 0.0) > sub_seg.get("start", 0.0):
-                split_segments.append(sub_seg)
+            sub_seg["text"] = sub_seg["src_text"] = "".join(chars).strip()
+            sub_seg["token_timestamps"] = [token_ts[i] for i in selected]
+            if not (sub_seg.get("text") or "").strip():
+                return None
+            assigned.update(selected)
+            self._set_segment_start(sub_seg, min(lo, token_ts[selected[0]][0]) / 1000.0)
+            self._set_segment_end(sub_seg, max(hi, token_ts[selected[-1]][1]) / 1000.0)
+            split_segments.append(sub_seg)
+        if len(assigned) != len(token_ts):
+            return None
         return split_segments or None
 
     def _fill_segment_gaps(self, segments: List[Dict[str, Any]], audio_path: str) -> List[Dict[str, Any]]:

@@ -498,10 +498,9 @@ async def test_missing_translation_skips_line_instead_of_failing_chunk(tmp_path:
 
     worker._blackboard.get_segment_fields = segment_fields
 
-    inp = await worker.load_input({"job_id": "job-missing-tr", "chunk_index": 0, "language": "vi"})
-
-    assert len(inp.segments) == 1
-    assert inp.segments[0]["segment_index"] == 0
+    from sever.core.quality import QualityReviewError
+    with pytest.raises(QualityReviewError, match="missing translation"):
+        await worker.load_input({"job_id": "job-missing-tr", "chunk_index": 0, "language": "vi"})
 
 @pytest.mark.asyncio
 async def test_overlay_chunk_facebook_keeps_original_frame(tmp_path, monkeypatch):
@@ -529,3 +528,10 @@ async def test_overlay_chunk_facebook_keeps_original_frame(tmp_path, monkeypatch
     assert inp.render_config["target_aspect_ratio"] == "original"
     assert inp.render_config["zoom"] == 1.0
     assert inp.render_config["background_audio"]["volume"] == "-20dB"
+
+
+def test_classify_overlay_error_nvenc_session_with_atempo_command():
+    from sever.services.overlay_render_service import _classify_overlay_error
+
+    err = RuntimeError("Hardware encoder failed (ffmpeg -filter_complex '[0:a]atempo=1.17' ... OpenEncodeSessionEx failed: incompatible client key)")
+    assert _classify_overlay_error(err) == "nvenc_session"

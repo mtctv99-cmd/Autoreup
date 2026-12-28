@@ -476,3 +476,142 @@ async def test_no_transcript_index_zero_marks_running(mock_deps):
     mock_deps["blackboard"].cas_stage_state_for_item.assert_called_with(
         item, "no_transcript_render", StageState.PENDING, StageState.RUNNING
     )
+
+
+@pytest.mark.asyncio
+async def test_stage_worker_parks_transient_nvenc_error_with_stage_retry_at(monkeypatch):
+    from sever.core.blackboard import BlackboardClient
+    from sever.recovery.classifier import ClassifierDecisionType, classify
+    from sever.recovery.models import QueueState, RecoveryCandidate, RuntimeState
+    from sever.recovery.snapshot import RecoverySnapshotBuilder
+    from sever.startup.resume import _resume_job
+    from sever.tests.test_blackboard import _FakeRedis
+
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    w = ConcreteTestWorker(
+        redis=redis,
+        blackboard=bb,
+        queue_consumer=AsyncMock(),
+        heartbeat=AsyncMock(),
+        inflight=AsyncMock(),
+        metrics=AsyncMock(),
+        stage="overlay_chunk",
+        queue_name="queue:overlay_chunk",
+        worker_id="w-1",
+        event_emitter=AsyncMock(),
+    )
+    await bb.set_job_fields("job-1", {"status": "running", "num_chunks": "1"})
+    await bb.set_chunk_fields("job-1", 0, {"overlay_chunk_state": "running"})
+    item = {"job_id": "job-1", "chunk_index": 0, "item_id": "job:job-1:chunk:0:vi", "language": "vi"}
+
+    await w.handle_controlled_error(item, RuntimeError("OpenEncodeSessionEx failed: incompatible client key"))
+
+    chunk = await bb.get_chunk_fields("job-1", 0)
+    assert chunk["overlay_chunk_state"] == "retry_scheduled"
+    assert chunk.get("retry_count", "0") == "0"
+    retry_at = float(chunk["stage_retry_at:overlay_chunk"])
+    assert retry_at > time.time()
+    w._queue_consumer.enqueue.assert_not_awaited()
+    assert not await w._mark_stage_running(item)
+    await bb.set_chunk_fields("job-1", 0, {"overlay_chunk_state:en": "pending"})
+    assert await w._mark_stage_running({**item, "item_id": "job:job-1:chunk:0:en", "language": "en"})
+
+    candidate = RecoveryCandidate("job-1", item["item_id"], "overlay_chunk", QueueState.NONE, RuntimeState.FAILED, 0, 0, None, chunk_index=0, segment_index=None)
+    snap = RecoverySnapshotBuilder(redis, bb)
+    assert classify((await snap.build_for_candidate(candidate)).to_classifier_input()).decision_type == ClassifierDecisionType.SKIP
+    assert not await _resume_job(redis, f"job:job-1:chunk:0", "overlay_chunk", "job-1", item["item_id"], None, fields=chunk)
+
+
+@pytest.mark.asyncio
+async def test_expired_worker_cannot_persist_or_release_new_claim():
+    from sever.core.blackboard import BlackboardClient
+    from sever.core.inflight import InflightService
+    from sever.tests.test_blackboard import _FakeRedis
+
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    await bb.set_job_fields("job-cas", {"status": "running", "download_state": "pending"})
+    inflight = InflightService(bb)
+    w = ConcreteTestWorker(
+        redis=redis, blackboard=bb, queue_consumer=AsyncMock(), heartbeat=AsyncMock(),
+        inflight=inflight, metrics=AsyncMock(), stage="download", queue_name="queue:download",
+        worker_id="old", event_emitter=AsyncMock(),
+    )
+
+    async def replace_lease(_):
+        await redis.delete("inflight:download:job-cas")
+        assert await bb.create_inflight("download", "job-cas", "new", 60, {"lease_token": "new-token"})
+        return {"job_id": "job-cas"}
+
+    async def persist(_):
+        await bb.set_job_fields("job-cas", {"video_path": "stale.mp4"})
+
+    w.execute_stage = replace_lease
+    w.persist_done = persist
+    w.emit_next = AsyncMock()
+    await w._process_item({"job_id": "job-cas", "item_id": "job-cas"})
+
+    fields = await bb.get_job_fields("job-cas")
+    assert "video_path" not in fields
+    assert fields["download_state"] == "running"
+    assert (await bb.get_inflight("download", "job-cas"))["worker_id"] == "new"
+    w.emit_next.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_worker_persists_cooldown_before_releasing_owned_lease():
+    from sever.core.blackboard import BlackboardClient
+    from sever.core.inflight import InflightService
+    from sever.tests.test_blackboard import _FakeRedis
+
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    await bb.set_job_fields("job-wait", {"status": "running", "download_state": "pending"})
+    w = ConcreteTestWorker(
+        redis=redis, blackboard=bb, queue_consumer=AsyncMock(), heartbeat=AsyncMock(),
+        inflight=InflightService(bb), metrics=AsyncMock(), stage="download", queue_name="queue:download",
+        worker_id="worker", event_emitter=AsyncMock(),
+    )
+    w.execute_stage = AsyncMock(side_effect=RuntimeError("connection reset"))
+    w._transient_retry_delay = lambda *_: 60
+    await w._process_item({"job_id": "job-wait", "item_id": "job-wait"})
+
+    fields = await bb.get_job_fields("job-wait")
+    assert fields["download_state"] == "retry_scheduled"
+    assert float(fields["stage_retry_at:download"]) > 0
+    assert fields["error_code"] == "RuntimeError"
+    assert not await redis.exists("inflight:download:job-wait")
+    w._queue_consumer.enqueue.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_mark_stage_done_does_not_take_ownership_back_from_recovery(tmp_path):
+    from sever.core.blackboard import BlackboardClient
+    from sever.core.stage_worker_base import StageCasConflict
+    from sever.tests.test_blackboard import _FakeRedis
+
+    redis = _FakeRedis()
+    bb = BlackboardClient(redis)
+    vid = tmp_path / "video.mp4"
+    vid.write_bytes(b"x" * 2048)
+    await bb.set_job_fields("job-cas", {
+        "status": "running",
+        "download_state": StageState.RETRY_SCHEDULED.value,
+        "video_path": str(vid),
+    })
+    w = ConcreteTestWorker(
+        redis=redis,
+        blackboard=bb,
+        queue_consumer=AsyncMock(),
+        heartbeat=AsyncMock(),
+        inflight=AsyncMock(),
+        metrics=AsyncMock(),
+        stage="download",
+        queue_name="queue:download",
+        worker_id="w-1",
+        event_emitter=AsyncMock(),
+    )
+    with pytest.raises(StageCasConflict):
+        await w._mark_stage_done({"job_id": "job-cas", "item_id": "job-cas"})
+    assert (await bb.get_job_fields("job-cas"))["download_state"] == StageState.RETRY_SCHEDULED.value

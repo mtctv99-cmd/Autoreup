@@ -14,14 +14,15 @@ from __future__ import annotations
 import base64
 import io
 import json
-import os
 import statistics
 import subprocess
 import tempfile
 import urllib.request
 from pathlib import Path
 
-DEFAULT_SAMPLES = int(os.environ.get("SEVER_STATIC_FRAME_SAMPLES", "72") or 72)
+from sever.config.static import get_static_frame_samples, get_static_vision_config
+
+DEFAULT_SAMPLES = get_static_frame_samples()
 MONTAGE_SAMPLES = 24
 MONTAGE_COLS = 6
 FRAME_W, FRAME_H = 320, 180
@@ -89,7 +90,7 @@ def make_montage(path: str, out_path: str, samples: int = MONTAGE_SAMPLES) -> st
 
 def _vision_attempts() -> list[tuple[str, str, str]]:
     """(base_url, model, api_key) chain; override with SEVER_STATIC_VISION_ATTEMPTS."""
-    raw = os.environ.get("SEVER_STATIC_VISION_ATTEMPTS", "").strip()
+    raw, api_key, hub_key = get_static_vision_config()
     if raw:
         attempts = []
         for part in raw.split(";"):
@@ -103,12 +104,12 @@ def _vision_attempts() -> list[tuple[str, str, str]]:
         (
             "http://localhost:20128/v1",
             "claude",
-            os.environ.get("SEVER_STATIC_VISION_API_KEY", "sk-empty"),
+            api_key,
         ),
         (
             "http://127.0.0.1:18080/v1",
             "gemma4-e4b",
-            os.environ.get("SEVER_STATIC_VISION_HUB_KEY", ""),
+            hub_key,
         ),
     ]
 

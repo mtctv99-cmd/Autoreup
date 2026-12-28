@@ -145,6 +145,7 @@ class DownloadAdapter:
         series_mode: str | None = None,
         video_identity: str | None = None,
         source_account_id: str | None = None,
+        exact_bilibili_part: bool = False,
         **extra: Any,
     ) -> DownloadResult:
         os.makedirs(output_dir, exist_ok=True)
@@ -152,6 +153,11 @@ class DownloadAdapter:
             logger.debug("download: ignored extra fields %s", sorted(extra))
 
         provider = detect_source_provider(video_url, source_provider)
+        if exact_bilibili_part and (
+            provider != "bilibili"
+            or not re.fullmatch(r"https://www\.bilibili\.com/video/BV[A-Za-z0-9]{10}(?:\?p=[1-9][0-9]*)?", video_url)
+        ):
+            raise ValueError("Manual episode requires a direct Bilibili video URL")
         # iQIYI has its own CLI+ffmpeg path: no Bili account pool, BBDown or UA.
         if provider == "iqiyi":
             return await self._download_iqiyi(
@@ -271,6 +277,10 @@ class DownloadAdapter:
                         if accepted:
                             return accepted
 
+                # ponytail: only BBDown selects the exact part; enable other tiers once they verify part identity.
+                if exact_bilibili_part:
+                    continue
+
                 # Tier 2: Browser (DrissionPage stream sniffer + ffmpeg - faster & bypasses 412)
                 browser_result = await self._download_browser(
                     video_url=video_url, output_dir=attempt_output,
@@ -361,6 +371,8 @@ class DownloadAdapter:
             raise RuntimeError(
                 f"Download failed for job {job_id} [download_category={dominant}]: {detail}"
             )
+        if exact_bilibili_part:
+            raise RuntimeError(f"BBDown could not download the selected part for job {job_id}: {detail}")
         raise RuntimeError(f"Download failed for job {job_id}: {detail}")
 
     async def _iqiyi_episode(
@@ -939,19 +951,18 @@ class DownloadAdapter:
                 f"Downloaded video too short ({duration:.1f}s < {_MIN_VIDEO_DURATION}s) "
                 f"for job {job_id} — possibly a trailer or corrupted download"
             )
-        # If the downloaded video is already substantial (>= 600s / 10 minutes),
-        # accept it as a valid full episode. Large estimated_duration (e.g. 28h)
-        # often reflects the whole playlist/series duration, whereas the user
-        # only selected a single video/part to download.
-        if duration >= 600.0:
-            return
-
-        # For shorter downloads (< 10 minutes), ensure it's at least 20% of estimated duration
-        # to avoid trailers slipping through.
-        if estimated_duration and duration > 0 and duration < max(_MIN_VIDEO_DURATION, estimated_duration * 0.2):
+        # Downloaded partial previews/parts observed at 6–43% of the metadata
+        # duration, so >=600s alone is not proof of a full episode. Require at
+        # least half of the resolved page duration at every length.
+        if (
+            estimated_duration
+            and estimated_duration > 0
+            and duration > 0
+            and duration < max(float(_MIN_VIDEO_DURATION), float(estimated_duration) * 0.5)
+        ):
             raise RuntimeError(
                 f"Downloaded video too short ({duration:.1f}s vs estimated {estimated_duration:.0f}s) "
-                f"for job {job_id} — possibly wrong page or corrupted download"
+                f"for job {job_id} — possibly preview, wrong page or corrupted download"
             )
 
     def _calculate_timeouts(self, estimated_duration: float | None) -> tuple[int, int]:

@@ -317,7 +317,7 @@ async def test_create_reup_job_carries_playlist_series_title_reuse_context() -> 
     stored = await redis.hgetall("job:video-1")
     queued = [item.decode() for item in await redis.lrange("queue:job_init", 0, -1)]
     assert stored[b"series_title_reuse"] == b"true"
-    assert stored[b"series_key"] == b"playlist-1"
+    assert stored[b"series_key"] == b"playlist-1:subtitle:boxblur"
     assert stored[b"download_type"] == b"video"
     assert json.loads(queued[0]) == {"job_id": "video-1", "item_id": "video-1"}
 
@@ -341,7 +341,7 @@ async def test_create_reup_job_carries_short_film_content_type() -> None:
     assert stored[b"download_type"] == b"video"
     assert stored[b"content_type"] == b"short_film"
     assert stored[b"source_type"] == b"short_film"
-    assert stored[b"series_key"] == b"short-1"
+    assert stored[b"series_key"] == b"short-1:subtitle:keep"
 
 
 @pytest.mark.asyncio
@@ -793,7 +793,7 @@ async def test_short_film_drip_propagates_content_type_and_series_key(monkeypatc
     assert stored[b"download_type"] == b"video"
     assert stored[b"content_type"] == b"short_film"
     assert stored[b"source_type"] == b"short_film"
-    assert stored[b"series_key"] == b"short-1"
+    assert stored[b"series_key"] == b"short-1:subtitle:keep"
     assert stored[b"workflow_mode"] == b"original_vocals"
 
 
@@ -916,6 +916,23 @@ async def test_drip_feed_all_does_not_skip_short_film_sources_when_due() -> None
     stored = await redis.hgetall(f"job:{job_id}")
     assert queued == [{"job_id": job_id, "item_id": job_id}]
     assert stored[b"source_id"] == b"playlist-1"
+
+
+@pytest.mark.asyncio
+async def test_scan_expired_sources_skips_disabled_playlist() -> None:
+    from unittest.mock import AsyncMock
+    from sever.core.keys import playlist_source_key, playlist_sources_all
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._scan_source = AsyncMock()
+    await redis.sadd(playlist_sources_all(), "disabled-src", "ready-src")
+    await redis.hset(playlist_source_key("disabled-src"), mapping={"status": "disabled", "url": "https://bilibili.com/video/BV1"})
+    await redis.hset(playlist_source_key("ready-src"), mapping={"status": "ready", "url": "https://bilibili.com/video/BV2"})
+
+    await worker._scan_expired_sources()
+
+    worker._scan_source.assert_awaited_once_with("ready-src")
 
 
 @pytest.mark.asyncio
@@ -1269,6 +1286,138 @@ async def test_queue_consumer_dispatches_json_scan_command(monkeypatch) -> None:
     assert calls == [("source-1", False)]
 
 
+@pytest.fixture
+def short_film_test_db(tmp_path, monkeypatch):
+    from sever.data import db
+
+    monkeypatch.setattr(db, "_DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(db, "_db_initialized", False)
+    monkeypatch.setattr("sever.api.routes.api._validate_source_url", AsyncMock())
+    monkeypatch.setattr("sever.config.runtime_settings.get_default_render_config", AsyncMock(return_value={}))
+    return db
+
+
+@pytest.mark.asyncio
+async def test_manual_short_film_uses_only_entered_parts_in_order(short_film_test_db):
+    import asyncio
+
+    from sever.api.routes.short_films import ShortFilmCreateRequest, create_short_film
+    from sever.core.keys import watcher_queue
+    from sever.tests.test_publish_worker import _worker as _publish_worker
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    worker._source_service.discover_videos = AsyncMock(side_effect=AssertionError("manual source was scanned"))
+    urls = [
+        "https://www.bilibili.com/video/BV1yhCezwEBg?p=3",
+        "https://www.bilibili.com/video/BV1yhCezwEBg?p=1",
+        "https://www.bilibili.com/video/BV1yhCezwEBg?p=2",
+    ]
+    request = ShortFilmCreateRequest(urls=urls, target_channels=["upload-1"], intro_trim_seconds=3)
+    response = await create_short_film(request, redis)
+    source_id = response.data["id"]
+    assert source_id.startswith("sf-")
+    with short_film_test_db.get_db() as conn:
+        assert conn.execute("SELECT id FROM short_film_sources").fetchone()["id"] == source_id
+
+    command, = await redis.lrange(watcher_queue(), 0, -1)
+    # Periodic drip and command delivery may overlap without duplicating jobs.
+    await worker._scan_short_films_all()
+    await asyncio.gather(worker._drip_short_films_all(), worker._handle_queue_command(command.decode()))
+    await worker._scan_short_film_source(source_id, force=True)
+    await worker._drip_short_films_all()
+    worker._source_service.discover_videos.assert_not_awaited()
+
+    job_ids = [json.loads(item)["job_id"] for item in await redis.lrange("queue:job_init", 0, -1)]
+    jobs = [await worker._blackboard.get_job_fields(jid) for jid in job_ids]
+    assert [job["source_url"] for job in jobs] == urls
+    assert [job["episode_number"] for job in jobs] == ["1", "2", "3"]
+    assert {job["source_id"] for job in jobs} == {source_id}
+    assert {job["series_key"] for job in jobs} == {f"{source_id}:subtitle:keep"}
+    assert {job["content_type"] for job in jobs} == {"playlist"}  # Publish episodes separately.
+    assert {job["download_type"] for job in jobs} == {"video"}
+    assert [json.loads(job["target_channels"]) for job in jobs] == [["upload-1"]] * 3
+    assert {float(job["intro_trim_seconds"]) for job in jobs} == {3.0}
+    assert await redis.zrangebyscore(f"series:{source_id}:subtitle:keep:episodes", "-inf", 2) == [
+        jid.encode() for jid in job_ids[:2]
+    ]
+
+    publisher = _publish_worker(redis)
+    third = await publisher.load_input({"job_id": job_ids[2]})
+    assert await publisher._find_unready_earlier_series_episode(third) == (job_ids[0], 1)
+    await worker._blackboard.set_job_fields(job_ids[0], {"queued_for_upload": "true"})
+    assert await publisher._find_unready_earlier_series_episode(third) == (job_ids[1], 2)
+
+    second_source_id = (await create_short_film(request, redis)).data["id"]
+    await worker._drip_short_films_all()
+    combined_ids = [json.loads(item)["job_id"] for item in await redis.lrange("queue:job_init", 0, -1)]
+    assert len(combined_ids) == len(set(combined_ids)) == 6
+    second_jobs = [await worker._blackboard.get_job_fields(jid) for jid in combined_ids[3:]]
+    assert {job["source_id"] for job in second_jobs} == {second_source_id}
+
+
+@pytest.mark.asyncio
+async def test_manual_short_film_without_channels_keeps_all_episodes_blocked(short_film_test_db):
+    from sever.api.routes.short_films import ShortFilmCreateRequest, create_short_film
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    request = ShortFilmCreateRequest(urls=[
+        "https://www.bilibili.com/video/BV1yhCezwEBg?p=2",
+        "https://www.bilibili.com/video/BV1yhCezwEBg?p=1",
+    ])
+    source_id = (await create_short_film(request, redis)).data["id"]
+    await worker._drip_short_film_source(source_id, limit=None)
+    rows = await redis.lrange(f"source:shortfilm:{source_id}:queue", 0, -1)
+    assert [json.loads(row)["watcher_status"] for row in rows] == ["blocked", "blocked"]
+    assert await redis.lrange("queue:job_init", 0, -1) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_url, message", [
+    ("https://bilibili.com.evil.test/video/BV1yhCezwEBg?p=1", "không hợp lệ"),
+    ("https://www.bilibili.com/video/BV1yhCezwEBg?p=0", "không hợp lệ"),
+    ("https://www.bilibili.com/video/BV1yhCezwEBg?share_source=copy", "trùng dòng 1"),
+])
+async def test_manual_short_film_rejects_bad_line_before_creating_source(short_film_test_db, bad_url, message):
+    from fastapi import HTTPException
+    from sever.api.routes.short_films import ShortFilmCreateRequest, create_short_film
+    from sever.core.keys import watcher_queue
+
+    redis = _FakeRedis()
+    request = ShortFilmCreateRequest(urls=["https://www.bilibili.com/video/BV1yhCezwEBg?p=1", "", bad_url])
+    with pytest.raises(HTTPException) as exc:
+        await create_short_film(request, redis)
+    assert exc.value.status_code == 422
+    assert "Dòng 3" in exc.value.detail and message in exc.value.detail
+    with short_film_test_db.get_db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM short_film_sources").fetchone()[0] == 0
+    assert await redis.lrange(watcher_queue(), 0, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_short_film_scan_backs_off_bad_source_without_blocking_other_source():
+    from sever.services.bilibili_scraper_service import ScraperUnavailableError
+
+    redis = _FakeRedis()
+    worker = _worker(redis)
+    sources = [{"id": "bad", "url": "https://example.test/bad"}, {"id": "good", "url": "https://example.test/good"}]
+    worker._short_film_sources = AsyncMock(return_value=sources)
+    worker._short_film_source = AsyncMock(side_effect=lambda sid: next(row for row in sources if row["id"] == sid))
+    worker._update_short_film_status = AsyncMock()
+
+    async def discover(url):
+        if url.endswith("/bad"):
+            raise ScraperUnavailableError("Playlist container not found")
+        return []
+
+    worker._source_service.discover_videos = AsyncMock(side_effect=discover)
+    await worker._scan_short_films_all()
+    await worker._scan_short_films_all()
+    assert worker._source_service.discover_videos.await_count == 2
+    worker._update_short_film_status.assert_awaited_once_with("good", "empty")
+
+
 @pytest.mark.asyncio
 async def test_scan_source_surfaces_scraper_unavailable() -> None:
     """A broken playlist page must not be recorded as an empty source.
@@ -1339,3 +1488,11 @@ async def test_command_snapshots_original_voice_default(monkeypatch, profile_id)
     await worker._create_job_from_command(payload)
     stored = await redis.hgetall("job:vocals-job")
     assert stored[b"workflow_mode"] == b"original_vocals"
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_policy_targets(monkeypatch):
+    from sever.services import subtitle_policy
+    async def lookup(channel):
+        return {"platform": "youtube" if str(channel).startswith("yt") else "tiktok"}
+    monkeypatch.setattr(subtitle_policy, "get_upload_target", lookup)

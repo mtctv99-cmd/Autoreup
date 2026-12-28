@@ -8,6 +8,10 @@ from sever.core.contracts import (
     QUEUE_ITEM_SCHEMAS,
     SEGMENT_STAGE_FIELDS,
     QueueItemScope,
+    queue_item_identity,
+    recovery_item_aliases,
+    recovery_item_identity,
+    stage_item_aliases,
 )
 from sever.core.queue_consumer import QueueConsumerBase
 from sever.tests.test_blackboard import _FakeRedis
@@ -129,3 +133,65 @@ async def test_queue_consumer_deduplicates_chunk_stage_items_by_canonical_identi
     assert [json.loads(item.decode()) for item in queued] == [
         {"job_id": "job-1", "chunk_index": 0, "item_id": "job:job-1:chunk:0"}
     ]
+
+
+@pytest.mark.parametrize("stage", ["translate", "translate:th"])
+@pytest.mark.parametrize("item_id", [
+    "job-1", "job:job-1", "job-1:translate", "job:job-1:translate",
+    "job-1:vi", "job:job-1:km", "job-1:translate:th", "job:job-1:translate:en",
+    "job-1:fr", "job:job-1:translate:zh-CN",
+])
+def test_translate_identities_converge_on_one_job(stage: str, item_id: str) -> None:
+    assert recovery_item_identity(stage, item_id) == "job-1:translate"
+    assert queue_item_identity(stage, {"item_id": item_id, "language": "km"}) == "job-1:translate"
+    aliases = recovery_item_aliases(stage, item_id, languages=["fr", "zh-CN"])
+    assert aliases[0] == "job-1:translate"
+    assert len(aliases) == len(set(aliases))
+    assert item_id in aliases
+    assert item_id in stage_item_aliases(stage, item_id)
+    assert not set(aliases) & stage_item_aliases(stage, "job-10")
+
+
+def test_translate_aliases_bridge_legacy_leases_symmetrically() -> None:
+    aliases = stage_item_aliases("translate", "job-1:translate")
+    for identity in (
+        "job-1", "job:job-1", "job:job-1:translate", "job-1:vi",
+        "job:job-1:translate:th", "job-1:km", "job-1:translate:en",
+    ):
+        assert stage_item_aliases("translate", identity) == aliases
+    assert "job:job-1:translate:fr" in stage_item_aliases("translate:fr", "job-1")
+    assert "job-1:fr" in recovery_item_aliases("translate", "job-1", languages=["fr"])
+
+
+@pytest.mark.parametrize("item_id", [
+    "", "job-1:", "job-1:chunk:0", "job:job-1:chunk:0:translate",
+    "job-1:chunk:0:segment:1:vi", "job-1:publish:en", "job-1:tts",
+])
+def test_translate_identity_does_not_collapse_other_scopes(item_id: str) -> None:
+    assert recovery_item_identity("translate", item_id) == item_id
+    assert recovery_item_aliases("translate", item_id) == (item_id,)
+    assert not stage_item_aliases("translate", item_id) & stage_item_aliases("translate", "job-1")
+
+
+@pytest.mark.parametrize(("stage", "item_id"), [
+    ("download", "job-1"),
+    ("overlay_chunk", "job:job-1:chunk:0"),
+    ("tts:th", "job:job-1:chunk:0:segment:1"),
+    ("final_concat:th", "job-1:th"),
+    ("publish", "job:job-1:vi"),
+])
+def test_non_translate_accounting_keeps_its_existing_identity(stage: str, item_id: str) -> None:
+    assert recovery_item_identity(stage, item_id) == item_id
+    assert recovery_item_aliases(stage, item_id, languages=["vi", "th"]) == (item_id,)
+
+
+@pytest.mark.parametrize("stage", ["final_concat", "publish"])
+def test_final_aliases_preserve_language_and_job_boundaries(stage: str) -> None:
+    vi = stage_item_aliases(stage, "job-1")
+    th = stage_item_aliases(f"{stage}:th", "job-1")
+    assert {"job-1", "job:job-1", "job-1:vi", "job:job-1:vi"} == vi
+    assert {"job-1:th", "job:job-1:th"} == th
+    assert not vi & th
+    assert not th & stage_item_aliases(f"{stage}:en", "job-1")
+    assert not th & stage_item_aliases(f"{stage}:th", "job-10")
+    assert queue_item_identity(stage, {"item_id": "job-1", "language": "th"}) == "job-1:th"

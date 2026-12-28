@@ -36,6 +36,14 @@ def _redis():
     return _ListRedis({queue_key("overlay_chunk"): [_item(f"{JOB}:chunk:41:vi")]})
 
 
+def _cache_worker(redis: _ListRedis) -> RecoveryWorker:
+    # Queue identity reads need no worker lifecycle or FFmpeg hardware probing.
+    worker = RecoveryWorker.__new__(RecoveryWorker)
+    worker._redis = redis
+    worker._queue_cache = {}
+    return worker
+
+
 @pytest.mark.asyncio
 async def test_queue_contains_item_matches_language_suffix() -> None:
     redis = _redis()
@@ -46,7 +54,7 @@ async def test_queue_contains_item_matches_language_suffix() -> None:
 
 @pytest.mark.asyncio
 async def test_recovery_worker_cache_normalizes_language_suffix() -> None:
-    worker = RecoveryWorker(redis=_redis(), blackboard=MagicMock(), event_emitter=MagicMock())
+    worker = _cache_worker(_redis())
     await worker._refresh_queue_cache()
     assert await worker._cached_queue_contains("overlay_chunk", f"job:{JOB}:chunk:41") is True
     assert await worker._cached_queue_contains("overlay_chunk", f"job:{JOB}:chunk:4") is False
@@ -57,3 +65,58 @@ async def test_snapshot_queue_lookup_matches_language_suffix() -> None:
     builder = RecoverySnapshotBuilder(_redis(), MagicMock())
     assert await builder.queue_contains_item("overlay_chunk", f"job:{JOB}:chunk:41") is True
     assert await builder.queue_contains_item("overlay_chunk", f"job:{JOB}:chunk:4") is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["translate", "translate:th"])
+@pytest.mark.parametrize("queued_id", [
+    JOB, f"job:{JOB}", f"{JOB}:translate", f"job:{JOB}:translate",
+    f"{JOB}:vi", f"job:{JOB}:km", f"{JOB}:translate:th", f"job:{JOB}:translate:en",
+    f"{JOB}:fr", f"job:{JOB}:translate:zh-CN",
+])
+async def test_translate_cached_and_uncached_queue_identity_agree(stage: str, queued_id: str) -> None:
+    redis = _ListRedis({queue_key("translate"): [_item(queued_id)]})
+    worker = _cache_worker(redis)
+    await worker._refresh_queue_cache()
+    uncached = RecoverySnapshotBuilder(redis, MagicMock())
+    cached = RecoverySnapshotBuilder(redis, MagicMock(), queue_cache=worker._queue_cache)
+
+    for candidate_id in (JOB, f"job:{JOB}", f"{JOB}:translate", f"job:{JOB}:translate:km"):
+        assert await worker._cached_queue_contains(stage, candidate_id)
+        assert await cached.queue_contains_item(stage, candidate_id)
+        assert await uncached.queue_contains_item(stage, candidate_id)
+        assert await queue_contains_item(redis, stage, candidate_id)
+    for other_job in (f"{JOB}-other", f"job:{JOB}-other:translate"):
+        assert not await worker._cached_queue_contains(stage, other_job)
+        assert not await cached.queue_contains_item(stage, other_job)
+        assert not await uncached.queue_contains_item(stage, other_job)
+        assert not await queue_contains_item(redis, stage, other_job)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["final_concat", "publish"])
+@pytest.mark.parametrize("queued_language", ["vi", "en", "th"])
+async def test_final_queue_identity_preserves_own_language_lane(stage: str, queued_language: str) -> None:
+    payload = json.dumps({"job_id": JOB, "item_id": JOB, "language": queued_language})
+    redis = _ListRedis({queue_key(stage): [payload]})
+    worker = _cache_worker(redis)
+    await worker._refresh_queue_cache()
+    uncached = RecoverySnapshotBuilder(redis, MagicMock())
+    cached = RecoverySnapshotBuilder(redis, MagicMock(), queue_cache=worker._queue_cache)
+
+    for language in ("vi", "en", "th"):
+        lane = stage if language == "vi" else f"{stage}:{language}"
+        expected = language == queued_language
+        assert await worker._cached_queue_contains(lane, f"job:{JOB}") is expected
+        assert await cached.queue_contains_item(lane, f"job:{JOB}") is expected
+        assert await uncached.queue_contains_item(lane, f"job:{JOB}") is expected
+        assert not await worker._cached_queue_contains(lane, f"{JOB}-other")
+
+
+@pytest.mark.asyncio
+async def test_translate_queue_identity_does_not_collapse_chunk_owned_ids() -> None:
+    redis = _ListRedis({queue_key("translate"): [_item(f"{JOB}:chunk:41:translate")]})
+    worker = _cache_worker(redis)
+    await worker._refresh_queue_cache()
+    assert not await worker._cached_queue_contains("translate", JOB)
+    assert not await RecoverySnapshotBuilder(redis, MagicMock()).queue_contains_item("translate", JOB)

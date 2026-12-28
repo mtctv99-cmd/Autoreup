@@ -13,17 +13,9 @@ from sever.core.contracts import QUEUE_ITEM_SCHEMAS, QueueItemScope, validate_qu
 from sever.core.enums import StageState
 from sever.core.keys import chunk_key, job_key, lang_field, segment_key
 
-# TODO(Q6): Missing upstream checks throughout check_stage_readiness:
+# TODO(Q6): Review remaining upstream checks in check_stage_readiness:
 #   - audio_chunk: no check that download (watermark) stage is done.
-#   - overlay_chunk: no check that all prior chunk-level stages
-#     (audio_chunk, stt, translate, tts) are DONE before proceeding.
-#   - final_concat: no check that each chunk's overlay_chunk is DONE
-#     (currently only checks overlay_chunk_path file presence, not state).
-#   - publish: no check that final_concat state is DONE (only checks file).
 #   - download: no is_authoritative / jobs:all membership check.
-#   These gaps mean readiness can pass when upstream stages are incomplete
-#   but their side-effect artifacts happen to exist. Add explicit state
-#   checks for each upstream stage before declaring readiness.
 
 
 @dataclass(frozen=True)
@@ -89,9 +81,18 @@ def _parse_non_empty_list(raw: str | None) -> list[str]:
 
 
 def _done(fields: dict[str, str], stage: str, language: str | None = None) -> bool:
-    if language:
-        return fields.get(f"{stage}_state:{language}") == StageState.DONE.value
-    return fields.get(f"{stage}_state") == StageState.DONE.value
+    return fields.get(lang_field(f"{stage}_state", language)) == StageState.DONE.value
+
+
+def _check_publish_readiness(job: dict[str, str], language: str | None = None) -> StageReadiness:
+    missing = []
+    if not _done(job, "final_concat", language=language):
+        missing.append(lang_field("final_concat_state", language))
+    path_field = lang_field("final_video_path", language)
+    path = job.get(path_field)
+    if not path or not Path(path).is_file():
+        missing.append(path_field)
+    return _not_ready(*missing) if missing else _ready()
 
 
 def _decode_hash(raw: dict) -> dict[str, str]:
@@ -136,28 +137,73 @@ def build_queue_payload_for_stage(
     item_id: str | None = None,
     language: str | None = None,
 ) -> dict[str, object]:
-    schema = QUEUE_ITEM_SCHEMAS[stage]
-    payload: dict[str, object] = {"job_id": job_id, "item_id": item_id or job_id}
+    """Build a canonical identity from the target scope, ignoring stale item IDs."""
+    base_stage, _, stage_language = stage.partition(":")
+    schema = QUEUE_ITEM_SCHEMAS[base_stage]
+    payload: dict[str, object] = {"job_id": job_id, "item_id": job_id}
     if schema.scope == QueueItemScope.CHUNK:
         if chunk_index is None:
             raise ValueError(f"chunk_index is required for {stage}")
-        payload.update({"item_id": item_id or chunk_key(job_id, chunk_index), "chunk_index": chunk_index})
+        chunk_index = int(chunk_index)
+        payload.update({"item_id": chunk_key(job_id, chunk_index), "chunk_index": chunk_index})
     elif schema.scope == QueueItemScope.SEGMENT:
         if chunk_index is None or segment_index is None:
             raise ValueError(f"chunk_index and segment_index are required for {stage}")
+        chunk_index, segment_index = int(chunk_index), int(segment_index)
         payload.update(
             {
-                "item_id": item_id or segment_key(job_id, chunk_index, segment_index),
+                "item_id": segment_key(job_id, chunk_index, segment_index),
                 "chunk_index": chunk_index,
                 "segment_index": segment_index,
             }
         )
-    if "language" in schema.required_fields:
-        payload["language"] = language or "vi"
-        if language and language != "vi":
-            payload["item_id"] = f"{payload['item_id']}:{language}"
+    if base_stage == "translate":
+        # Translate owns the job and processes all configured target languages.
+        payload.update({"item_id": f"{job_id}:translate", "language": "vi"})
+    elif "language" in schema.required_fields:
+        language = str(language or stage_language or "vi").strip().lower() or "vi"
+        payload["language"] = language
+        payload["item_id"] = f"{payload['item_id']}:{language}"
     validate_queue_item(stage, payload)
     return payload
+
+
+async def cached_audio_chunks_state(
+    redis,
+    job_id: str,
+    job_fields: dict[str, str] | None = None,
+) -> tuple[bool, bool]:
+    """Return ``(reusable, all_stt_done)`` for an existing audio-chunk cache.
+
+    A legacy cache is reusable when every expected chunk record exists and
+    either its audio file is still on disk or STT already persisted segments.
+    Callers must reuse this cache and route downstream, never replay
+    ``audio_chunk`` over it.
+    """
+    job = _decode_hash(job_fields) if job_fields is not None else _decode_hash(
+        await redis.hgetall(job_key(job_id))
+    )
+    try:
+        num_chunks = int(job.get("num_chunks") or job.get("total_chunks") or 0)
+    except (TypeError, ValueError):
+        return False, False
+    if num_chunks <= 0:
+        return False, False
+
+    all_stt_done = True
+    for chunk_index in range(num_chunks):
+        chunk = _decode_hash(await redis.hgetall(chunk_key(job_id, chunk_index)))
+        if not chunk:
+            return False, False
+        audio_path = chunk.get("audio_segment_path") or chunk.get("audio_path") or ""
+        has_audio = bool(audio_path) and Path(audio_path).is_file()
+        segments = (chunk.get("segments") or "").strip()
+        has_stt = chunk.get("stt_state") == StageState.DONE.value and segments not in {"", "[]"}
+        if not (has_audio or has_stt):
+            return False, False
+        if not has_stt:
+            all_stt_done = False
+    return True, all_stt_done
 
 
 async def choose_artifact_resume_target(
@@ -170,65 +216,91 @@ async def choose_artifact_resume_target(
     requested_stage: str | None = None,
     enforce_missing_artifacts: bool = False,
     language: str | None = None,
-    require_final_done_for_publish: bool = False,
+    require_final_done_for_publish: bool = True,
 ) -> ResumeTarget:
-    stage = requested_stage or current_stage
-    if not stage:
+    """Choose a resume stage, requiring the requested lane's DONE final file.
+
+    ``require_final_done_for_publish`` remains accepted for existing callers;
+    final completion is always required, including when callers pass False.
+    """
+    source_stage = requested_stage or current_stage
+    if not source_stage:
         raise ValueError("current_stage or requested_stage is required")
+    stage, _, stage_language = source_stage.partition(":")
     if stage not in QUEUE_ITEM_SCHEMAS:
-        raise ValueError(f"Unsupported resume stage: {stage}")
+        raise ValueError(f"Unsupported resume stage: {source_stage}")
+    language = str(language or stage_language or "vi").strip().lower() or "vi"
 
     job = _decode_hash(await redis.hgetall(job_key(job_id)))
-    if _has_file(job.get(lang_field("final_video_path", language))):
-        final_done = job.get(lang_field("final_concat_state", language)) == StageState.DONE.value
-        if require_final_done_for_publish and not final_done:
-            return ResumeTarget(
-                "final_concat", "job", "final video exists without final DONE; resuming final ownership",
-                source_stage=stage,
-            )
-        return ResumeTarget("publish", "job", "final video exists; resuming publish", source_stage=stage)
+    publish_readiness = _check_publish_readiness(job, language)
+    if publish_readiness.ready:
+        return ResumeTarget("publish", "job", "final video exists and final DONE; resuming publish", source_stage=source_stage)
+    if lang_field("final_video_path", language) not in publish_readiness.missing:
+        return ResumeTarget(
+            "final_concat", "job", "final video exists without final DONE; resuming final ownership",
+            source_stage=source_stage,
+        )
+
+    # Only the readiness gate above may select publish. A missing or broken
+    # final must resume upstream, even if translation or segment records exist.
+    if stage == "publish":
+        stage = "final_concat"
 
     video_exists = _has_file(job.get("video_path")) or _has_file(job.get("vocals_path"))
+
+    if video_exists and stage in {
+        "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"
+    }:
+        cached_reusable, _ = await cached_audio_chunks_state(redis, job_id, job)
+        if cached_reusable and chunk_index is None:
+            return ResumeTarget(
+                "job_init",
+                "job",
+                "cached audio chunks reusable; re-routing via job_init",
+                source_stage=source_stage,
+            )
 
     # Granular resume: prefer resuming at or near the interrupted stage
     # instead of always falling back to watermark/download.
     if video_exists:
-        # Check if later-stage artifacts exist for closer resume
-        translate_done = job.get(lang_field("translate_state", language)) == StageState.DONE.value
+        translate_done = _done(job, "translate", language)
         stt_done = False
         if chunk_index is not None:
             chunk = _decode_hash(await redis.hgetall(chunk_key(job_id, chunk_index)))
-            stt_done = chunk.get("stt_state") == StageState.DONE.value if chunk else False
+            stt_done = _done(chunk, "stt")
 
-        if stage in {"tts", "overlay_chunk", "final_concat", "publish"} and translate_done:
-            if segment_index is not None and chunk_index is not None:
-                seg = _decode_hash(await redis.hgetall(segment_key(job_id, chunk_index, segment_index)))
-                if seg:
-                    return ResumeTarget(stage, "segment", f"segment-level artifacts exist; resuming from {stage}", source_stage=stage)
-            return ResumeTarget(stage, _scope_for_stage(stage), f"translate done; resuming from {stage}", source_stage=stage)
+        if stage in {"tts", "overlay_chunk", "final_concat"} and translate_done:
+            return ResumeTarget(stage, _scope_for_stage(stage), f"translate done; resuming from {stage}", source_stage=source_stage)
 
-        if stage in {"translate", "tts", "overlay_chunk", "final_concat", "publish"} and stt_done:
-            return ResumeTarget("translate", "job" if chunk_index is None else "chunk", "stt done; resuming from translate", source_stage=stage)
+        if stage in {"translate", "tts", "overlay_chunk", "final_concat"} and stt_done:
+            return ResumeTarget("translate", "job", "stt done; resuming from translate", source_stage=source_stage)
 
-        if stage in {"stt", "translate", "tts", "overlay_chunk", "final_concat", "publish"}:
+        if stage in {"stt", "translate", "tts", "overlay_chunk", "final_concat"}:
             if chunk_index is not None:
-                return ResumeTarget("stt", "chunk", "video exists, resuming from stt", source_stage=stage)
-            return ResumeTarget("audio_chunk", "job", "video exists, resuming from audio_chunk", source_stage=stage)
+                return ResumeTarget("stt", "chunk", "video exists, resuming from stt", source_stage=source_stage)
+            return ResumeTarget("audio_chunk", "job", "video exists, resuming from audio_chunk", source_stage=source_stage)
 
         if job.get("watermark_state") == StageState.DONE.value:
             if job.get("audio_chunk_state") == StageState.DONE.value:
+                cached_reusable, _ = await cached_audio_chunks_state(redis, job_id, job)
+                if cached_reusable and chunk_index is None:
+                    return ResumeTarget(
+                        "job_init", "job",
+                        "watermark & audio_chunk done with reusable cache; re-routing via job_init",
+                        source_stage=source_stage,
+                    )
                 return ResumeTarget(
                     "stt" if chunk_index is not None else "audio_chunk",
                     "chunk" if chunk_index is not None else "job",
                     "watermark & audio_chunk already done; resuming next stage",
-                    source_stage=stage,
+                    source_stage=source_stage,
                 )
-            return ResumeTarget("audio_chunk", "job", "watermark already done; resuming audio_chunk", source_stage=stage)
+            return ResumeTarget("audio_chunk", "job", "watermark already done; resuming audio_chunk", source_stage=source_stage)
 
-        return ResumeTarget("watermark", "job", "source video exists; resuming from watermark", source_stage=stage)
+        return ResumeTarget("watermark", "job", "source video exists; resuming from watermark", source_stage=source_stage)
 
-    if not video_exists and stage in {"watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
-        return ResumeTarget("download", "job", "source video missing; restarting from download", source_stage=stage, missing_artifacts=("video_path", "vocals_path"))
+    if stage in {"watermark", "audio_chunk", "stt", "translate", "tts", "overlay_chunk", "final_concat"}:
+        return ResumeTarget("download", "job", "source video missing; restarting from download", source_stage=source_stage, missing_artifacts=("video_path", "vocals_path"))
 
     return _fallback_target(stage, reason=f"keeping requested stage {stage}")
 
@@ -331,22 +403,9 @@ async def check_stage_readiness(
         if chunk_index is None:
             return _not_ready("chunk_index")
         return await _check_overlay_chunk_readiness(blackboard, job_id, chunk_index, language=language)
-    if stage.startswith("publish:"):
-        language = stage.split(":", 1)[1]
-        missing = []
-        if not _done(job, "final_concat", language=language):
-            missing.append(f"final_concat_state:{language}")
-        path_field = f"final_video_path:{language}" if language else "final_video_path"
-        if not _has_file(job.get(path_field)):
-            missing.append(path_field)
-        return _not_ready(*missing) if missing else _ready()
-    if stage == "publish":
-        missing = []
-        if not _done(job, "final_concat"):
-            missing.append("final_concat_state")
-        if not _has_file(job.get("final_video_path")):
-            missing.append("final_video_path")
-        return _not_ready(*missing) if missing else _ready()
+    if stage == "publish" or stage.startswith("publish:"):
+        language = stage.partition(":")[2].strip().lower() or "vi"
+        return _check_publish_readiness(job, language)
 
     return _not_ready("stage", reason=f"unknown stage: {stage}")
 
@@ -408,7 +467,7 @@ async def _check_overlay_chunk_readiness(
         return _not_ready(f"chunk:{chunk_index}", reason="chunk record missing")
     if not _done(job, "watermark"):
         return _not_ready("watermark_state")
-    if not _has_file(chunk.get("video_chunk_path")):
+    if not _has_file(chunk.get("video_chunk_path")) and not _has_file(job.get("video_path")):
         return _not_ready(f"chunk:{chunk_index}:video_chunk_path")
 
     from sever.config.runtime_settings import resolve_job_workflow_mode
@@ -431,20 +490,16 @@ async def _check_overlay_chunk_readiness(
         return _not_ready(f"chunk:{chunk_index}:segments")
     # total_segments > 0 at this point — proceed to per-segment checks.
 
-    audio_path_field = f"audio_path:{language}" if language else "audio_path"
-    duration_field = f"tts_duration_ms:{language}" if language else "tts_duration_ms"
+    audio_path_field = lang_field("audio_path", language)
+    duration_field = lang_field("tts_duration_ms", language)
 
     for segment_index in range(total_segments):
         segment = await blackboard.get_segment_fields(job_id, chunk_index, segment_index)
         if not segment:
             return _not_ready(f"chunk:{chunk_index}:segment:{segment_index}", reason="segment record missing")
         prefix = f"chunk:{chunk_index}:segment:{segment_index}"
-        if language:
-            if not _done(segment, "tts", language=language):
-                state = f"tts_state:{language}"
-                return _not_ready(f"{prefix}:{state}")
-        elif not _done(segment, "tts"):
-            return _not_ready(f"{prefix}:tts_state")
+        if not _done(segment, "tts", language=language):
+            return _not_ready(f"{prefix}:{lang_field('tts_state', language)}")
         audio_path = segment.get(audio_path_field)
         if audio_path and not Path(audio_path).exists():
             logger.warning(
@@ -478,14 +533,14 @@ async def _check_final_concat_readiness(
     except ValueError:
         return _not_ready("num_chunks")
 
-    path_field = f"overlay_chunk_path:{language}" if language else "overlay_chunk_path"
+    path_field = lang_field("overlay_chunk_path", language)
 
     for chunk_index in range(total_chunks):
         chunk = await blackboard.get_chunk_fields(job_id, chunk_index)
         if not chunk:
             return _not_ready(f"chunk:{chunk_index}", reason="chunk record missing")
         if not _done(chunk, "overlay_chunk", language=language):
-            state_field = f"overlay_chunk_state:{language}" if language else "overlay_chunk_state"
+            state_field = lang_field("overlay_chunk_state", language)
             return _not_ready(f"chunk:{chunk_index}:{state_field}")
         if not _has_file(chunk.get(path_field)):
             return _not_ready(f"chunk:{chunk_index}:{path_field}")

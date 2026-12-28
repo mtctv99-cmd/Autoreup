@@ -35,6 +35,14 @@ from sever.workers.overlay_chunk_worker import (
     OverlayChunkWorker,
 )
 
+@pytest.fixture(autouse=True)
+def _isolate_subtitle_detection():
+    """Fake-media concurrency tests must not launch real OCR/ffprobe."""
+    with patch("sever.workers.overlay_chunk_worker.WatermarkVisionService") as factory:
+        factory.return_value.detect_segment_subtitles = AsyncMock(return_value=[])
+        yield
+
+
 
 def _build_overlay_worker(
     redis: _FakeRedis,
@@ -98,7 +106,7 @@ class _AdversarialMockOverlayService:
             chunk_idx = segments[0]["chunk_index"] if segments else 0
             # Identify language or job from output path
             for job_id, c_idx, lang in self.fail_conditions:
-                if c_idx == chunk_idx and f"_{lang}." in temp_output_path:
+                if c_idx == chunk_idx and f"_{lang}_r0" in Path(temp_output_path).name:
                     # Write partial corrupt file before failing to test cleanup
                     Path(temp_output_path).parent.mkdir(parents=True, exist_ok=True)
                     Path(temp_output_path).write_bytes(b"CORRUPTED_PARTIAL_BYTES")
@@ -208,7 +216,7 @@ async def test_adversarial_high_concurrency_burst_8_chunks(tmp_path: Path) -> No
     # Verify all 8 output files exist and contain valid data
     overlay_dir = output_dir / "overlay_chunks"
     for i in range(num_chunks):
-        target_file = overlay_dir / f"chunk_{i:04d}_vi.mp4"
+        target_file = Path((await bb.get_chunk_fields(job_id, i))["overlay_chunk_path"])
         assert target_file.exists(), f"Chunk file {target_file} not found on disk"
         content = target_file.read_bytes()
         assert content.startswith(b"rendered_chunk_"), f"Corrupt content in {target_file}"
@@ -335,7 +343,7 @@ async def test_adversarial_chaotic_out_of_order_barrier_gating(tmp_path: Path) -
 
     # Verify all 6 chunks are DONE
     for i in range(num_chunks):
-        f = output_dir / "overlay_chunks" / f"chunk_{i:04d}_vi.mp4"
+        f = Path((await bb.get_chunk_fields(job_id, i))["overlay_chunk_path"])
         assert f.exists()
         chunk_st = await bb.get_chunk_fields(job_id, i)
         assert chunk_st.get("overlay_chunk_state") == StageState.DONE.value
@@ -438,10 +446,10 @@ async def test_adversarial_worker_failure_cleans_temp_and_retry_recovers(tmp_pat
     overlay_dir = output_dir / "overlay_chunks"
 
     # Verify Chunk 0 and Chunk 2 exist
-    assert (overlay_dir / "chunk_0000_vi.mp4").exists()
-    assert (overlay_dir / "chunk_0002_vi.mp4").exists()
+    assert Path((await bb.get_chunk_fields(job_id, 0))["overlay_chunk_path"]).is_file()
+    assert Path((await bb.get_chunk_fields(job_id, 2))["overlay_chunk_path"]).is_file()
     # Verify Chunk 1 does NOT exist and NO corrupt .tmp file remains
-    assert not (overlay_dir / "chunk_0001_vi.mp4").exists()
+    assert not (await bb.get_chunk_fields(job_id, 1)).get("overlay_chunk_path")
     assert list(overlay_dir.glob("*.tmp*")) == []
 
     # Verify final_concat has NOT been emitted because Chunk 1 is incomplete
@@ -460,7 +468,7 @@ async def test_adversarial_worker_failure_cleans_temp_and_retry_recovers(tmp_pat
     await w1_retry._process_item(item1_retry)
 
     # Now Chunk 1 must exist
-    assert (overlay_dir / "chunk_0001_vi.mp4").exists()
+    assert Path((await bb.get_chunk_fields(job_id, 1))["overlay_chunk_path"]).is_file()
     assert list(overlay_dir.glob("*.tmp*")) == []
 
     # Final_concat must now be emitted exactly once
@@ -573,7 +581,7 @@ async def test_adversarial_multi_language_matrix_concurrency(tmp_path: Path) -> 
     # Verify all 12 output files exist with non-zero size
     for i in range(num_chunks):
         for lang in languages:
-            expected_file = overlay_dir / f"chunk_{i:04d}_{lang}.mp4"
+            expected_file = Path((await bb.get_chunk_fields(job_id, i))["overlay_chunk_path" if lang == "vi" else f"overlay_chunk_path:{lang}"])
             assert expected_file.exists(), f"Missing file {expected_file}"
             assert expected_file.stat().st_size > 0
 
@@ -638,12 +646,12 @@ async def test_adversarial_high_contention_inflight_claim_race() -> None:
 @pytest.mark.asyncio
 async def test_adversarial_speechless_and_missing_audio_chunks(tmp_path: Path) -> None:
     """Stress test: A 3-chunk job where Chunk 0 has 0 segments (speechless),
-    Chunk 1 has missing audio on disk (handled gracefully),
+    Chunk 1 has missing audio on disk (requires review),
     and Chunk 2 has normal TTS.
     Verifies:
     - All workers complete cleanly without unhandled exceptions.
     - Speechless chunk rendered through full pipeline with reframe.
-    - Final_concat barrier completes successfully.
+    - Missing audio fails visibly and keeps the final_concat barrier closed.
     """
     redis = _FakeRedis()
     bb = BlackboardClient(redis)
@@ -725,7 +733,7 @@ async def test_adversarial_speechless_and_missing_audio_chunks(tmp_path: Path) -
     })
 
     # Enqueue all 3 chunks
-    for i in range(num_chunks):
+    for i in (0, 2, 1):
         await consumer.enqueue("queue:overlay_chunk", {
             "job_id": job_id, "chunk_index": i, "item_id": f"{job_id}:chunk:{i}:vi", "language": "vi"
         })
@@ -740,25 +748,31 @@ async def test_adversarial_speechless_and_missing_audio_chunks(tmp_path: Path) -
         if item:
             await w._process_item(item)
 
-    await asyncio.gather(*(run_edge_worker(w) for w in workers))
+    # Complete independent valid chunks concurrently before the permanent
+    # quality failure makes the job terminal and suppresses later work.
+    await asyncio.gather(*(run_edge_worker(w) for w in workers[:2]))
+    await run_edge_worker(workers[2])
 
     overlay_dir = output_dir / "overlay_chunks"
-    file0 = overlay_dir / "chunk_0000_vi.mp4"
-    file1 = overlay_dir / "chunk_0001_vi.mp4"
-    file2 = overlay_dir / "chunk_0002_vi.mp4"
+    file0 = Path((await bb.get_chunk_fields(job_id, 0))["overlay_chunk_path"])
+    file2 = Path((await bb.get_chunk_fields(job_id, 2))["overlay_chunk_path"])
 
     assert file0.exists()
     assert file0.read_bytes().startswith(b"rendered_chunk_")
 
-    assert file1.exists()
-    assert file1.read_bytes().startswith(b"rendered_chunk_") or file1.read_bytes() == b"missing_audio_chunk_video"
+    failed_chunk = await bb.get_chunk_fields(job_id, 1)
+    assert not failed_chunk.get("overlay_chunk_path")
+    assert failed_chunk["overlay_chunk_state"] == StageState.FAILED.value
+    assert failed_chunk["quality_state"] == "needs_review"
+    assert "missing TTS" in failed_chunk["quality_reason"]
+    assert json.loads(failed_chunk["quality_segment_indices"]) == [0]
 
     assert file2.exists()
     assert file2.read_bytes().startswith(b"rendered_chunk_")
 
-    # final_concat triggered
+    # Missing audio prevents a misleading completed render.
     final_items = await redis.lrange("queue:final_concat", 0, -1)
-    assert len(final_items) == 1
+    assert len(final_items) == 0
 
 
 # ==============================================================================
@@ -797,7 +811,7 @@ async def test_adversarial_simultaneous_barrier_race_double_trigger_prevention(t
     chunk_outputs: list[OverlayChunkOutput] = []
     # Mark all chunks DONE in blackboard and on disk
     for i in range(num_chunks):
-        target_f = output_dir / "overlay_chunks" / f"chunk_{i:04d}_vi.mp4"
+        target_f = output_dir / "overlay_chunks" / f"chunk_{i:04d}_vi_r0.mp4"
         target_f.parent.mkdir(parents=True, exist_ok=True)
         target_f.write_bytes(f"chunk_done_{i}".encode())
 
@@ -870,7 +884,7 @@ async def test_adversarial_asymmetric_multilang_pipeline_decoupling(tmp_path: Pa
 
     # Prepare files and states for chunk 0 and chunk 1 for vi
     for i in range(num_chunks):
-        target_vi = output_dir / "overlay_chunks" / f"chunk_{i:04d}_vi.mp4"
+        target_vi = output_dir / "overlay_chunks" / f"chunk_{i:04d}_vi_r0.mp4"
         target_vi.parent.mkdir(parents=True, exist_ok=True)
         target_vi.write_bytes(f"vi_{i}".encode())
 
@@ -887,7 +901,7 @@ async def test_adversarial_asymmetric_multilang_pipeline_decoupling(tmp_path: Pa
 
     # vi chunk 1 finishes and calls emit_next
     await worker_vi.emit_next(
-        OverlayChunkOutput(job_id=job_id, chunk_index=1, output_path=str(output_dir / "overlay_chunks" / "chunk_0001_vi.mp4"), duration_ms=2000.0, language="vi")
+        OverlayChunkOutput(job_id=job_id, chunk_index=1, output_path=str(output_dir / "overlay_chunks" / "chunk_0001_vi_r0.mp4"), duration_ms=2000.0, language="vi")
     )
 
     # Verify final_concat for vi is emitted IMMEDIATELY
@@ -897,7 +911,7 @@ async def test_adversarial_asymmetric_multilang_pipeline_decoupling(tmp_path: Pa
 
     # Now simulate en completing chunk 0 and chunk 1
     for i in range(num_chunks):
-        target_en = output_dir / "overlay_chunks" / f"chunk_{i:04d}_en.mp4"
+        target_en = output_dir / "overlay_chunks" / f"chunk_{i:04d}_en_r0.mp4"
         target_en.write_bytes(f"en_{i}".encode())
         await redis.hset(chunk_key(job_id, i), mapping={
             "overlay_chunk_state:en": StageState.DONE.value,
@@ -907,7 +921,7 @@ async def test_adversarial_asymmetric_multilang_pipeline_decoupling(tmp_path: Pa
 
     # en chunk 1 finishes and calls emit_next
     await worker_en.emit_next(
-        OverlayChunkOutput(job_id=job_id, chunk_index=1, output_path=str(output_dir / "overlay_chunks" / "chunk_0001_en.mp4"), duration_ms=2000.0, language="en")
+        OverlayChunkOutput(job_id=job_id, chunk_index=1, output_path=str(output_dir / "overlay_chunks" / "chunk_0001_en_r0.mp4"), duration_ms=2000.0, language="en")
     )
 
     # Verify queue:final_concat now has 2 items: vi and en

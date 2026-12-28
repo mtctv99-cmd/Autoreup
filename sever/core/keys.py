@@ -90,6 +90,24 @@ def lang_field(field: str, language: str | None = None) -> str:
     return f"{field}:{language}"
 
 
+def stage_retry_field(stage: str, language: str | None = None) -> str:
+    base, _, lane = stage.partition(":")
+    if base in {"tts", "overlay_chunk", "final_concat", "publish"}:
+        return lang_field(f"stage_retry_at:{base}", lane or language)
+    return f"stage_retry_at:{base}"
+
+
+def read_stage_retry_at(fields: dict[str, str], stage: str, language: str | None = None) -> float:
+    key = stage_retry_field(stage, language)
+    value = fields.get(key)
+    base = stage.partition(":")[0]
+    if value is None and key == f"stage_retry_at:{base}" and fields.get(f"{base}_state") == "retry_scheduled":
+        value = fields.get("stage_retry_at")
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
 def inflight_key(stage: str, item_id: str) -> str:
     """Return the Redis key for an inflight claim record.
 

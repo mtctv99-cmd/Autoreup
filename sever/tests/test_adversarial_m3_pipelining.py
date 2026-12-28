@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from sever.adapters_translate import TranslateAdapter
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
 from sever.core.keys import chunk_key, job_key, segment_key
@@ -71,20 +72,7 @@ class _MockMultiLangAdapter:
         return _MockMultiLangTranslator(should_fail=self.should_fail)
 
     def to_translation_batch(self, segments, history, context):
-        batch_segs = []
-        for s in segments:
-            seg_obj = type("SegIn", (), {
-                "index": s.get("index", 0),
-                "text": s.get("text", ""),
-                "start": s.get("start", 0.0),
-                "end": s.get("end", 1.0),
-            })
-            batch_segs.append(seg_obj)
-        return type("Batch", (), {
-            "segments": batch_segs,
-            "source_language": "zh",
-            "target_language": "vi",
-        })
+        return TranslateAdapter().to_translation_batch(segments, history, context)
 
 
 # =========================================================================

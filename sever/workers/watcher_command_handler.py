@@ -161,13 +161,10 @@ class WatcherCommandHandler:
         # Profile hydration can yield while an operator parks an existing job.
         if (await w._blackboard.get_job_fields(job_id)).get("recovery_terminal") == "true":
             return
-        await w._blackboard.create_job_record(job_id, fields)
-        await w._blackboard.enqueue_stage_item(
-            "job_init", {"job_id": job_id, "item_id": job_id}
-        )
-        src_id = str(fields.get("source_id") or fields.get("series_key") or "")
-        if src_id:
-            await w._redis.sadd(watcher_source_jobs_key(src_id), job_id)
+        fields["target_channels"] = json.dumps(w._parse_target_channels(payload.get("target_channels")))
+        if payload.get("source_id"):
+            fields["source_id"] = str(payload["source_id"])
+        await w._create_policy_jobs(fields, job_id)
 
     async def _register_and_scan(
         self, url: str, source_type: str = "playlist"

@@ -114,6 +114,77 @@ async def _mark_audio_ready_segments_done(
     return marked
 
 
+async def _enqueue_ready_finals(
+    blackboard: BlackboardClient,
+    job_id: str,
+    languages: Iterable[str],
+) -> int:
+    """Enqueue final_concat lanes whose overlay work is fully done.
+
+    The overlay worker only emits the final barrier when the last chunk of a
+    language finishes. If translate/tts for that language commits afterwards,
+    nothing re-checks and the final never gets queued; this closes that gap.
+    """
+    if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+        return 0
+    job = await blackboard.get_job_fields(job_id)
+    if not job:
+        return 0
+    queued = await _queued_final_languages(blackboard, job_id)
+    pushed = 0
+    for lang in languages:
+        if lang in queued:
+            continue
+        state_field = _suffix(lang, "final_concat_state")
+        current = str(job.get(state_field) or "")
+        if current in (StageState.DONE.value, StageState.RUNNING.value):
+            continue
+        stage = "final_concat" if lang == "vi" else f"final_concat:{lang}"
+        readiness = await check_stage_readiness(
+            blackboard, job_id, stage,
+        )
+        if not readiness.ready:
+            continue
+        if await recovery_executor._automatic_tts_recovery_job(blackboard, job_id) is None:
+            return pushed
+        await blackboard.set_job_fields(
+            job_id, {state_field: StageState.RETRY_SCHEDULED.value}
+        )
+        await blackboard.enqueue_stage_item(
+            "final_concat",
+            {
+                "job_id": job_id,
+                "item_id": f"{job_id}:{lang}",
+                "language": lang,
+            },
+        )
+        queued.add(lang)
+        pushed += 1
+    return pushed
+
+
+async def _queued_final_languages(
+    blackboard: BlackboardClient, job_id: str,
+) -> set[str]:
+    """Languages of this job already waiting in queue:final_concat."""
+    langs: set[str] = set()
+    try:
+        raw_items = await blackboard.redis_client.lrange("queue:final_concat", 0, -1)
+    except Exception:
+        return langs
+    for raw in raw_items or []:
+        text = raw.decode() if isinstance(raw, bytes) else str(raw)
+        if job_id not in text:
+            continue
+        try:
+            payload = json.loads(text)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict) and payload.get("job_id") == job_id:
+            langs.add(str(payload.get("language") or "vi"))
+    return langs
+
+
 async def _enqueue_ready_overlay_chunks(
     blackboard: BlackboardClient,
     job_id: str,
@@ -248,6 +319,7 @@ async def reconcile_job(
         blackboard.redis_client, blackboard, job_id
     )
     pushed = await _enqueue_ready_overlay_chunks(blackboard, job_id, languages)
+    pushed += await _enqueue_ready_finals(blackboard, job_id, languages)
     if marked or emitted or pushed or watermark_pushed:
         logger.info(
             "tts gap reconcile job=%s marked_audio_done=%d tts_emitted=%d overlay_pushed=%d watermark_pushed=%d",

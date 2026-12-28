@@ -248,7 +248,10 @@ async def test_tier2_watermark_vision_empty_or_corrupt_video(tmp_path: Path) -> 
 async def test_tier2_overlay_worker_atomic_temp_cleanup_on_failure(tmp_path: Path) -> None:
     """Tier 2: When rendering fails, ensure temporary UUID files are deleted and destination is unpolluted."""
     mock_service = MagicMock()
-    mock_service._render_single_pass = AsyncMock(return_value=False)
+    async def fail_after_partial_output(src, segs, output_path, config, duration):
+        Path(output_path).write_bytes(b"partial-render")
+        return False
+    mock_service._render_single_pass = AsyncMock(side_effect=fail_after_partial_output)
 
     worker = OverlayChunkWorker.__new__(OverlayChunkWorker)
     worker._service = mock_service
@@ -256,14 +259,16 @@ async def test_tier2_overlay_worker_atomic_temp_cleanup_on_failure(tmp_path: Pat
     out_file = tmp_path / "chunk_0000_vi.mp4"
     src_file = tmp_path / "src.mp4"
     src_file.write_bytes(b"src")
+    tts_file = tmp_path / "a.mp3"
+    tts_file.write_bytes(b"mock-tts")
 
     stage_input = OverlayChunkInput(
         job_id="job-err-test",
         chunk_index=0,
         source_video=str(src_file),
-        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "a.mp3"}],
+        segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": str(tts_file)}],
         output_path=str(out_file),
-        render_config={},
+        render_config={"dynamic_subtitle_probe": False},
         duration_ms=1000.0,
         language="vi",
     )
@@ -272,6 +277,7 @@ async def test_tier2_overlay_worker_atomic_temp_cleanup_on_failure(tmp_path: Pat
         await worker.execute_stage(stage_input)
 
     assert not out_file.exists()
+    mock_service._render_single_pass.assert_awaited_once()
     assert list(tmp_path.glob("*.tmp*")) == []
 
 
@@ -480,6 +486,8 @@ async def test_tier4_scenario2_concurrent_4_overlay_workers_simultaneous_renderi
     output_dir.mkdir(parents=True, exist_ok=True)
     src_video = tmp_path / "src.mp4"
     src_video.write_bytes(b"src")
+    tts_file = tmp_path / "a.mp3"
+    tts_file.write_bytes(b"mock-tts")
 
     async def render_chunk(ci: int):
         dest = output_dir / f"chunk_{ci:04d}_vi.mp4"
@@ -487,9 +495,9 @@ async def test_tier4_scenario2_concurrent_4_overlay_workers_simultaneous_renderi
             job_id="job-bench-4w",
             chunk_index=ci,
             source_video=str(src_video),
-            segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": "a.mp3", "chunk_index": ci}],
+            segments=[{"abs_start_ms": 0, "abs_end_ms": 1000, "tts_path": str(tts_file), "chunk_index": ci}],
             output_path=str(dest),
-            render_config={},
+            render_config={"dynamic_subtitle_probe": False},
             duration_ms=2000.0,
             language="vi",
         )

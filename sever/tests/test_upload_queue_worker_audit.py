@@ -148,6 +148,24 @@ async def test_ordering_zset_ghost_pending_episode_blocks_later_episode(tmp_path
 
 
 @pytest.mark.asyncio
+async def test_manual_series_does_not_pass_exhausted_earlier_upload(tmp_path: Path) -> None:
+    redis = _FakeRedis()
+    series_key = "sf-manual:subtitle:keep"
+    await redis.hset(job_key("ep-2"), mapping={"manual_short_film": "true"})
+    manifest = {"job_id": "ep-2", "series_key": series_key, "episode_number": 2, "channel_id": "channel-1"}
+    earlier = _write_entry(tmp_path, "ep-1", "channel-1", status="failed")
+    _set_manifest(earlier, series_key=series_key, episode_number=1, retry_exhausted=True)
+    worker = UploadQueueWorker(redis=redis, upload_queue_base=tmp_path)
+    assert await worker._has_unready_earlier_manifest(manifest, []) is True
+    (earlier / "manifest.json").unlink()
+    await redis.hset(job_key("ep-1"), mapping={"status": "upload_failed", "episode_number": "1"})
+    await redis.zadd(f"series:{series_key}:episodes", {"ep-1": 1})
+    assert await worker._has_unready_earlier_manifest(manifest, []) is True
+    await redis.hset(job_key("ep-1"), mapping={"upload_state:channel-1": "done"})
+    assert await worker._has_unready_earlier_manifest(manifest, []) is False
+
+
+@pytest.mark.asyncio
 async def test_ordering_zset_terminal_failure_ghost_is_pruned(tmp_path: Path) -> None:
     """Ghost episodes whose jobs ended failed/cancelled must be pruned from the
     ZSET so later episodes are not blocked forever."""

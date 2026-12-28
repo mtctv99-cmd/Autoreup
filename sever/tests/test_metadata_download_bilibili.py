@@ -14,7 +14,7 @@ from sever.core.keys import job_key
 from sever.adapters_download import DownloadAdapter
 from sever.services.bilibili_service import BilibiliService
 from sever.tests.test_blackboard import _FakeRedis
-from sever.workers.download_worker import DownloadWorker
+from sever.workers.download_worker import DownloadInput, DownloadWorker
 from sever.workers.downloader.strategies.bbdown import BBDownStrategy
 from sever.workers.metadata_worker import MetadataWorker
 
@@ -249,23 +249,23 @@ async def test_download_applies_default_speed_after_fetch(tmp_path: Path, monkey
     monkeypatch.setattr("sever.workers.download_worker.get_download_speed", lambda: 0.9)
     redis = _FakeRedis()
     worker = _download_worker(redis)
-    stage_input = SimpleNamespace(
+    stage_input = DownloadInput(
         job_id="job-1",
         video_url="https://www.bilibili.com/video/BV1234567890",
         output_dir=str(tmp_path),
         download_type="video",
         cookie_path=None,
         profile_id=None,
+        platform="bilibili",
+        profile_name="default",
         estimated_duration=None,
-        source_provider=None,
-        series_mode=None,
-        video_identity=None,
     )
 
     output = await worker.execute_stage(stage_input)
 
     assert output.video_path == str(tmp_path / "video.speed0.9.mp4")
     assert output.duration == 111.0
+    assert output.source_duration == 100.0
     assert worker._ffmpeg.speed_calls == [(str(tmp_path / "video.mp4"), 0.9, str(tmp_path / "video.speed0.9.mp4"))]
 
 
@@ -341,6 +341,26 @@ async def test_bbdown_direct_bv_respects_explicit_page(
 def test_download_duration_validation_rejects_videos_under_40_seconds(duration: float) -> None:
     with pytest.raises(RuntimeError, match="Downloaded video too short"):
         DownloadAdapter()._validate_duration("job-1", duration, None)
+
+
+@pytest.mark.parametrize(("actual", "estimated"), [(920, 9835), (960, 2825), (895, 14386), (1570, 3637)])
+def test_download_duration_validation_rejects_partial_preview(actual: float, estimated: float) -> None:
+    with pytest.raises(RuntimeError, match="Downloaded video too short"):
+        DownloadAdapter()._validate_duration("job-1", actual, estimated)
+
+
+def test_download_duration_validation_accepts_resolved_page_duration() -> None:
+    DownloadAdapter()._validate_duration("job-1", 895, 896)
+    DownloadAdapter()._validate_duration("job-1", 600, 600)
+
+
+def test_metadata_worker_treats_bilibili_source_blocks_as_permanent() -> None:
+    from sever.workers.metadata_worker import MetadataWorker
+
+    error = RuntimeError("Bilibili multi-part URL requires explicit ?p=N (1-5): BV1KzC7zQEQe")
+    assert MetadataWorker._PERMANENT_ERROR_MARKERS
+    assert any(marker in str(error) for marker in MetadataWorker._PERMANENT_ERROR_MARKERS)
+
 
 
 def test_bilibili_service_writes_netscape_cookie_file_from_dict_data(tmp_path: Path) -> None:

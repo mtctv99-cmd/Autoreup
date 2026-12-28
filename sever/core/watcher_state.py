@@ -43,6 +43,9 @@ class WatcherStateClient:
 
     # ==================== Source Metadata Operations ====================
 
+    async def update_scan_metadata(self, key: str, fields: dict[str, str]) -> None:
+        await self._redis.hset(key, mapping=fields)
+
     async def update_source_scan_time(self, source_id: str, timestamp: str) -> None:
         """Update last_scan timestamp cho source.
         

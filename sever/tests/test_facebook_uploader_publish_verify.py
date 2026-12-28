@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -100,6 +101,8 @@ def test_wait_publish_success_returns_url_on_schedule_dialog() -> None:
 
 def test_step_publish_confirm_scheduled_does_not_scrape_wall() -> None:
     uploader = FacebookManifestUploader("profile")
+    scheduled = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    uploader._schedule_matches = lambda target: True
     wall_scraped = False
 
     def fake_verify_wall(target: str, caption: str) -> str | None:
@@ -119,7 +122,7 @@ def test_step_publish_confirm_scheduled_does_not_scrape_wall() -> None:
             page_target="61565768766719",
             caption="Sample caption",
             privacy="schedule",
-            scheduled_time="18:00",
+            scheduled_time=scheduled,
         )
 
     assert wall_scraped is False
@@ -127,6 +130,8 @@ def test_step_publish_confirm_scheduled_does_not_scrape_wall() -> None:
 
 def test_step_publish_confirm_scheduled_maps_composer_url_to_scheduled_posts() -> None:
     uploader = FacebookManifestUploader("profile")
+    scheduled = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    uploader._schedule_matches = lambda target: True
 
     class FakePage:
         url = "https://business.facebook.com/latest/reels_composer/?asset_id=61565768766719"
@@ -140,7 +145,7 @@ def test_step_publish_confirm_scheduled_maps_composer_url_to_scheduled_posts() -
             page_target="61565768766719",
             caption="Sample caption",
             privacy="schedule",
-            scheduled_time="18:00",
+            scheduled_time=scheduled,
         )
 
 
@@ -242,6 +247,8 @@ def test_verify_scheduled_posts_requires_identity_baseline():
 
 def test_step_publish_confirm_refuses_double_click_on_replay() -> None:
     uploader = FacebookManifestUploader("profile")
+    scheduled = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    uploader._schedule_matches = lambda target: True
     clicks = 0
     def fake_click() -> bool:
         nonlocal clicks
@@ -252,9 +259,9 @@ def test_step_publish_confirm_refuses_double_click_on_replay() -> None:
     uploader._click_publish_confirmation_popup = lambda: (_ for _ in ()).throw(RuntimeError("popup timeout"))  # type: ignore[method-assign]
     uploader._publish_clicked_for_current_upload = False
     with pytest.raises(RuntimeError, match="popup timeout"):
-        uploader._step_publish_confirm("123", "cap", privacy="schedule", scheduled_time="2026-12-05T10:00:00+07:00")
+        uploader._step_publish_confirm("123", "cap", privacy="schedule", scheduled_time=scheduled)
     with pytest.raises(RuntimeError, match="already clicked"):
-        uploader._step_publish_confirm("123", "cap", privacy="schedule", scheduled_time="2026-12-05T10:00:00+07:00")
+        uploader._step_publish_confirm("123", "cap", privacy="schedule", scheduled_time=scheduled)
     assert clicks == 1
 
 

@@ -97,11 +97,6 @@ class PublishWorker(StageWorkerBase):
             try:
                 job_id = item.get("job_id", "")
                 item_id = item.get("item_id", job_id)
-                try:
-                    await self._inflight.release(self.stage, item_id)
-                except Exception as exc:
-                    logger.debug("publish_worker: error releasing inflight for %s: %s", item_id, exc)
-
                 # Recovery-driven dependency wait: roll publish_state RUNNING → RETRY_SCHEDULED
                 # via CAS, persist the dependency target on the job hash, and let the
                 # recovery worker promote the job back into queue:publish once the
@@ -134,6 +129,7 @@ class PublishWorker(StageWorkerBase):
                         "publish_worker: defer CAS missed for job %s — state diverged",
                         job_id,
                     )
+                    return
                 target_id = None
                 target_episode = None
                 try:
@@ -169,6 +165,8 @@ class PublishWorker(StageWorkerBase):
                     "publish_worker: safe handle_controlled_error caught exception on PublishOrderBlocked for %s: %s",
                     item.get("job_id", ""), exc,
                 )
+            finally:
+                await self._inflight.release(self.stage, item.get("item_id", item.get("job_id", "")))
             return
         await super().handle_controlled_error(item, error)
 
@@ -256,6 +254,10 @@ class PublishWorker(StageWorkerBase):
                 ready=False,
                 reason=f"final video file not found: {stage_input.video_path}",
                 missing=(video_field,),
+            ))
+        if not await self._ffmpeg.has_video_stream(stage_input.video_path):
+            raise StageNotReadyError("publish", StageReadiness(
+                ready=False, reason=f"invalid final media: {video_field}", missing=(video_field,),
             ))
         if not stage_input.target_channels:
             # Empty target_channels must NOT fall through to a DONE state:

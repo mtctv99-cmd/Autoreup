@@ -3,12 +3,23 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from sever.core.inflight import InflightService
 from sever.core.keys import job_key, lang_field
 from sever.core.stage_readiness import StageNotReadyError
 from sever.tests.test_blackboard import _FakeRedis
 from sever.tests.test_publish_worker import _worker
 from sever.workers.final_concat_worker import FinalConcatOutput, FinalConcatWorker
 from sever.workers.publish_worker import PublishOutput
+
+
+@pytest.mark.asyncio
+async def test_done_final_with_corrupt_media_does_not_publish(tmp_path):
+    _, worker = await _setup(tmp_path, final_concat_state="done")
+    from sever.core.ffmpeg import FFmpegRunner
+    worker._ffmpeg = FFmpegRunner()
+    item = {"job_id": "job", "item_id": "job:vi", "language": "vi"}
+    with pytest.raises(StageNotReadyError, match="invalid final media"):
+        await worker.validate_preconditions(await worker.load_input(item))
 
 
 async def _setup(tmp_path, **fields):
@@ -28,8 +39,7 @@ async def _setup(tmp_path, **fields):
     worker.worker_id = "test-publish"
     worker._inflight_ttl = 60
     worker._claim_backoff = 0
-    worker._inflight = AsyncMock()
-    worker._inflight.claim.return_value = True
+    worker._inflight = AsyncMock(wraps=InflightService(worker._blackboard))
     worker._metrics = AsyncMock()
     worker._queue_consumer = AsyncMock()
     worker._find_unready_earlier_series_episode = AsyncMock(return_value=(None, None))
@@ -71,7 +81,7 @@ async def test_prequeued_publish_defers_unfinished_final_without_spending_budget
     assert not worker._service.calls
     assert not redis._lists
     worker._queue_consumer.enqueue.assert_not_awaited()
-    worker._inflight.release.assert_awaited_once_with("publish", item_id)
+    worker._inflight.release.assert_awaited_once_with("publish", f"job:{language}")
 
 
 @pytest.mark.asyncio
@@ -108,6 +118,16 @@ async def test_default_language_uses_base_final_state_only(tmp_path, language):
     assert stage_input.language == "vi"
     with pytest.raises(StageNotReadyError, match="final_concat_state must be done"):
         await worker.validate_preconditions(stage_input)
+
+
+@pytest.mark.asyncio
+async def test_legacy_bare_publish_item_cannot_bypass_live_language_lease(tmp_path):
+    redis, worker = await _setup(tmp_path, **{"final_concat_state:th": "done"})
+    assert await worker._blackboard.create_inflight("publish", "job:th", "other", 60, {"lease_token": "owner"})
+    await worker._process_item({"job_id": "job", "item_id": "job", "language": "th"})
+    assert (await worker._blackboard.get_job_fields("job"))["publish_state:th"] == "pending"
+    assert await redis.exists("inflight:publish:job:th")
+    assert not worker._service.calls
 
 
 @pytest.mark.asyncio

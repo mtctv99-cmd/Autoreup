@@ -35,6 +35,7 @@ def _service(monkeypatch, candidates: list[int], run_command: AsyncMock):
 
 @pytest.mark.asyncio
 async def test_render_single_pass_respects_configured_gpu_pin(monkeypatch) -> None:
+    monkeypatch.setenv("SEVER_RENDER_GPU", "2")
     run_command = AsyncMock(return_value=(b"", b""))
     service = _service(monkeypatch, [2], run_command)
 
@@ -46,14 +47,16 @@ async def test_render_single_pass_respects_configured_gpu_pin(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_render_single_pass_tries_alternate_gpu_after_failure(monkeypatch) -> None:
-    run_command = AsyncMock(side_effect=[RuntimeError("GPU 0 failed"), (b"", b"")])
+async def test_render_single_pass_auto_mode_delegates_gpu_failover_to_runner(monkeypatch) -> None:
+    monkeypatch.setenv("SEVER_RENDER_GPU", "auto")
+    run_command = AsyncMock(return_value=(b"", b""))
     service = _service(monkeypatch, [0, 1], run_command)
 
     assert await service._render_single_pass("source.mp4", [], "out.mp4", {"subtitle": {"enabled": False}}, 1000)
 
-    commands = [call.args[0] for call in run_command.await_args_list]
-    assert [command[command.index("-gpu") + 1] for command in commands] == ["0", "1"]
+    command = run_command.await_args.args[0]
+    assert "-gpu" not in command
+    assert run_command.await_count == 1
 
 
 @pytest.mark.parametrize(
@@ -61,6 +64,7 @@ async def test_render_single_pass_tries_alternate_gpu_after_failure(monkeypatch)
     [
         ("NVENC capacity limit reached (all eligible GPU slots busy)", "nvenc_capacity"),
         ("OpenEncodeSessionEx failed: incompatible client key (21)", "nvenc_session"),
+        ("NVENC capacity check: OpenEncodeSessionEx failed: incompatible client key (21)", "nvenc_session"),
         ("Hardware encoder failed (x). CPU fallback disabled", "nvenc_session"),
         ("FFmpeg timed out after 1200s", "ffmpeg_timeout"),
         ("segment 137 cannot fit at tempo <= 1.25; shortage_ms=371", "tempo_unfit"),

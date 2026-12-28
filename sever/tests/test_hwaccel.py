@@ -148,6 +148,18 @@ def test_pick_best_nvenc_gpu_respects_manual_pin(monkeypatch: pytest.MonkeyPatch
     assert pick_best_nvenc_gpu() == 1
 
 
+def test_nvenc_candidate_gpus_prefers_fewer_active_slots(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+    from sever.core.hwaccel import get_nvenc_candidate_gpus
+
+    monkeypatch.setenv("SEVER_RENDER_GPU", "auto")
+    fake = subprocess.CompletedProcess([], 0, stdout="0, 4000, 10\n1, 2000, 20\n", stderr="")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **kw: fake)
+    assert get_nvenc_candidate_gpus() == [0, 1]
+    assert get_nvenc_candidate_gpus(active_slots={0: 3, 1: 1}) == [1, 0]
+
+
+
 def test_pick_best_nvenc_gpu_dynamic_selection(monkeypatch: pytest.MonkeyPatch) -> None:
     from unittest.mock import MagicMock
     import subprocess

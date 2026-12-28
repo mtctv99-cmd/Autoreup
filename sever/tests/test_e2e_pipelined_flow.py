@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sever.services.translation_service import TranslationBatch, TranslationSegment
 
 from sever.core.blackboard import BlackboardClient
 from sever.core.enums import StageState
@@ -131,7 +132,18 @@ async def test_e2e_pipelined_flow_multi_chunk_overlap(tmp_path: Path) -> None:
         async def get_translator(self):
             return _SimTranslator()
         def to_translation_batch(self, segments, history, context):
-            return type("B", (), {"segments": segments, "source_language": "zh", "target_language": "vi"})
+            # Mirror TranslateAdapter.to_translation_batch so stage code sees
+            # TranslationSegment objects, not raw Redis dicts.
+            batch_segments = [
+                TranslationSegment(
+                    index=i,
+                    text=seg.get("text", ""),
+                    start=float(seg.get("start", 0)),
+                    end=float(seg.get("end", 0)),
+                )
+                for i, seg in enumerate(segments)
+            ]
+            return TranslationBatch(segments=batch_segments, history=history, context=context)
 
     tr_worker = TranslateWorker.__new__(TranslateWorker)
     tr_worker._blackboard = bb
@@ -290,7 +302,18 @@ async def test_e2e_concurrent_multi_chunk_pipelining(tmp_path: Path) -> None:
         async def get_translator(self):
             return _MockTranslator()
         def to_translation_batch(self, segments, history, context):
-            return type("B", (), {"segments": segments, "source_language": "zh", "target_language": "vi"})
+            # Mirror TranslateAdapter.to_translation_batch so stage code sees
+            # TranslationSegment objects, not raw Redis dicts.
+            batch_segments = [
+                TranslationSegment(
+                    index=i,
+                    text=seg.get("text", ""),
+                    start=float(seg.get("start", 0)),
+                    end=float(seg.get("end", 0)),
+                )
+                for i, seg in enumerate(segments)
+            ]
+            return TranslationBatch(segments=batch_segments, history=history, context=context)
 
     tr_worker = TranslateWorker.__new__(TranslateWorker)
     tr_worker._blackboard = bb

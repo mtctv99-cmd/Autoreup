@@ -43,6 +43,9 @@ class _FFmpeg:
     def __init__(self) -> None:
         self.calls: list[tuple[list[str], str, bool]] = []
 
+    async def has_video_stream(self, path: str) -> bool:
+        return Path(path).is_file()
+
     async def concat_videos(self, paths: list[str], output_path: str, reencode: bool = False) -> bool:
         self.calls.append((paths, output_path, reencode))
         Path(output_path).write_bytes(b"full-series")

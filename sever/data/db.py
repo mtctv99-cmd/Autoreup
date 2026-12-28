@@ -122,6 +122,7 @@ CREATE TABLE IF NOT EXISTS short_film_sources (
     full_series_video_path TEXT,
     excluded_episodes TEXT DEFAULT '[]',
     intro_trim_seconds REAL DEFAULT 0.0,
+    manual_episodes TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME
 );
@@ -171,6 +172,11 @@ def _init_db_schema() -> None:
                 conn.execute("ALTER TABLE short_film_sources ADD COLUMN intro_trim_seconds REAL DEFAULT 0.0")
             except sqlite3.OperationalError:
                 pass
+            try:
+                conn.execute("ALTER TABLE short_film_sources ADD COLUMN manual_episodes TEXT")
+            except sqlite3.OperationalError as exc:
+                if "duplicate column name" not in str(exc):
+                    raise
             try:
                 conn.execute("ALTER TABLE youtube_oauth_tokens ADD COLUMN account_email TEXT NOT NULL DEFAULT ''")
             except sqlite3.OperationalError:
