@@ -2,14 +2,14 @@ import type {
   AuditRecord, BrowserProfile, FacebookPageCandidate, Job, JobDetailResponse,
   LogEntry, PlaylistItem, QueueEntry, QueueStats,
   SettingsHistoryItem, ShortFilmItem, TierTestResult,
-  TranslationTierConfig, UploadProfile, VoiceItem, WorkerInfo,
+  TranslationTierConfig, UploadProfile, VoiceItem, WorkerInfo, WorkerHealth,
 } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
-async function apiRequest<T = unknown>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequest<T = unknown>(path: string, init?: RequestInit, timeoutMs = 30_000): Promise<T> {
   const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), 30_000);
+  const id = setTimeout(() => controller.abort(), timeoutMs);
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -78,8 +78,8 @@ function sanitizeForLog(obj: unknown): unknown {
  * v2 endpoint wrapper: unwrap ApiResponse envelope {data: T, meta, error} → T.
  * v1 (legacy) and array endpoints use regular apiRequest + unwrapArray.
  */
-async function v2Request<T = unknown>(path: string, init?: RequestInit): Promise<T> {
-  const res = await apiRequest(path, init) as any;
+async function v2Request<T = unknown>(path: string, init?: RequestInit, timeoutMs = 30_000): Promise<T> {
+  const res = await apiRequest(path, init, timeoutMs) as any;
   return (res?.data ?? res) as T;
 }
 
@@ -139,6 +139,43 @@ function getJobs(params?: GetJobsParams): Promise<Job[]> {
   return apiRequest(`/api/v2/jobs${qs ? '?' + qs : ''}`).then(r => unwrapArray(r, 'items') as Job[]);
 }
 
+export interface JobCounts {
+  total: number;
+  running: number;
+  uploading: number;
+  uploaded: number;
+  completed: number;
+  ready_for_upload: number;
+  failed: number;
+  error: number;
+  upload_failed: number;
+  cancelled: number;
+}
+
+async function getJobTotal(status?: string): Promise<number> {
+  const sp = new URLSearchParams({ limit: '1' });
+  if (status) sp.set('status', status);
+  const res = await v2Request<{ total?: number }>(`/api/v2/jobs?${sp.toString()}`);
+  return typeof res?.total === 'number' ? res.total : 0;
+}
+
+async function getJobCounts(): Promise<JobCounts> {
+  const [total, running, uploading, uploaded, completed, ready_for_upload, failed, error, upload_failed, cancelled] =
+    await Promise.all([
+      getJobTotal(),
+      getJobTotal('running'),
+      getJobTotal('uploading'),
+      getJobTotal('uploaded'),
+      getJobTotal('completed'),
+      getJobTotal('ready_for_upload'),
+      getJobTotal('failed'),
+      getJobTotal('error'),
+      getJobTotal('upload_failed'),
+      getJobTotal('cancelled'),
+    ]);
+  return { total, running, uploading, uploaded, completed, ready_for_upload, failed, error, upload_failed, cancelled };
+}
+
 function getWorkerDetail(name: string): Promise<unknown> {
   return v2Request(`/api/v2/workers/${name}`);
 }
@@ -168,18 +205,23 @@ function normalizeWorkerInfo(raw: any): WorkerInfo {
     activity_status: raw?.activity_status ?? (running > 0 ? 'active' : 'idle'),
     running,
     expected,
-    queue_size: raw?.queue_size ?? 0,
+    heartbeat_age_sec: raw?.heartbeat_age_sec ?? undefined,
+    active_leases: raw?.active_leases ?? undefined,
+    queue_size: raw?.queue_size ?? undefined,
     processed: raw?.processed ?? 0,
     active_instances: raw?.actual_scale ?? raw?.active_instances ?? (Array.isArray(raw?.instances) ? raw.instances.length : 0),
     stale_instances: raw?.stale_instances ?? 0,
   };
 }
 
-function getWorkers(): Promise<WorkerInfo[]> {
-  return apiRequest('/api/v2/workers').then(r => {
-    const arr = unwrapArray(r, 'workers', 'items');
-    return arr.map(normalizeWorkerInfo);
-  });
+export async function getWorkerInventory() {
+  const data = await v2Request<{ control_mode?: string; health?: WorkerHealth }>('/api/v2/workers');
+  const workers = unwrapArray(data, 'workers', 'items').map(normalizeWorkerInfo);
+  return { workers, health: data.control_mode === 'drain' ? data.health : undefined };
+}
+
+async function getWorkers(): Promise<WorkerInfo[]> {
+  return (await getWorkerInventory()).workers;
 }
 
 function createJob(payload: unknown): Promise<CreateJobResponse> {
@@ -323,6 +365,27 @@ async function restartWorker(name: string): Promise<void> {
   await startWorker(name);
 }
 
+export interface SchedulerStatus {
+  queues: { stage: string; runnable: number; pending: number; leased: number }[];
+  workers: { worker_id: string; node_id: string; stages: string[]; online: boolean; last_seen_ms: number; leased: number }[];
+  nodes: { node_id: string; online: boolean; total_cpu_millis: number; total_ram_mb: number; free_disk_mb: number; disk_reported: boolean; min_disk_headroom_mb: number }[];
+  slots: { node_id: string; device_id: string; gpu_index: number; slot_kind: string; total: number; busy: number; quarantined: number }[];
+  scale: { node_id: string; stage: string; desired: number; revision: number }[];
+  active_jobs: number; max_active_jobs: number; low_disk: boolean; draining: boolean;
+  tts_throttled: boolean; overlay_full: boolean; free_disk_mb: number | null; min_disk_headroom_mb: number;
+}
+
+export function getSchedulerStatus(profile: string, node: string) {
+  const params = new URLSearchParams({ stt_profile: profile, node_id: node === '*' ? '' : node });
+  return apiRequest<SchedulerStatus>('/api/scheduler/status?' + params, undefined, 8000);
+}
+
+export function setSchedulerScale(node_id: string, stage: string, desired: number) {
+  return apiRequest<{ revision: number }>('/api/scheduler/scale', {
+    method: 'PUT', body: JSON.stringify({ node_id, stage, desired }),
+  });
+}
+
 function scaleWorker(name: string, count: number): Promise<unknown> {
   return v2Request(`/api/v2/workers/${name}/scale`, {
     method: 'POST',
@@ -330,7 +393,7 @@ function scaleWorker(name: string, count: number): Promise<unknown> {
   });
 }
 
-function mutateAllWorkers(action: 'start' | 'stop' | 'restart'): Promise<unknown> {
+function mutateAllWorkers(action: 'start' | 'stop' | 'restart' | 'drain' | 'resume'): Promise<unknown> {
   return v2Request(`/api/v2/system/control/${action}`, { method: 'POST' });
 }
 
@@ -472,7 +535,7 @@ function getShortFilms(): Promise<ShortFilmItem[]> {
   return apiRequest('/api/v2/short-films').then(r => unwrapArray(r, 'data') as ShortFilmItem[]);
 }
 
-function createShortFilm(payload: string | { url: string; intro_trim_seconds?: number; [key: string]: any }): Promise<unknown> {
+function createShortFilm(payload: string | (({ url: string } | { urls: string[] }) & { name?: string; intro_trim_seconds?: number; [key: string]: unknown })): Promise<unknown> {
   const body = typeof payload === 'string' ? { url: payload } : payload;
   return apiRequest('/api/v2/short-films', {
     method: 'POST',
@@ -632,12 +695,104 @@ function unwrapSettingsResponse(raw: any): any {
   return raw;
 }
 
+/* ---- Hunter ---- */
+
+export interface HunterChannel {
+  id: string;
+  name: string;
+  platform: string;
+}
+
+export interface HunterFilterReport {
+  total_episodes?: number;
+  accepted_episodes?: number[];
+  excluded_episodes?: number[];
+  review_episodes?: number[];
+  updated_at?: string;
+}
+
+export interface HunterItem {
+  bvid: string;
+  title: string;
+  title_vi: string;
+  duration: number;
+  category: string;
+  video_type: string;
+  era: string;
+  status: string;
+  selected_mode: string;
+  viral_score: number;
+  created_at: string;
+  reviewed_at: string;
+  desc_sample: string;
+  target_channels: string[];
+  channels: HunterChannel[];
+  filter_report: HunterFilterReport | null;
+  contact_sheet_url: string | null;
+}
+
+export interface HunterItemsResponse {
+  items: HunterItem[];
+  total: number;
+  counts: Record<string, number>;
+  status: string;
+  limit: number;
+  offset: number;
+}
+
+function getHunterItems(params?: { status?: string; q?: string; limit?: number; offset?: number }): Promise<HunterItemsResponse> {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set('status', params.status);
+  if (params?.q) sp.set('q', params.q);
+  if (params?.limit != null) sp.set('limit', String(params.limit));
+  if (params?.offset != null) sp.set('offset', String(params.offset));
+  const qs = sp.toString();
+  return v2Request(`/api/v2/hunter/items${qs ? '?' + qs : ''}`);
+}
+
+export type HunterAction = 'vd' | 'sf' | 'pl' | 'reject' | 'filter';
+
+interface HunterActionReceipt {
+  id: string;
+  state: 'running' | 'done' | 'failed';
+  result?: HunterFilterReport & { status?: string; contact_sheet_url?: string };
+  error?: string;
+}
+
+function startHunterAction(bvid: string, action: HunterAction): Promise<HunterActionReceipt> {
+  return v2Request('/api/v2/hunter/actions', {
+    method: 'POST',
+    body: JSON.stringify({ bvid, action }),
+  });
+}
+
+function getHunterAction(id: string): Promise<HunterActionReceipt> {
+  return v2Request(`/api/v2/hunter/actions/${encodeURIComponent(id)}`, { cache: 'no-store' });
+}
+
+function getHunterCovers(bvids: string[]): Promise<{ covers: Record<string, string | null> }> {
+  return v2Request('/api/v2/hunter/covers', {
+    method: 'POST',
+    body: JSON.stringify({ bvids }),
+  }, 30_000);
+}
+
+async function fetchHunterSheetBlobUrl(sheetPath: string): Promise<string> {
+  const headers: Record<string, string> = {};
+  const apiKey = getApiKey();
+  if (apiKey) headers['X-API-Key'] = apiKey;
+  const res = await fetch(`${API_BASE_URL}${sheetPath}`, { headers });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return URL.createObjectURL(await res.blob());
+}
+
 export {
   API_BASE_URL,
   apiRequest,
   getApiKey,
   setApiKey,
   getJobs,
+  getJobCounts,
   getJobDetail,
   getWorkers,
   normalizeWorkerInfo,
@@ -698,4 +853,9 @@ export {
   requeueUpload,
   openUploadVideo,
   unwrapSettingsResponse,
+  getHunterItems,
+  startHunterAction,
+  getHunterAction,
+  getHunterCovers,
+  fetchHunterSheetBlobUrl,
 };

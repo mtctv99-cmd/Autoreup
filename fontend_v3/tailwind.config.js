@@ -4,7 +4,7 @@ export default {
   darkMode: ['selector', '[data-theme="dark"]'],
   theme: {
     extend: {
-      fontFamily: { sans: ['Geist', 'system-ui', 'sans-serif'], mono: ['Geist Mono', 'monospace'] },
+      fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], mono: ['Geist Mono', 'monospace'] },
       colors: {
         background: 'rgb(var(--bg) / <alpha-value>)',
         surface: 'rgb(var(--surface) / <alpha-value>)',
@@ -26,7 +26,7 @@ export default {
         diffuse: '0 1px 3px 0 rgb(var(--shadow) / 0.04), 0 6px 16px -4px rgb(var(--shadow) / 0.08)',
         'diffuse-lg': '0 4px 8px 0 rgb(var(--shadow) / 0.06), 0 12px 32px -8px rgb(var(--shadow) / 0.12)',
       },
-      transitionTimingFunction: { spring: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+      transitionTimingFunction: { spring: 'cubic-bezier(0.22, 1, 0.36, 1)' },
       keyframes: { shimmer: { '100%': { transform: 'translateX(100%)' } } },
       animation: { shimmer: 'shimmer 1.5s ease-in-out infinite' },
     },

@@ -65,7 +65,7 @@ function ConfirmDialog({
           onClick={onCancel}
         >
           <motion.div
-            className="max-w-md rounded-card border border-border bg-surface p-6 shadow-diffuse-lg"
+            className="max-w-md rounded-card border border-border bg-surface p-6"
             variants={dialogVariants}
             initial="hidden"
             animate="visible"

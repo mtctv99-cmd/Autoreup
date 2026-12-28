@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { SchedulerPanel } from "./SchedulerPanel";
 import { motion, AnimatePresence } from "framer-motion";
 import { Button, Badge, SkeletonPanel, StatusIndicator } from "../../components/ui";
 import {
@@ -17,6 +18,7 @@ import {
 import {
   getSettings,
   getWorkers,
+  getWorkerInventory,
   normalizeWorkerInfo,
   startWorker,
   stopWorker,
@@ -26,7 +28,7 @@ import {
   saveSettings,
   testTranslationTier,
 } from "../../lib/api";
-import type { WorkerInfo, TranslationTierConfig, AIProviderConfig } from "../../lib/types";
+import type { WorkerHealth, WorkerInfo, TranslationTierConfig, AIProviderConfig } from "../../lib/types";
 import { TTSSection, DefaultConfigSection, AIProvidersSection } from "./SettingsSections";
 import { openRealtimeChannel } from "../../lib/realtime";
 
@@ -136,6 +138,24 @@ function buildTierSettingsPayload(settings: SettingsEnvelope, tiers: Translation
 function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabKey>("workers");
   const [workers, setWorkers] = useState<WorkerInfo[]>([]);
+  const [health, setHealth] = useState<WorkerHealth>();
+  const [inventoryReady, setInventoryReady] = useState(false);
+  const inventoryRequest = useRef(0);
+  const isDrainMode = useRef(false);
+  const refreshInventory = useCallback(async () => {
+    const request = ++inventoryRequest.current;
+    try {
+      const snapshot = await getWorkerInventory();
+      if (request !== inventoryRequest.current) return;
+      isDrainMode.current = !!snapshot.health;
+      setHealth(snapshot.health);
+      setWorkers(snapshot.workers);
+      setInventoryReady(true);
+    } catch (e) {
+      if (request === inventoryRequest.current) setInventoryReady(false);
+      throw e;
+    }
+  }, []);
   // upload profile state managed in SettingsSections
   const [settings, setSettings] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -161,11 +181,10 @@ function SettingsPage() {
   const fetchData = useCallback(async () => {
     try {
       setError(null);
-      const [w, s] = await Promise.all([
-        getWorkers(),
+      const [, s] = await Promise.all([
+        refreshInventory(),
         getSettings(),
       ]);
-      setWorkers(w as WorkerInfo[]);
       setSettings(s as any);
 
       // Extract tiers & providers from nested envelope
@@ -189,7 +208,7 @@ function SettingsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshInventory]);
 
   useEffect(() => {
     const currentDirty = tierConfigsHash(tiers) !== tierConfigsHashRef.current;
@@ -200,8 +219,7 @@ function SettingsPage() {
   useEffect(() => {
     fetchData();
     const interval = setInterval(() => {
-      getWorkers()
-        .then((w) => setWorkers(w as WorkerInfo[]))
+      refreshInventory()
         .catch((e) => console.warn("Worker poll failed:", e));
     }, 8000);
     const ws = openRealtimeChannel("/ws/status");
@@ -211,7 +229,7 @@ function SettingsPage() {
     ws.onmessage = (evt) => {
       try {
         const data = JSON.parse(evt.data);
-        if (Array.isArray(data.workers)) {
+        if (!isDrainMode.current && Array.isArray(data.workers)) {
           setWorkers(data.workers.map(normalizeWorkerInfo));
         }
       } catch (e) {
@@ -223,7 +241,7 @@ function SettingsPage() {
       ws.close();
       setWsStatus("disconnected");
     };
-  }, [fetchData]);
+  }, [fetchData, refreshInventory]);
 
   /* ── Worker actions with confirm ── */
   const confirmThen = useCallback((msg: string, fn: () => Promise<unknown>) => {
@@ -233,12 +251,12 @@ function SettingsPage() {
       setError(null);
       try {
         await fn();
-        setWorkers((await getWorkers()) as WorkerInfo[]);
+        await refreshInventory();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Action failed");
       }
     });
-  }, []);
+  }, [refreshInventory]);
 
   const handleAllWorkers = useCallback(
     (action: "start" | "stop" | "restart") => {
@@ -386,7 +404,6 @@ function SettingsPage() {
   const runningCount = workers.filter((w) => w.status === "running").length;
   const stoppedCount = workers.filter((w) => w.status !== "running").length;
   const totalInstances = workers.reduce((sum, w) => sum + (w.running || 0), 0);
-  const totalQueue = workers.reduce((sum, w) => sum + (w.queue_size || 0), 0);
   const pendingTierTests = Object.keys(tierTests).length;
   const enabledTierCount = tiers.filter((tier) => tier.enabled).length;
   const tierSummary = tiers
@@ -427,7 +444,7 @@ function SettingsPage() {
       {/* Confirm dialog */}
       {confirmMsg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6 shadow-lg">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-surface p-6">
             <p className="mb-4 text-sm text-content">{confirmMsg}</p>
             <div className="flex justify-end gap-3">
               <Button variant="secondary" size="sm" onClick={() => { setConfirmMsg(null); setConfirmAction(null); }}>
@@ -455,15 +472,15 @@ function SettingsPage() {
       )}
 
       {/* Header Toolbar (Tabs + Status) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface/80 p-3 shadow-diffuse backdrop-blur">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-bento border border-border/80 bg-surface p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           {TABS.map((tab) => (
             <button
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-all ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 activeTab === tab.key
-                  ? "border-primary bg-primary/15 text-primary shadow-xs"
+                  ? "border-primary bg-primary/15 text-primary"
                   : "border-border/80 bg-surface text-content-muted hover:border-primary/40 hover:text-content"
               }`}
             >
@@ -497,7 +514,25 @@ function SettingsPage() {
       {/* ── Workers tab ── */}
       {activeTab === "workers" && (
         <div className="space-y-5">
-          {/* Global actions */}
+          {!inventoryReady ? (
+            <p role="status" className="text-sm text-amber-600">Worker status unavailable. Retrying automatically.</p>
+          ) : health ? (
+            <section className="space-y-3 rounded-card border border-border bg-surface p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold">{health.draining_all ? "Maintenance active" : "Processing enabled"}</h2>
+                  <p className="text-xs text-content-muted">Maintenance pauses new task and upload claims. Work already in progress can finish.</p>
+                </div>
+                <Button size="sm" variant={health.draining_all ? "primary" : "secondary"}
+                  onClick={() => health.draining_all
+                    ? confirmThen("Resume task and upload claims?", () => mutateAllWorkers("resume"))
+                    : confirmThen("Pause new task and upload claims for maintenance?", () => mutateAllWorkers("drain"))}>
+                  {health.draining_all ? "Resume processing" : "Enter maintenance"}
+                </Button>
+              </div>
+              <SchedulerPanel />
+            </section>
+          ) : (
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="primary" onClick={() => handleAllWorkers("start")}>
               <Power weight="bold" className="h-3.5 w-3.5" />
@@ -512,9 +547,10 @@ function SettingsPage() {
               Stop All
             </Button>
           </div>
+          )}
 
           {/* Worker cards */}
-          {workers.length === 0 ? (
+          {!inventoryReady ? null : workers.length === 0 ? (
             <p className="text-sm text-content-muted">No workers registered.</p>
           ) : (
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -543,15 +579,15 @@ function SettingsPage() {
                         <span className="font-semibold text-content">{w.expected ?? "-"}</span>
                       </div>
                       <div className="rounded bg-surface-muted px-2 py-1">
-                        <span className="text-content-subtle">Queue: </span>
-                        <span className="font-semibold text-content">{w.queue_size ?? 0}</span>
+                        <span className="text-content-subtle">{health ? "Heartbeat" : "Queue"} </span>
+                        <span className="font-semibold text-content">{health ? (w.heartbeat_age_sec == null ? "N/A" : w.heartbeat_age_sec + "s ago") : w.queue_size ?? 0}</span>
                       </div>
                       <div className="rounded bg-surface-muted px-2 py-1">
-                        <span className="text-content-subtle">Processed: </span>
-                        <span className="font-semibold text-content">{w.processed ?? 0}</span>
+                        <span className="text-content-subtle">{health ? "Leases" : "Processed"} </span>
+                        <span className="font-semibold text-content">{health ? w.active_leases ?? "N/A" : w.processed ?? 0}</span>
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5 items-center">
+                    {!health && <div className="flex flex-wrap gap-1.5 items-center">
                       <Button size="sm" variant="primary" onClick={() => handleSingleWorker(w.name, "start")} disabled={isRunning}>
                         Start
                       </Button>
@@ -580,7 +616,7 @@ function SettingsPage() {
                           className="w-12 rounded border border-border bg-surface px-1.5 py-0.5 text-xs text-content text-center"
                         />
                       </div>
-                    </div>
+                    </div>}
                   </div>
                 );
               })}
@@ -596,12 +632,12 @@ function SettingsPage() {
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-content">Translation Tiers</h2>
               {tierDirty && (
-                <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
                   Unsaved
                 </span>
               )}
               {pendingTierTests > 0 && (
-                <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
+                <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
                   Tests: {pendingTierTests}
                 </span>
               )}
@@ -631,9 +667,9 @@ function SettingsPage() {
           {tiers.length === 0 ? (
             <p className="text-sm text-content-muted">No translation tiers configured. Add one to get started.</p>
           ) : (
-            <div className="overflow-hidden rounded-bento border border-border bg-surface shadow-xs">
+            <div className="overflow-hidden rounded-bento border border-border bg-surface">
               {/* Header row */}
-              <div className="hidden grid-cols-12 items-center gap-3 border-b border-border bg-surface-muted/60 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-content-muted lg:grid">
+              <div className="hidden grid-cols-12 items-center gap-3 border-b border-border bg-surface-muted/60 px-4 py-2 text-[10px] font-semibold uppercase text-content-muted lg:grid">
                 <div className="col-span-1 text-center">#</div>
                 <div className="col-span-3">Provider</div>
                 <div className="col-span-4">Model</div>

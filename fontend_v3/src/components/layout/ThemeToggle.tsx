@@ -40,7 +40,7 @@ function ThemeToggle() {
         layout
         transition={springTransition}
         style={{ left: isDark ? 'calc(100% - 1.45rem)' : '0.15rem' }}
-        className="absolute top-0.5 z-0 h-5.5 w-5.5 rounded-full bg-primary shadow-xs"
+        className="absolute top-0.5 z-0 h-5.5 w-5.5 rounded-full bg-primary"
       />
     </button>
   );

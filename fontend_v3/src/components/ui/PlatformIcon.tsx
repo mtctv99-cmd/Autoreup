@@ -69,7 +69,7 @@ const PlatformIcon = React.memo(function PlatformIcon({
 
   const badge = (
     <span
-      className={`inline-flex items-center justify-center rounded-lg font-bold leading-none ${config.bg} ${config.textColor} ${sizeMap[size]} ${className}`}
+      className={`inline-flex items-center justify-center rounded-lg font-semibold leading-none ${config.bg} ${config.textColor} ${sizeMap[size]} ${className}`}
       aria-label={config.label}
     >
       {abbr}

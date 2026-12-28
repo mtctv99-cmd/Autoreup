@@ -450,25 +450,25 @@ function BrowserIdentityListPage() {
 
       {/* Lost login banner */}
       {lostLoginProfiles.length > 0 && (
-        <div className="rounded-xl border-2 border-rose-500/50 bg-rose-500/10 p-4 text-rose-900 shadow-xs dark:bg-rose-950/30 dark:text-rose-100">
+        <div className="rounded-xl border-2 border-rose-500/50 bg-rose-500/10 p-4 text-rose-900 dark:bg-rose-950/30 dark:text-rose-100">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <span className="rounded-lg bg-rose-600 p-2 text-white shadow-xs">
-                <AlertCircle className="h-5 w-5 animate-pulse" />
+              <span className="rounded-lg bg-rose-600 p-2 text-white">
+                <AlertCircle className="h-5 w-5" />
               </span>
               <div>
-                <h4 className="text-sm font-bold text-rose-700 dark:text-rose-300">
+                <h4 className="text-sm font-semibold text-rose-700 dark:text-rose-300">
                   Phát hiện {lostLoginProfiles.length} kênh bị mất đăng nhập hoặc hết hạn phiên làm việc!
                 </h4>
                 <p className="mt-0.5 text-xs text-rose-600/90 dark:text-rose-300/80">
-                  Các video đang lên lịch upload lên các kênh này sẽ bị hoãn retry. Vui lòng bấm nút [🔑 Đăng nhập lại ngay] trên từng kênh để mở trình duyệt và đăng nhập.
+                  Các video đang lên lịch upload lên các kênh này sẽ bị hoãn retry. Vui lòng bấm nút [Đăng nhập lại ngay] trên từng kênh để mở trình duyệt và đăng nhập.
                 </p>
               </div>
             </div>
             <Button
               variant="primary"
               size="sm"
-              className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shrink-0 shadow-xs"
+              className="bg-rose-600 hover:bg-rose-700 text-white font-semibold text-xs shrink-0"
               onClick={() => setSelectedPlatform(selectedPlatform === "lost_login" ? null : "lost_login")}
             >
               {selectedPlatform === "lost_login" ? "Hiện tất cả kênh" : `Lọc ${lostLoginProfiles.length} kênh lỗi`}
@@ -483,9 +483,9 @@ function BrowserIdentityListPage() {
           <button
             type="button"
             onClick={() => setSelectedPlatform(null)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-xs transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
               selectedPlatform === null
-                ? "border-primary bg-primary/10 text-primary font-bold ring-2 ring-primary/20"
+                ? "border-primary bg-primary/10 text-primary font-semibold ring-2 ring-primary/20"
                 : "border-border bg-surface text-content hover:bg-surface-muted"
             }`}
           >
@@ -495,14 +495,14 @@ function BrowserIdentityListPage() {
             <button
               type="button"
               onClick={() => setSelectedPlatform(selectedPlatform === "lost_login" ? null : "lost_login")}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-xs transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                 selectedPlatform === "lost_login"
                   ? "border-rose-600 bg-rose-600 text-white ring-2 ring-rose-600/30"
                   : "border-rose-500/60 bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 dark:text-rose-400"
               }`}
             >
-              <span className="h-2 w-2 rounded-full bg-rose-500 animate-ping" />
-              🚨 Cần login ({lostLoginProfiles.length})
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
+              Cần login ({lostLoginProfiles.length})
             </button>
           )}
           {Object.entries(platformCounts).map(([platform, count]) => {
@@ -512,9 +512,9 @@ function BrowserIdentityListPage() {
                 type="button"
                 key={platform}
                 onClick={() => setSelectedPlatform(isSelected ? null : platform)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-xs transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   isSelected
-                    ? "border-primary bg-primary/10 text-primary font-bold ring-2 ring-primary/20"
+                    ? "border-primary bg-primary/10 text-primary font-semibold ring-2 ring-primary/20"
                     : "border-border bg-surface text-content hover:bg-surface-muted"
                 }`}
               >
@@ -573,7 +573,7 @@ function BrowserIdentityListPage() {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Name
               </label>
               <input
@@ -585,7 +585,7 @@ function BrowserIdentityListPage() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Language
               </label>
               <select
@@ -608,7 +608,7 @@ function BrowserIdentityListPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Voice
               </label>
               <select
@@ -625,7 +625,7 @@ function BrowserIdentityListPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Platform
               </label>
               <select
@@ -640,7 +640,7 @@ function BrowserIdentityListPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Type
               </label>
               <select
@@ -653,7 +653,7 @@ function BrowserIdentityListPage() {
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Tags (phân cách bởi dấu phẩy)
               </label>
               <input
@@ -665,7 +665,7 @@ function BrowserIdentityListPage() {
               />
             </div>
             <div className="sm:col-span-3">
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Notes (Ghi chú)
               </label>
               <input
@@ -825,11 +825,11 @@ function BrowserIdentityListPage() {
                 platformKey === 'youtube' ? 'YouTube Channels' : 'Other Platforms';
 
               return (
-                <div key={platformKey} className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
+                <div key={platformKey} className="overflow-hidden rounded-xl border border-border bg-surface">
                   <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-muted/50 px-3 py-2">
                     <PlatformIcon platform={platformKey} size="sm" />
-                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-content">{platformTitle}</h3>
-                    <span className="rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                    <h3 className="text-[11px] font-semibold uppercase text-content">{platformTitle}</h3>
+                    <span className="rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
                       {groupProfiles.length}
                     </span>
                     {platformKey === 'youtube' && (
@@ -880,7 +880,7 @@ function BrowserIdentityListPage() {
                                   {profile.name || profile.id.slice(0, 12)}
                                 </span>
                                 {isLost && (
-                                  <span className="shrink-0 rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                  <span className="shrink-0 rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-semibold text-white">
                                     MẤT LOGIN
                                   </span>
                                 )}
@@ -920,7 +920,7 @@ function BrowserIdentityListPage() {
 
                             {showContact && (
                               <div className="hidden w-60 shrink-0 md:block">
-                                <p className="text-[10px] uppercase tracking-wide text-content-subtle">{contactLabel}</p>
+                                <p className="text-[10px] uppercase text-content-subtle">{contactLabel}</p>
                                 <p
                                   className={cn('truncate font-mono text-[11px]', contactText ? 'text-content-muted' : 'text-content-subtle')}
                                   title={

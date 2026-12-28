@@ -20,7 +20,6 @@ type SourcePreview = {
 function detectSourceName(value: string): string | null {
   try {
     const host = new URL(value.trim()).hostname.toLowerCase();
-    if (host === "iqiyi.com" || host.endsWith(".iqiyi.com") || host === "qy.net" || host.endsWith(".qy.net")) return "iQIYI";
     if (host === "bilibili.com" || host.endsWith(".bilibili.com") || host === "b23.tv") return "Bilibili";
     return null;
   } catch { return null; }
@@ -49,11 +48,11 @@ function TargetCard({ profile, selected, onToggle }: { profile: UploadProfile; s
       type="button"
       onClick={() => hasTarget && onToggle(profile.id)}
       disabled={!hasTarget}
-      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-all ${
+      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-colors ${
         !hasTarget
           ? "cursor-not-allowed border-dashed border-border opacity-40"
           : selected
-            ? "border-primary bg-primary/10 text-primary shadow-xs font-semibold"
+            ? "border-primary bg-primary/10 text-primary font-semibold"
             : "border-border bg-surface text-content hover:border-primary/40 hover:bg-surface-muted/50"
       }`}
     >
@@ -75,10 +74,8 @@ function AddJobPage() {
   const [detectedSource, setDetectedSource] = useState<string | null>(null);
   const [sourcePreview, setSourcePreview] = useState<SourcePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [seriesMode, setSeriesMode] = useState(false);
   const [downloadType, setDownloadType] = useState<"video" | "playlist" | "short_film">("video");
   const [targetChannels, setTargetChannels] = useState<string[]>([]);
-  const [uploadImmediately, setUploadImmediately] = useState(false);
   const [seriesTitleReuse, setSeriesTitleReuse] = useState(false);
   const [introTrimSeconds, setIntroTrimSeconds] = useState<number>(0);
 
@@ -131,9 +128,9 @@ function AddJobPage() {
   }, []);
 
   const resetForm = useCallback(() => {
-    setUrl(""); setDownloadType("video"); setSeriesMode(false);
+    setUrl(""); setDownloadType("video");
     setSourcePreview(null); setDetectedSource(null); setPreviewError(null);
-    setTargetChannels([]); setUploadImmediately(false); setSeriesTitleReuse(false);
+    setTargetChannels([]); setSeriesTitleReuse(false);
     setIntroTrimSeconds(0); setSuccess(null); setError(null);
   }, []);
 
@@ -153,15 +150,14 @@ function AddJobPage() {
       const result = await createJob({
         source_url: url.trim(), download_type: downloadType,
         target_channels: targetChannels.length > 0 ? targetChannels : undefined,
-        upload_immediately: uploadImmediately, series_title_reuse: seriesTitleReuse,
+        series_title_reuse: seriesTitleReuse,
         intro_trim_seconds: introTrimSeconds > 0 ? introTrimSeconds : undefined,
-        series_mode: detectedSource === "iQIYI" && seriesMode ? "merge" : undefined,
       });
       setSuccess(`Job created: ${(result as any)?.job_id ?? "OK"}`);
       resetForm();
     } catch (e) { setError(e instanceof Error ? e.message : "Failed to create job"); }
     finally { setSubmitting(false); }
-  }, [url, downloadType, targetChannels, uploadImmediately, seriesTitleReuse, introTrimSeconds, detectedSource, seriesMode, resetForm]);
+  }, [url, downloadType, targetChannels, seriesTitleReuse, introTrimSeconds, resetForm]);
 
   if (loading) return (
     <div className="space-y-4">
@@ -197,17 +193,13 @@ function AddJobPage() {
               <h2 className="text-sm font-semibold text-content">Source</h2>
             </div>
             <div className="flex items-center gap-4">
-              {detectedSource === "iQIYI" && (
-                <Toggle label="Gộp toàn bộ tập" checked={seriesMode} onChange={setSeriesMode} />
-              )}
-              <Toggle label="Upload immediately" checked={uploadImmediately} onChange={setUploadImmediately} />
               <Toggle label="Use series title" checked={seriesTitleReuse} onChange={setSeriesTitleReuse} />
             </div>
           </div>
 
           <div className="space-y-3">
             <input type="text" value={url} onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://www.iqiyi.com/album/... hoặc Bilibili" autoFocus
+              placeholder="https://www.bilibili.com/video/BV... hoặc YouTube" autoFocus
               className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none" />
             {detectedSource && (
               <div className="flex flex-wrap items-center gap-2 text-xs text-content-muted">
@@ -218,7 +210,7 @@ function AddJobPage() {
             )}
             {(sourcePreview?.episodes?.length ?? 0) > 0 && (
               <div className="rounded-lg border border-border bg-surface-muted/30 p-2">
-                <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-content-subtle">
+                <div className="mb-1 text-[10px] font-medium uppercase text-content-subtle">
                   Danh sách tập ({sourcePreview!.episodes.length})
                 </div>
                 <div className="max-h-28 space-y-0.5 overflow-y-auto text-xs text-content">
@@ -238,7 +230,7 @@ function AddJobPage() {
 
           <div className="flex gap-4 pt-1">
             <div className="w-48">
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Type</label>
+              <label className="mb-1 block text-[10px] font-medium uppercase text-content-subtle">Type</label>
               <select value={downloadType} onChange={(e) => setDownloadType(e.target.value as any)}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-content focus:border-primary focus:outline-none">
                 <option value="video">Video</option>
@@ -247,7 +239,7 @@ function AddJobPage() {
               </select>
             </div>
             <div className="w-48">
-              <label className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-content-subtle">Trim intro (seconds)</label>
+              <label className="mb-1 block text-[10px] font-medium uppercase text-content-subtle">Trim intro (seconds)</label>
               <input
                 type="number"
                 min="0"

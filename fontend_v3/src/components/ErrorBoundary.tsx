@@ -38,7 +38,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
       return (
         <div className="flex items-center justify-center min-h-[240px] p-8">
-          <div className="max-w-md w-full rounded-card border border-rose-300 bg-surface p-6 shadow-diffuse">
+          <div className="max-w-md w-full rounded-card border border-rose-300 bg-surface p-6">
             <h2 className="text-lg font-semibold text-content">
               Something went wrong
             </h2>

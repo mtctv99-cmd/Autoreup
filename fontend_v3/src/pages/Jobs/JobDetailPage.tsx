@@ -292,7 +292,7 @@ function JobDetailPage() {
           {infoRows.map((r) =>
             r.value ? (
               <div key={r.label} className="flex flex-col">
-                <dt className="text-[10px] font-semibold uppercase tracking-wider text-content-subtle">
+                <dt className="text-[10px] font-semibold uppercase text-content-subtle">
                   {r.label}
                 </dt>
                 <dd

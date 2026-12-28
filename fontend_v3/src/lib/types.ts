@@ -196,7 +196,16 @@ export interface JobDetailResponse extends Job {
   view_artifacts?: boolean;
 }
 
+export interface WorkerHealth {
+  draining_all: boolean;
+  pending_tasks: number;
+  leased_tasks: number;
+  stage_queues: Record<string, { pending: number; leased: number }>;
+}
+
 export interface WorkerInfo {
+  heartbeat_age_sec?: number;
+  active_leases?: number;
   name: string;
   status: string;
   activity_status?: string;

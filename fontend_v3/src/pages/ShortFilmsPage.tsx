@@ -61,6 +61,10 @@ export function ShortFilmsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [urlInput, setUrlInput] = useState('');
+  const [episodesInput, setEpisodesInput] = useState('');
+  const [manual, setManual] = useState(false);
+  const [nameInput, setNameInput] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
   const [introTrimInput, setIntroTrimInput] = useState('0');
   const [creating, setCreating] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -75,17 +79,24 @@ export function ShortFilmsPage() {
 
   useEffect(() => { fetchFilms(); }, [fetchFilms]);
 
+  const sourceInput = manual ? episodesInput : urlInput;
   const handleAdd = async () => {
-    if (!urlInput.trim()) return;
+    if (!sourceInput.trim() || creating) return;
     setCreating(true);
+    setAddError(null);
     try {
-      const trim = parseFloat(introTrimInput) || 0;
-      await createShortFilm({ url: urlInput.trim(), intro_trim_seconds: trim });
-      setUrlInput('');
+      const source = manual ? { urls: episodesInput.split(/\r?\n/) } : { url: urlInput.trim() };
+      await createShortFilm({ ...source, name: manual ? nameInput.trim() : undefined, intro_trim_seconds: Number(introTrimInput) });
+      if (manual) {
+        setEpisodesInput('');
+        setNameInput('');
+      } else {
+        setUrlInput('');
+      }
       setIntroTrimInput('0');
-      await fetchFilms();
+      fetchFilms();
     } catch (err: any) {
-      setError(err.message);
+      setAddError(err.message);
     } finally {
       setCreating(false);
     }
@@ -130,37 +141,75 @@ export function ShortFilmsPage() {
       />
 
       <div className="flex gap-4 flex-wrap">
-        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Sources: {stats.sources}</span>
-        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Episodes: {stats.episodes}</span>
-        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Final: {stats.final}</span>
-        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Uploaded: {stats.uploaded}</span>
-        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-600 bg-rose-50 dark:text-rose-400 dark:bg-rose-950/40">Failed: {stats.failed}</span>
+        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Sources: {stats.sources}</span>
+        <span className="inline-flex items-center rounded border border-border px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 bg-slate-50 dark:text-slate-400 dark:bg-slate-950/40">Episodes: {stats.episodes}</span>
+        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Final: {stats.final}</span>
+        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Uploaded: {stats.uploaded}</span>
+        <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-rose-600 bg-rose-50 dark:text-rose-400 dark:bg-rose-950/40">Failed: {stats.failed}</span>
       </div>
 
-      <div className="flex gap-2 items-center">
-        <input
-          type="text"
-          placeholder="Enter video URL..."
-          value={urlInput}
-          onChange={e => setUrlInput(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && handleAdd()}
-          className="flex-1 px-3 py-2 border rounded-md text-sm"
-        />
-        <div className="flex items-center gap-1.5 shrink-0 bg-muted/30 px-3 py-1.5 border rounded-md">
-          <span className="text-xs text-muted-foreground whitespace-nowrap">Trim intro (s):</span>
-          <input
-            type="number"
-            min="0"
-            step="0.5"
-            value={introTrimInput}
-            onChange={e => setIntroTrimInput(e.target.value)}
-            className="w-16 px-2 py-1 border rounded text-xs bg-background text-foreground"
-          />
-        </div>
-        <Button onClick={handleAdd} disabled={creating || !urlInput.trim()}>
-          <Plus className="h-4 w-4 mr-1" /> Add
-        </Button>
-      </div>
+      <form className="space-y-2" onSubmit={e => { e.preventDefault(); void handleAdd(); }}>
+        <fieldset disabled={creating} className="space-y-2 min-w-0">
+          <select
+            aria-label="Cách thêm Short Films"
+            value={manual ? 'manual' : 'scan'}
+            onChange={e => { setManual(e.target.value === 'manual'); setAddError(null); }}
+            className="px-3 py-2 border rounded-md text-sm bg-background"
+          >
+            <option value="scan">Quét nguồn</option>
+            <option value="manual">Nhập danh sách tập</option>
+          </select>
+          {manual && (
+            <div className="space-y-2">
+              <input
+                aria-label="Tên bộ (không bắt buộc)"
+                placeholder="Tên bộ (không bắt buộc)"
+                value={nameInput}
+                onChange={e => setNameInput(e.target.value)}
+                className="w-full px-3 py-2 border rounded-md text-sm bg-background text-foreground"
+              />
+              <textarea
+                aria-label="Link các tập"
+                aria-describedby="short-film-episode-help"
+                aria-invalid={!!addError}
+                placeholder="https://www.bilibili.com/video/BV…?p=1"
+                rows={4}
+                value={episodesInput}
+                onChange={e => { setEpisodesInput(e.target.value); setAddError(null); }}
+                className="w-full px-3 py-2 border rounded-md text-sm bg-background text-foreground"
+              />
+              <p id="short-film-episode-help" className="text-sm text-muted-foreground">
+                Mỗi dòng một link video Bilibili. Tập chung kênh mặc định, theo thứ tự dòng. Không quét thêm, không ghép video.
+              </p>
+            </div>
+          )}
+          <div className="flex gap-2 items-center flex-wrap">
+            {!manual && <input
+              aria-label="Link nguồn"
+              type="url"
+              placeholder="Nhập link nguồn…"
+              value={urlInput}
+              onChange={e => { setUrlInput(e.target.value); setAddError(null); }}
+              className="flex-1 px-3 py-2 border rounded-md text-sm bg-background text-foreground"
+            />}
+            <label className="flex items-center gap-1.5 shrink-0 bg-muted/30 px-3 py-1.5 border rounded-md">
+              <span className="text-xs text-muted-foreground whitespace-nowrap">Cắt intro (giây):</span>
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={introTrimInput}
+                onChange={e => setIntroTrimInput(e.target.value)}
+                className="w-16 px-2 py-1 border rounded text-xs bg-background text-foreground"
+              />
+            </label>
+            <Button type="submit" disabled={creating || !sourceInput.trim()}>
+              <Plus className="h-4 w-4 mr-1" /> {creating ? 'Đang thêm…' : 'Thêm'}
+            </Button>
+          </div>
+        </fieldset>
+        {addError && <p role="alert" className="text-sm text-destructive">{addError}</p>}
+      </form>
 
       {films.length === 0 ? (
         <EmptyState icon={FilmSlate} title="No short films" description="Add a URL above to get started." />
@@ -239,10 +288,10 @@ export function ShortFilmsPage() {
                                     <Badge status={job.status || 'pending'} className="text-xs" />
                                   </td>
                                   <td className="px-3 py-1">
-                                    {job.final_video_path ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Yes</span> : '-'}
+                                    {job.final_video_path ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40">Yes</span> : '-'}
                                   </td>
                                   <td className="px-3 py-1">
-                                    {job.queued_for_upload ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Queued</span> : '-'}
+                                    {job.queued_for_upload ? <span className="inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold uppercase text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40">Queued</span> : '-'}
                                   </td>
                                   <td className="px-3 py-1 text-destructive text-xs max-w-[150px] truncate">
                                     {job.error_message || '-'}

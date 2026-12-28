@@ -8,8 +8,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const variantStyles: Record<NonNullable<ButtonProps["variant"]>, string> = {
   primary:
-    "bg-primary text-primary-contrast shadow-diffuse shadow-primary/10 hover:brightness-110",
-  secondary: "border border-border bg-surface/90 text-content-muted hover:border-border-strong hover:bg-surface-elevated hover:text-content",
+    "bg-primary text-primary-contrast shadow-primary/10 hover:brightness-110",
+  secondary: "border border-border bg-surface text-content-muted hover:border-border-strong hover:bg-surface-elevated hover:text-content",
   ghost: "text-content-muted hover:bg-surface-muted hover:text-content",
   danger:
     "bg-rose-500/10 text-rose-600 hover:bg-rose-500/15 dark:text-rose-300",
@@ -37,7 +37,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       ref={ref}
       disabled={disabled}
       className={cn(
-        "inline-flex items-center justify-center whitespace-nowrap rounded-xl font-medium transition-all duration-200 active:translate-y-px active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60",
+        "inline-flex items-center justify-center whitespace-nowrap rounded-xl font-medium transition-colors duration-200 active:translate-y-px active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60",
         variantStyles[variant],
         sizeStyles[size],
         className,

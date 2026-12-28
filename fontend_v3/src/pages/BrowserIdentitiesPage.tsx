@@ -167,7 +167,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
       <div className="flex gap-1 border-b border-border pb-px">
         {editorTabs.map((tab) => (
           <button key={tab} onClick={() => setActiveTab(tab)}
-            className={`rounded-t-lg px-4 py-2 text-xs font-medium transition-all ${
+            className={`rounded-t-lg px-4 py-2 text-xs font-medium transition-colors ${
               activeTab === tab ? 'bg-surface text-content shadow-sm ring-1 ring-border' : 'text-content-muted hover:text-content'
             }`}>
             {tab === 'general' ? 'General' : 'Schedule'}
@@ -180,12 +180,12 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Tên Kênh / Profile Name</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Tên Kênh / Profile Name</label>
               <input value={editingProfile.name || ''} onChange={(e) => update({ name: e.target.value })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium" placeholder="Nhập tên hiển thị" />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Language (Ngôn ngữ dịch)</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Language (Ngôn ngữ dịch)</label>
               <select value={editingProfile.language || 'vi'} onChange={(e) => update({ language: e.target.value })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
                 {Object.entries(languages).length === 0
@@ -194,7 +194,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Default Voice (Giọng đọc)</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Default Voice (Giọng đọc)</label>
               <select value={editingProfile.voice_id || ''} onChange={(e) => update({ voice_id: e.target.value || undefined })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
                 <option value="">Default (auto)</option>
@@ -204,19 +204,19 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Speed (Tốc độ video)</label>
-              <input type="number" min={0.5} max={2.0} step={0.05} value={editingProfile.final_speed ?? 1.15}
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Speed (Tốc độ video)</label>
+              <input type="number" min={0.5} max={2.0} step={0.05} value={editingProfile.final_speed ?? 1.0}
                 onChange={(e) => update({ final_speed: e.target.value === '' ? undefined : Number(e.target.value) })}
-                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.15" title="Speed relative to original: 1.15 = 15% faster. Download slowdown is compensated automatically." />
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" title="Speed relative to original: 1.0 = original speed, 1.15 = 15% faster. Download slowdown is compensated automatically." />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Zoom (Thu phóng khung hình)</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Zoom (Thu phóng khung hình)</label>
               <input type="number" min={0.5} max={3.0} step={0.05} value={editingProfile.zoom ?? 1.0}
                 onChange={(e) => update({ zoom: e.target.value === '' ? undefined : Number(e.target.value) })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.3" title="Zoom factor relative to the source frame." />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Xoá sub &amp; Đè sub dịch</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Xoá sub &amp; Đè sub dịch</label>
               <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content cursor-pointer">
                 <input
                   type="checkbox"
@@ -228,7 +228,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </label>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Xoá Logo / Watermark / Text thừa</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Xoá Logo / Watermark / Text thừa</label>
               <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content cursor-pointer">
                 <input
                   type="checkbox"
@@ -240,7 +240,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </label>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Lật gương video (Flip)</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Lật gương video (Flip)</label>
               <label className="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-content cursor-pointer">
                 <input
                   type="checkbox"
@@ -256,7 +256,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           {/* Tags / Categories section */}
           <div className="space-y-2 rounded-xl border border-border bg-surface-muted/30 p-4">
             <div className="flex items-center justify-between">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-content">
+              <label className="text-[11px] font-semibold uppercase text-content">
                 Thể loại / Nhãn kênh (Tags)
               </label>
               <span className="text-xs text-content-subtle">
@@ -279,9 +279,9 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
                         : [...current, tag];
                       update({ tags: next });
                     }}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${
+                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
+                        ? 'bg-primary text-primary-foreground font-semibold'
                         : 'bg-surface border border-border text-content-muted hover:border-primary/50 hover:text-content'
                     }`}
                   >
@@ -308,7 +308,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
                           tags: (editingProfile.tags || []).filter((t) => t !== tag),
                         });
                       }}
-                      className="ml-0.5 hover:text-primary/70 font-bold"
+                      className="ml-0.5 hover:text-primary/70 font-semibold"
                     >
                       ×
                     </button>
@@ -337,7 +337,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
 
           {/* Notes section */}
           <div className="space-y-1">
-            <label className="text-[11px] font-bold uppercase tracking-wider text-content">
+            <label className="text-[11px] font-semibold uppercase text-content">
               Ghi chú riêng cho kênh (Notes)
             </label>
             <textarea
@@ -363,7 +363,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
         <div className="space-y-4 max-w-lg">
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Mode</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Mode</label>
               <select value={editingProfile.schedule?.mode || 'daily'} onChange={(e) =>
                 setEditingProfile((c) => c ? { ...c, schedule: updateSchedule(c.schedule, { mode: e.target.value as 'daily' | 'weekly' }) } : c)}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm">
@@ -372,14 +372,14 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Max / day</label>
+              <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Max / day</label>
               <input type="number" min={1} max={10} value={editingProfile.schedule?.max_per_day ?? 2}
                 onChange={(e) => setEditingProfile((c) => c ? { ...c, schedule: updateSchedule(c.schedule, { max_per_day: Number(e.target.value) || 1 }) } : c)}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" />
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Times</label>
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Times</label>
             <div className="space-y-2">
               {(editingProfile.schedule?.times || []).map((t, idx) => (
                 <div key={idx} className="flex items-center gap-2">
@@ -405,7 +405,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
             </div>
           </div>
           <div>
-            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-content-subtle">Days</label>
+            <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Days</label>
             <div className="flex flex-wrap gap-2">
               {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => {
                 const selected = editingProfile.schedule?.days?.includes(day);

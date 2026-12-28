@@ -32,12 +32,12 @@ const StatTiles = memo(function StatTiles({ tiles }: StatTilesProps) {
           variants={fadeRise}
           whileHover={{ y: -3 }}
           className={
-            "rounded-bento border bg-surface p-6 shadow-diffuse" +
+            "rounded-bento border bg-surface p-6" +
             (tile.feature ? " lg:col-span-2" : "")
           }
         >
           <div className="flex items-center justify-between mb-3">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-content-subtle">
+            <span className="text-[11px] font-semibold uppercase text-content-subtle">
               {tile.label}
             </span>
             <div className="flex items-center gap-2">
@@ -51,7 +51,7 @@ const StatTiles = memo(function StatTiles({ tiles }: StatTilesProps) {
               {tile.icon}
             </div>
           </div>
-          <div className="font-mono text-3xl font-semibold tracking-tight text-content">
+          <div className="font-mono text-3xl font-semibold text-content">
             {tile.value}
           </div>
           {tile.hint && (
