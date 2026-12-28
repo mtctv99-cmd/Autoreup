@@ -1,0 +1,188 @@
+[
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1268.9,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 698,
+      "width": 698,
+      "x0": 609,
+      "y0": 382
+    },
+    "id": "wide-600",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1238.9,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 958,
+      "width": 958,
+      "x0": 485,
+      "y0": 122
+    },
+    "id": "wide-5",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1302.2,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 611,
+      "width": 611,
+      "x0": 1309,
+      "y0": 0
+    },
+    "id": "logo-1050",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1236.2,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 626,
+      "width": 626,
+      "x0": 648,
+      "y0": 454
+    },
+    "id": "sub-600",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1248.9,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 683,
+      "width": 683,
+      "x0": 535,
+      "y0": 332
+    },
+    "id": "ref-5",
+    "outside_changed": 0,
+    "MAE": 19.726,
+    "PSNR": 15.859
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1282.6,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 683,
+      "width": 683,
+      "x0": 535,
+      "y0": 332
+    },
+    "id": "ref-600",
+    "outside_changed": 0,
+    "MAE": 2.257,
+    "PSNR": 31.733
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1212.8,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 683,
+      "width": 683,
+      "x0": 535,
+      "y0": 332
+    },
+    "id": "ref-1050",
+    "outside_changed": 0,
+    "MAE": 5.746,
+    "PSNR": 23.591
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1220.6,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 903,
+      "width": 903,
+      "x0": 512,
+      "y0": 177
+    },
+    "id": "sub-5",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1309.6,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 822,
+      "width": 822,
+      "x0": 554,
+      "y0": 258
+    },
+    "id": "sub-1050",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1209.1,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 611,
+      "width": 611,
+      "x0": 1309,
+      "y0": 0
+    },
+    "id": "logo-5",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1259.5,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 611,
+      "width": 611,
+      "x0": 1309,
+      "y0": 0
+    },
+    "id": "logo-600",
+    "outside_changed": 0
+  },
+  {
+    "context_requested": true,
+    "engine": "inpaint-lama",
+    "infer_ms": 1264.2,
+    "ok": true,
+    "resized": true,
+    "roi": {
+      "height": 874,
+      "width": 874,
+      "x0": 528,
+      "y0": 206
+    },
+    "id": "wide-1050",
+    "outside_changed": 0
+  }
+]

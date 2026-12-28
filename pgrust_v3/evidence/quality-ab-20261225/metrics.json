@@ -1,0 +1,110 @@
+[
+  {
+    "id": "sub-5",
+    "mask_pixels": 57350,
+    "telea_cli_s": 0.107,
+    "lama_inference_s": 2.254,
+    "lama_total_s": 2.357
+  },
+  {
+    "id": "wide-5",
+    "mask_pixels": 97110,
+    "telea_cli_s": 0.145,
+    "lama_inference_s": 1.96,
+    "lama_total_s": 2.057
+  },
+  {
+    "id": "logo-5",
+    "mask_pixels": 49749,
+    "telea_cli_s": 0.136,
+    "lama_inference_s": 1.637,
+    "lama_total_s": 1.724
+  },
+  {
+    "id": "ref-5",
+    "mask_pixels": 17522,
+    "telea_cli_s": 0.116,
+    "lama_inference_s": 1.804,
+    "lama_total_s": 1.895,
+    "Telea Rust": {
+      "MAE": 28.742,
+      "PSNR": 13.382
+    },
+    "LaMa ONNX": {
+      "MAE": 18.939,
+      "PSNR": 16.137
+    }
+  },
+  {
+    "id": "sub-600",
+    "mask_pixels": 28884,
+    "telea_cli_s": 0.123,
+    "lama_inference_s": 1.643,
+    "lama_total_s": 1.718
+  },
+  {
+    "id": "wide-600",
+    "mask_pixels": 64980,
+    "telea_cli_s": 0.127,
+    "lama_inference_s": 1.679,
+    "lama_total_s": 1.774
+  },
+  {
+    "id": "logo-600",
+    "mask_pixels": 49749,
+    "telea_cli_s": 0.143,
+    "lama_inference_s": 1.704,
+    "lama_total_s": 1.803
+  },
+  {
+    "id": "ref-600",
+    "mask_pixels": 17522,
+    "telea_cli_s": 0.136,
+    "lama_inference_s": 1.545,
+    "lama_total_s": 1.627,
+    "Telea Rust": {
+      "MAE": 7.288,
+      "PSNR": 19.712
+    },
+    "LaMa ONNX": {
+      "MAE": 1.979,
+      "PSNR": 33.507
+    }
+  },
+  {
+    "id": "sub-1050",
+    "mask_pixels": 43028,
+    "telea_cli_s": 0.118,
+    "lama_inference_s": 1.675,
+    "lama_total_s": 1.735
+  },
+  {
+    "id": "wide-1050",
+    "mask_pixels": 82060,
+    "telea_cli_s": 0.13,
+    "lama_inference_s": 1.912,
+    "lama_total_s": 1.99
+  },
+  {
+    "id": "logo-1050",
+    "mask_pixels": 49749,
+    "telea_cli_s": 0.125,
+    "lama_inference_s": 1.904,
+    "lama_total_s": 1.966
+  },
+  {
+    "id": "ref-1050",
+    "mask_pixels": 17522,
+    "telea_cli_s": 0.098,
+    "lama_inference_s": 1.662,
+    "lama_total_s": 1.717,
+    "Telea Rust": {
+      "MAE": 5.526,
+      "PSNR": 23.563
+    },
+    "LaMa ONNX": {
+      "MAE": 4.285,
+      "PSNR": 25.923
+    }
+  }
+]

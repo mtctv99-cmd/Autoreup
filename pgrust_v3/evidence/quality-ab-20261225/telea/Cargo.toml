@@ -1,0 +1,9 @@
+[package]
+name="telea_compare"
+version="0.1.0"
+edition="2021"
+[workspace]
+[dependencies]
+image={ version="0.25", default-features=false, features=["png"] }
+inpaint="=0.1.7"
+ndarray="0.16"
