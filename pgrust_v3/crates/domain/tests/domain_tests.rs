@@ -16,9 +16,9 @@ use domain::{
 
 #[test]
 fn main_pipeline_and_thumbnail_have_independent_ends() {
-    assert_eq!(PIPELINE_STAGES.len(), 12);
+    assert_eq!(PIPELINE_STAGES.len(), 14);
     assert_eq!(PIPELINE_STAGES[0], PipelineStage::JobInit);
-    assert_eq!(PipelineStage::Stt.next(), Some(PipelineStage::Translate));
+    assert_eq!(PipelineStage::Stt.next(), Some(PipelineStage::CleanChunk));
     assert_eq!(
         PipelineStage::FinalConcat.next(),
         Some(PipelineStage::Publish)
@@ -272,7 +272,7 @@ fn task_and_delivery_state_machines_enforce_invariants() {
     assert!(
         validate_delivery_transition(DeliveryState::Submitting, DeliveryState::Unknown).is_ok()
     );
-    // Unknown must be reconciled to Confirmed / RetryWait / Failed — never jump back to Submitting.
+    // Unknown must be reconciled to Confirmed / RetryWait / Failed â€” never jump back to Submitting.
     assert!(
         validate_delivery_transition(DeliveryState::Unknown, DeliveryState::Submitting).is_err()
     );

@@ -46,9 +46,9 @@ pub const ELIGIBLE_COUNTS_SQL: &str = concat!(
 );
 
 pub const BACKLOG_SQL: &str = concat!(
-    "SELECT count(*) FILTER (WHERE t.stage='tts'), count(*) FILTER (WHERE t.stage='overlay_chunk') ",
+    "SELECT count(*) FILTER (WHERE t.stage='tts'), count(*) FILTER (WHERE t.stage IN ('clean_chunk','overlay_chunk')) ",
     eligible_tasks!(),
-    " AND t.stage IN ('tts','overlay_chunk')"
+    " AND t.stage IN ('tts','clean_chunk','overlay_chunk')"
 );
 
 /// FIFO across videos. The score only breaks ties within the same video.
@@ -58,11 +58,11 @@ pub const CLAIM_CANDIDATES_SQL: &str = concat!(
          CASE t.stage
            WHEN 'publish' THEN 1100.0
            WHEN 'final_concat' THEN 1000.0
-           WHEN 'overlay_chunk' THEN 850.0
+           WHEN 'clean_chunk' THEN 850.0 WHEN 'overlay_chunk' THEN 850.0
            WHEN 'tts' THEN 700.0
            WHEN 'translate' THEN 600.0
            WHEN 'stt' THEN 500.0
-           WHEN 'audio_chunk' THEN 400.0
+           WHEN 'separate_audio' THEN 850.0 WHEN 'audio_chunk' THEN 400.0
            WHEN 'watermark' THEN 300.0
            WHEN 'download' THEN 200.0
            WHEN 'metadata' THEN 450.0
@@ -163,7 +163,7 @@ SELECT j.job_id, j.title, j.status, j.is_paused, j.draining, j.priority_boost,
        COALESCE(t.leased_tasks, 0) AS leased_tasks,
        COALESCE(t.done_tasks, 0) AS done_tasks,
        COALESCE(t.failed_tasks, 0) AS failed_tasks,
-       j.thumbnail_state, a.current_stage
+       j.thumbnail_state, j.intake_request->'outputs' AS outputs, a.current_stage
 FROM jobs j
 LEFT JOIN job_activity a USING (job_id)
 LEFT JOIN (

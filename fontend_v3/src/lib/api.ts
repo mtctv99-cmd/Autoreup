@@ -472,12 +472,12 @@ function retryJob(jobId: string, reason?: string): Promise<unknown> {
   });
 }
 
-function retryJobStage(jobId: string, stage: string, itemId: string, chunkIndex?: number, segmentIndex?: number, reason?: string): Promise<unknown> {
+function retryJobStage(jobId: string, stage: string, language?: string, chunkIndex?: number, segmentIndex?: number, reason?: string): Promise<unknown> {
   return v2Request(`/api/v2/jobs/${jobId}/retry`, {
     method: 'POST',
     body: JSON.stringify({
       stage,
-      item_id: itemId,
+      language,
       chunk_index: chunkIndex,
       segment_index: segmentIndex,
       reason,

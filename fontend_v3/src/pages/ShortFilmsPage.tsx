@@ -11,10 +11,12 @@ interface ShortFilmJob {
   status?: string;
   download_state?: string;
   watermark_state?: string;
+  separate_audio_state?: string;
   audio_chunk_state?: string;
   stt_state?: string;
   translate_state?: string;
   tts_state?: string;
+  clean_chunk_state?: string;
   overlay_chunk_state?: string;
   final_concat_state?: string;
   publish_state?: string;
@@ -46,8 +48,8 @@ interface ShortFilmItem {
 
 function computeStage(job: ShortFilmJob): string {
   const stages = [
-    'download_state', 'watermark_state', 'audio_chunk_state', 'stt_state',
-    'translate_state', 'tts_state', 'overlay_chunk_state', 'final_concat_state', 'publish_state',
+    'download_state', 'watermark_state', 'separate_audio_state', 'audio_chunk_state', 'stt_state',
+    'translate_state', 'tts_state', 'clean_chunk_state', 'overlay_chunk_state', 'final_concat_state', 'publish_state',
   ];
   for (const s of stages) {
     const v = (job as any)[s];

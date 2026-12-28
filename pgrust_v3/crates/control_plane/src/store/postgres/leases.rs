@@ -108,7 +108,7 @@ fn parse_opt_bool(v: Option<&Value>) -> Option<bool> {
     }
 }
 
-fn resolve_render_config_for_channel(
+pub(super) fn resolve_render_config_for_channel(
     defaults: Option<&Value>,
     platform: Option<&str>,
     channel_cfg: Option<&Value>,
@@ -159,17 +159,21 @@ impl PgStore {
         job: &sqlx::postgres::PgRow,
         config: &Value,
         language: &str,
+        channel: Option<&Value>,
     ) -> Result<Value, StoreError> {
         let user_rc = config
             .get("settings")
             .and_then(|s| s.get("defaults"))
             .and_then(|d| d.get("render_config"));
-        let channels: Vec<String> = job
-            .try_get::<Option<Value>, _>("target_channels")
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+        let channels: Vec<String> = if let Some(channel) = channel {
+            channel.as_str().map(String::from).into_iter().collect()
+        } else {
+            job.try_get::<Option<Value>, _>("target_channels")
+                .ok()
+                .flatten()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default()
+        };
         if channels.is_empty() {
             return Ok(resolve_render_config_for_channel(user_rc, None, None));
         }
@@ -331,21 +335,33 @@ impl PgStore {
             ));
         }
         let mut stage_names: Vec<_> = req.stages.iter().map(|stage| stage.as_str()).collect();
-        if stage_names.iter().any(|s| matches!(*s, "download" | "job_init")) {
+        if stage_names.iter().any(|s| {
+            matches!(
+                *s,
+                "download" | "job_init" | "clean_chunk" | "separate_audio"
+            )
+        }) {
             let space = self.disk_space().await;
             let low = if let Some(free) = identity.and_then(|id| id.free_disk_mb) {
-                let minimum = identity.and_then(|id| id.min_disk_headroom_mb).unwrap_or(2048);
+                let minimum = identity
+                    .and_then(|id| id.min_disk_headroom_mb)
+                    .unwrap_or(2048);
                 free < minimum || space.0.is_some_and(|f| f < space.1)
             } else {
                 self.low_disk(&req.node_id, space).await?
             };
             if low {
-                stage_names.retain(|s| !matches!(*s, "download" | "job_init"));
+                stage_names.retain(|s| {
+                    !matches!(
+                        *s,
+                        "download" | "job_init" | "clean_chunk" | "separate_audio"
+                    )
+                });
             }
         }
         self.reap_expired_leases().await?;
         let mut tx = self.pool.begin().await.map_err(map_err)?;
-        Self::register_identity(&mut tx,&req,identity).await?;
+        Self::register_identity(&mut tx, &req, identity).await?;
 
         // Serialize admission with global drain so a claim cannot cross its acknowledgement.
         Self::lock_admission(&mut tx).await?;
@@ -591,8 +607,14 @@ impl PgStore {
                                 .filter_map(|item| item["path"].as_str().map(str::to_owned))
                                 .collect::<Vec<_>>();
                             payload["dubbed_artifacts"] = json!(
-                                Self::artifact_refs(&mut tx, &keys, &job_id, "tts", &language)
-                                    .await?
+                                Self::artifact_refs(
+                                    &mut tx,
+                                    &keys,
+                                    &job_id,
+                                    "tts",
+                                    payload["tts_lane"].as_str().unwrap_or(&language)
+                                )
+                                .await?
                             );
                         }
                     }
@@ -600,10 +622,12 @@ impl PgStore {
                         && mode.is_some()
                         && matches!(
                             stage,
-                            PipelineStage::AudioChunk
+                            PipelineStage::SeparateAudio
+                                | PipelineStage::AudioChunk
                                 | PipelineStage::Metadata
                                 | PipelineStage::Watermark
                                 | PipelineStage::Thumbnail
+                                | PipelineStage::CleanChunk
                                 | PipelineStage::OverlayChunk
                                 | PipelineStage::FinalConcat
                         )
@@ -620,10 +644,40 @@ impl PgStore {
                             Self::artifact_refs(&mut tx, &[key], &job_id, "job_init", "").await?
                         );
                     }
+                    if self.artifact_root.is_some() && stage == PipelineStage::OverlayChunk {
+                        if let Some(key) =
+                            payload["clean_artifact_path"].as_str().map(str::to_owned)
+                        {
+                            payload["clean_artifacts"] = json!(
+                                Self::artifact_refs(
+                                    &mut tx,
+                                    &[key],
+                                    &job_id,
+                                    "clean_chunk",
+                                    payload["clean_lane"].as_str().unwrap_or_default()
+                                )
+                                .await?
+                            );
+                        }
+                    }
+                    if self.artifact_root.is_some() && stage == PipelineStage::FinalConcat {
+                        if let Some(key) = payload["accompaniment_artifact_path"]
+                            .as_str()
+                            .map(str::to_owned)
+                        {
+                            payload["accompaniment_artifacts"] = json!(
+                                Self::artifact_refs(&mut tx, &[key], &job_id, "separate_audio", "")
+                                    .await?
+                            );
+                        }
+                    }
                     if self.artifact_root.is_some() && stage == PipelineStage::JobInit {
-                        if let Some(key) = payload["source_artifact_path"].as_str().map(str::to_owned) {
+                        if let Some(key) =
+                            payload["source_artifact_path"].as_str().map(str::to_owned)
+                        {
                             payload["source_artifacts"] = json!(
-                                Self::artifact_refs(&mut tx, &[key], &job_id, "download", "").await?
+                                Self::artifact_refs(&mut tx, &[key], &job_id, "download", "")
+                                    .await?
                             );
                         }
                     }
@@ -646,6 +700,19 @@ impl PgStore {
                     }
                     if matches!(
                         stage,
+                        PipelineStage::CleanChunk
+                            | PipelineStage::OverlayChunk
+                            | PipelineStage::FinalConcat
+                            | PipelineStage::Watermark
+                    ) && payload.get("channel_config").is_some()
+                    {
+                        payload["render_config"] = resolve_render_config_for_channel(
+                            payload["config"].pointer("/settings/defaults/render_config"),
+                            payload["channel_config"]["platform"].as_str(),
+                            payload.get("channel_config"),
+                        );
+                    } else if matches!(
+                        stage,
                         PipelineStage::Watermark
                             | PipelineStage::OverlayChunk
                             | PipelineStage::FinalConcat
@@ -655,6 +722,7 @@ impl PgStore {
                             job,
                             &payload["config"],
                             &language,
+                            payload.get("channel_id"),
                         )
                         .await?;
                     }

@@ -89,7 +89,27 @@ pub fn downstream_stages_for_rollback(target_stage: PipelineStage) -> Vec<Pipeli
         .iter()
         .copied()
         .filter(|s| {
-            if *s == PipelineStage::Thumbnail {
+            if target_stage == PipelineStage::SeparateAudio {
+                matches!(
+                    s,
+                    PipelineStage::SeparateAudio
+                        | PipelineStage::FinalConcat
+                        | PipelineStage::Publish
+                )
+            } else if *s == PipelineStage::SeparateAudio {
+                matches!(
+                    target_stage,
+                    PipelineStage::JobInit | PipelineStage::Download
+                )
+            } else if target_stage == PipelineStage::CleanChunk {
+                matches!(
+                    s,
+                    PipelineStage::CleanChunk
+                        | PipelineStage::OverlayChunk
+                        | PipelineStage::FinalConcat
+                        | PipelineStage::Publish
+                )
+            } else if *s == PipelineStage::Thumbnail {
                 matches!(
                     target_stage,
                     PipelineStage::JobInit | PipelineStage::Thumbnail

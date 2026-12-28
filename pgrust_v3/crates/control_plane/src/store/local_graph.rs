@@ -6,9 +6,129 @@ use uuid::Uuid;
 use super::StoreError;
 use crate::{CommitRequest, CreateJobRequest, EnqueueTaskRequest, RollbackRequest, WorkflowMode};
 use PipelineStage::{
-    AudioChunk, Download, FinalConcat, JobInit, Metadata, OverlayChunk, Stt, Thumbnail, Translate,
-    Tts, Watermark,
+    AudioChunk, CleanChunk, Download, FinalConcat, JobInit, Metadata, OverlayChunk, SeparateAudio,
+    Stt, Thumbnail, Translate, Tts, Watermark,
 };
+
+/// Immutable output ownership. No profile credentials belong in the job snapshot.
+#[derive(Clone, serde::Serialize, Deserialize, Debug)]
+pub(super) struct ChannelOutput {
+    pub lane: String,
+    pub channel_id: Option<String>,
+    pub target_language: String,
+    pub tts_lane: String,
+    pub voice_id: Option<String>,
+    pub separate_vocals: bool,
+    #[serde(default)]
+    pub shared_separation: bool,
+    #[serde(default)]
+    pub skip_cleanup: bool,
+    pub clean_lane: String,
+    pub channel_config: Value,
+}
+
+pub(super) fn plan_outputs(
+    langs: &[String],
+    profiles: &[(String, Value)],
+    resolve: impl Fn(&Value) -> Value,
+    voice: Option<&str>,
+) -> Vec<ChannelOutput> {
+    let mut outputs: Vec<ChannelOutput> = Vec::new();
+    let mut selected: Vec<_> = profiles
+        .iter()
+        .map(|(id, cfg)| {
+            let lang = cfg["language"]
+                .as_str()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let lang = if langs.contains(&lang) {
+                lang
+            } else {
+                langs[0].clone()
+            };
+            (Some(id.clone()), cfg.clone(), lang)
+        })
+        .collect();
+    for lang in langs {
+        if !selected.iter().any(|(_, _, l)| l == lang) {
+            selected.push((None, json!({}), lang.clone()));
+        }
+    }
+    for (channel_id, cfg, target_language) in selected {
+        let mut lane = target_language.clone();
+        let mut n = 2;
+        while outputs.iter().any(|o| o.lane == lane)
+            || (lane != target_language && langs.contains(&lane))
+        {
+            lane = format!("{target_language}--c{n}");
+            n += 1;
+        }
+        let voice_id = voice
+            .or_else(|| cfg["voice_id"].as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned);
+        let tts_lane = outputs
+            .iter()
+            .find(|o| o.target_language == target_language && o.voice_id == voice_id)
+            .map(|o| o.lane.clone())
+            .unwrap_or_else(|| lane.clone());
+        let mut channel_config = json!({});
+        let resolved = resolve(&cfg);
+        let cleanup_keys = [
+            "remove_sub",
+            "remove_watermark",
+            "inpaint_engine",
+            "inpaint_regions",
+        ];
+        for key in cleanup_keys {
+            if let Some(v) = resolved.get(key) {
+                channel_config[key] = v.clone();
+            }
+        }
+        if channel_config["inpaint_engine"].is_null() {
+            channel_config["inpaint_engine"] = json!("auto");
+        }
+        let clean_lane = outputs
+            .iter()
+            .find(|o| {
+                cleanup_keys
+                    .iter()
+                    .all(|k| o.channel_config[*k] == channel_config[*k])
+            })
+            .map(|o| o.clean_lane.clone())
+            .unwrap_or_else(|| {
+                if outputs.is_empty() {
+                    String::new()
+                } else {
+                    lane.clone()
+                }
+            });
+        let skip_cleanup = (resolved["remove_sub"] == false
+            && resolved["remove_watermark"] == false)
+            || resolved["inpaint_engine"] == "skip";
+        for key in ["zoom", "flip", "final_speed", "platform"] {
+            if let Some(v) = cfg.get(key) {
+                channel_config[key] = v.clone();
+            }
+        }
+        let separate_vocals = cfg["separate_vocals"].as_bool().unwrap_or(false);
+        outputs.push(ChannelOutput {
+            lane,
+            channel_id,
+            target_language,
+            tts_lane,
+            voice_id,
+            separate_vocals,
+            shared_separation: separate_vocals,
+            skip_cleanup,
+            clean_lane,
+            channel_config,
+        });
+    }
+    outputs
+}
 
 pub(super) struct Graph<'a> {
     pub job: &'a str,
@@ -18,6 +138,7 @@ pub(super) struct Graph<'a> {
     pub chunks: u32,
     pub auto_chunks: bool,
     pub lanes: &'a [String],
+    pub outputs: &'a [ChannelOutput],
     pub mode: Option<WorkflowMode>,
     pub voice_id: Option<&'a str>,
     pub intro_trim_seconds: f64,
@@ -73,6 +194,14 @@ enum Output<'a> {
         path: &'a str,
         size_bytes: u64,
     },
+    SeparatedAudio {
+        path: &'a str,
+        size_bytes: u64,
+        #[serde(default, rename = "duration_ms")]
+        _duration_ms: Option<u64>,
+        #[serde(default, rename = "separation")]
+        _separation: Option<Value>,
+    },
     DubbedAudio {
         path: &'a str,
         size_bytes: u64,
@@ -86,13 +215,28 @@ enum Output<'a> {
         segments: Vec<Segment<'a>>,
     },
     NoSpeech {},
+    CleanedChunk {
+        path: &'a str,
+        #[serde(default, rename = "cleanup")]
+        _cleanup: Option<serde_json::Map<String, Value>>,
+        #[serde(default, rename = "duration_ms")]
+        _duration_ms: Option<u64>,
+        #[serde(default, rename = "size_bytes")]
+        _size_bytes: Option<u64>,
+    },
     RenderedChunk {
         path: &'a str,
+        #[serde(default, rename = "duration_ms")]
+        _duration_ms: Option<u64>,
+        #[serde(default, rename = "size_bytes")]
+        _size_bytes: Option<u64>,
         // Optional diagnostic report emitted by the real renderer. Never a storage key.
         #[serde(default, rename = "cleanup")]
         _cleanup: Option<serde_json::Map<String, Value>>,
     },
     Finalized {
+        #[serde(default, rename = "qa")]
+        _qa: Option<serde_json::Map<String, Value>>,
         path: &'a str,
         #[serde(default)]
         full_series_path: Option<&'a str>,
@@ -112,9 +256,9 @@ pub(super) fn output_path(
     let ext = match stage {
         Download => "mp4",
         JobInit if mode.is_some() => "mp4",
-        AudioChunk | Tts => "wav",
+        SeparateAudio | AudioChunk | Tts => "wav",
         Thumbnail => "jpg",
-        OverlayChunk | FinalConcat => "mp4",
+        CleanChunk | OverlayChunk | FinalConcat => "mp4",
         _ => return None,
     };
     Some(format!("attempts/{task}/{revision}/{attempt}/output.{ext}"))
@@ -158,14 +302,23 @@ pub(super) fn validate_output(
             }),
         ) => {
             real && match boundaries_ms {
-                Some(bounds) => payload["auto_chunks"] == true
-                    && domain::chunking::valid_automatic_boundaries(duration_ms, &bounds),
-                None => payload["auto_chunks"] != true
-                    && (u64::from(num_chunks)..=86_400_000).contains(&duration_ms),
-            }
-                && (1..=8 * 1024_u64.pow(3)).contains(&size_bytes)
+                Some(bounds) => {
+                    payload["auto_chunks"] == true
+                        && domain::chunking::valid_automatic_boundaries(duration_ms, &bounds)
+                }
+                None => {
+                    payload["auto_chunks"] != true
+                        && (u64::from(num_chunks)..=86_400_000).contains(&duration_ms)
+                }
+            } && (1..=8 * 1024_u64.pow(3)).contains(&size_bytes)
                 && expected.as_deref() == Some(path)
         }
+        (
+            SeparateAudio,
+            Ok(Output::SeparatedAudio {
+                path, size_bytes, ..
+            }),
+        ) => real && size_bytes > 0 && expected.as_deref() == Some(path),
         (AudioChunk, Ok(Output::AudioChunk { path, size_bytes })) => {
             real && size_bytes > 0 && expected.as_deref() == Some(path)
         }
@@ -218,15 +371,21 @@ pub(super) fn validate_output(
             }
         }
         (Thumbnail, Ok(Output::Thumbnail { path })) => real && expected.as_deref() == Some(path),
-        (OverlayChunk, Ok(Output::RenderedChunk { path, .. })) => expected.as_deref() == Some(path),
-        (FinalConcat, Ok(Output::Finalized {
-            path,
-            full_series_path,
-        })) => {
+        (CleanChunk, Ok(Output::CleanedChunk { path, .. }))
+        | (OverlayChunk, Ok(Output::RenderedChunk { path, .. })) => {
             expected.as_deref() == Some(path)
-                && full_series_path.is_none_or(|series| {
-                    domain::validate_relative_storage_key(series).is_ok()
-                })
+        }
+        (
+            FinalConcat,
+            Ok(Output::Finalized {
+                path,
+                full_series_path,
+                ..
+            }),
+        ) => {
+            expected.as_deref() == Some(path)
+                && full_series_path
+                    .is_none_or(|series| domain::validate_relative_storage_key(series).is_ok())
         }
         _ => false,
     };
@@ -244,6 +403,14 @@ pub(super) fn matches_intake(stored: Option<&Value>, incoming: Option<&Value>) -
     let (Some(stored), Some(incoming)) = (stored, incoming) else {
         return false;
     };
+    let mut a = stored.clone();
+    let mut b = incoming.clone();
+    for v in [&mut a, &mut b] {
+        if let Some(obj) = v.as_object_mut() {
+            obj.remove("outputs");
+        }
+    }
+    let (stored, incoming) = (&a, &b);
     if stored["num_chunks"] == 1 && incoming["num_chunks"] == 0 {
         let mut old_default = incoming.clone();
         old_default["num_chunks"] = json!(1);
@@ -344,13 +511,48 @@ impl Task {
 }
 
 impl Graph<'_> {
+    fn output(&self, lane: &str) -> Option<&ChannelOutput> {
+        self.outputs.iter().find(|o| o.lane == lane)
+    }
     fn task(
         &self,
         stage: PipelineStage,
         lane: &str,
         chunk_index: Option<i32>,
-        payload: Value,
+        mut payload: Value,
     ) -> EnqueueTaskRequest {
+        if stage == Watermark {
+            if let Some(o) = self
+                .outputs
+                .iter()
+                .find(|o| !o.skip_cleanup)
+                .or(self.outputs.first())
+            {
+                payload["channel_config"] = o.channel_config.clone();
+            }
+        }
+        if matches!(stage, CleanChunk | Tts | OverlayChunk | FinalConcat) {
+            if let Some(o) = self.outputs.iter().find(|o| {
+                if stage == CleanChunk {
+                    o.clean_lane == lane
+                } else {
+                    o.lane == lane
+                }
+            }) {
+                payload["target_language"] = json!(o.target_language);
+                payload["channel_id"] = json!(o.channel_id);
+                payload["channel_config"] = o.channel_config.clone();
+                payload["clean_lane"] = json!(o.clean_lane);
+                payload["tts_lane"] = json!(o.tts_lane);
+                payload["separate_vocals"] =
+                    json!(o.separate_vocals && self.mode != Some(WorkflowMode::OriginalVocals));
+                if stage == Tts {
+                    if let Some(v) = &o.voice_id {
+                        payload["voice_id"] = json!(v);
+                    }
+                }
+            }
+        }
         EnqueueTaskRequest {
             job_id: self.job.into(),
             stage,
@@ -476,6 +678,9 @@ impl Graph<'_> {
     }
 
     fn watermark(&self, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
+        if !self.outputs.is_empty() && self.outputs.iter().all(|o| o.skip_cleanup) {
+            return None;
+        }
         Some(self.task(
             Watermark,
             "",
@@ -530,7 +735,11 @@ impl Graph<'_> {
         for c in start..chunk {
             if let Some(out) = tasks
                 .iter()
-                .find(|t| t.stage == Translate && t.lane == lane && t.chunk == Some(c))
+                .find(|t| {
+                    t.stage == Translate
+                        && t.lane == self.output(lane).map_or(lane, |o| &o.target_language)
+                        && t.chunk == Some(c)
+                })
                 .and_then(|t| t.output.as_ref())
             {
                 if let Ok(Output::Translated { segments }) = Output::deserialize(out) {
@@ -585,12 +794,16 @@ impl Graph<'_> {
         let (start, end) = self.window_from_probe(tasks, chunk)?;
         let transcript = tasks
             .iter()
-            .find(|t| t.stage == Translate && t.lane == lane && t.chunk == Some(chunk))?
+            .find(|t| {
+                t.stage == Translate
+                    && t.lane == self.output(lane).map_or(lane, |o| &o.target_language)
+                    && t.chunk == Some(chunk)
+            })?
             .output
             .as_ref()?;
         let mut payload = json!({"transcript":transcript, "workflow_mode":self.mode,
             "start_ms":start,"end_ms":end});
-        if lane == "vi" || self.lanes.len() == 1 {
+        if self.outputs.is_empty() && (lane == "vi" || self.lanes.len() == 1) {
             if let Some(voice_id) = self.voice_id.map(str::trim).filter(|v| !v.is_empty()) {
                 payload["voice_id"] = json!(voice_id);
             }
@@ -599,7 +812,16 @@ impl Graph<'_> {
     }
 
     fn render(&self, lane: &str, chunk: i32, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
-        if self.mode == Some(WorkflowMode::TtsDubbed) {
+        self.video(OverlayChunk, lane, chunk, tasks)
+    }
+    fn video(
+        &self,
+        kind: PipelineStage,
+        lane: &str,
+        chunk: i32,
+        tasks: &[Task],
+    ) -> Option<EnqueueTaskRequest> {
+        if self.outputs.is_empty() && self.mode == Some(WorkflowMode::TtsDubbed) {
             tasks
                 .iter()
                 .find(|t| t.stage == Tts && t.lane == lane && t.chunk == Some(chunk))?
@@ -608,15 +830,34 @@ impl Graph<'_> {
         }
         let mut payload = self.source_payload();
         if self.mode.is_some() {
-            let watermark = tasks
-                .iter()
-                .find(|t| t.stage == Watermark)?
-                .output
-                .as_ref()?;
+            let watermark =
+                if kind == OverlayChunk && self.output(lane).is_some_and(|o| o.skip_cleanup) {
+                    &Value::Null
+                } else {
+                    tasks
+                        .iter()
+                        .find(|t| t.stage == Watermark)?
+                        .output
+                        .as_ref()?
+                };
             let (_, source) = self.probe(tasks)?;
             let (start, end) = self.window_from_probe(tasks, chunk)?;
             payload["source_artifact_path"] = json!(source);
-            let (stage, owner) = self.caption_source(lane);
+            let (stage, owner) = if kind == CleanChunk {
+                (Stt, "")
+            } else if let Some(o) = self.output(lane) {
+                if !o.skip_cleanup {
+                    payload["clean_artifact_path"] = json!(tasks
+                        .iter()
+                        .find(|t| t.stage == CleanChunk
+                            && t.lane == o.clean_lane
+                            && t.chunk == Some(chunk))?
+                        .path()?);
+                }
+                self.caption_source(&o.target_language)
+            } else {
+                self.caption_source(lane)
+            };
             let transcript = tasks
                 .iter()
                 .find(|t| t.stage == stage && t.lane == owner && t.chunk == Some(chunk))?
@@ -634,7 +875,7 @@ impl Graph<'_> {
             }
             payload["watermark_engine"] = json!("auto");
         }
-        Some(self.task(OverlayChunk, lane, Some(chunk), payload))
+        Some(self.task(kind, lane, Some(chunk), payload))
     }
 
     fn ordered<'a, T>(
@@ -653,20 +894,46 @@ impl Graph<'_> {
         slots.into_iter().collect()
     }
 
+    fn separation(&self, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
+        if self.mode == Some(WorkflowMode::OriginalVocals)
+            || !self.outputs.iter().any(|o| o.shared_separation)
+        {
+            return None;
+        }
+        Some(self.task(SeparateAudio,"",None,json!({"source_artifact_path":self.probe(tasks)?.1,"workflow_mode":self.mode,"separate_vocals":true})))
+    }
+
     fn final_task(&self, lane: &str, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
         let inputs = self.ordered(OverlayChunk, lane, tasks, Task::path)?;
         let payload = if let Some(mode) = self.mode {
-            let (stage, owner) = self.caption_source(lane);
+            let (stage, owner) =
+                self.caption_source(self.output(lane).map_or(lane, |o| &o.target_language));
             let transcripts = self.ordered(stage, owner, tasks, |task| task.output.as_ref())?;
             let mut payload = json!({"inputs": inputs, "workflow_mode": mode,
                 "source_artifact_path": self.probe(tasks)?.1, "transcripts": transcripts,
                 "download_speed": self.download_speed(tasks)});
-            if let Some(bounds) = tasks.iter().find(|t| t.stage == JobInit)?.output.as_ref()?.get("boundaries_ms") {
+            if mode != WorkflowMode::OriginalVocals
+                && self.output(lane).is_some_and(|o| o.shared_separation)
+            {
+                payload["accompaniment_artifact_path"] =
+                    json!(tasks.iter().find(|t| t.stage == SeparateAudio)?.path()?);
+            }
+            if let Some(bounds) = tasks
+                .iter()
+                .find(|t| t.stage == JobInit)?
+                .output
+                .as_ref()?
+                .get("boundaries_ms")
+            {
                 payload["boundaries_ms"] = bounds.clone();
             }
             if mode == WorkflowMode::TtsDubbed {
-                payload["dubbed_audio"] =
-                    json!(self.ordered(Tts, lane, tasks, |task| task.output.as_ref())?);
+                payload["dubbed_audio"] = json!(self.ordered(
+                    Tts,
+                    self.output(lane).map_or(lane, |o| &o.tts_lane),
+                    tasks,
+                    |task| task.output.as_ref()
+                )?);
             }
             payload
         } else {
@@ -682,6 +949,70 @@ impl Graph<'_> {
         chunk: Option<i32>,
         tasks: &[Task],
     ) -> Vec<EnqueueTaskRequest> {
+        if !self.outputs.is_empty()
+            && matches!(
+                stage,
+                SeparateAudio | Stt | Watermark | Translate | CleanChunk | Tts | OverlayChunk
+            )
+        {
+            let mut next = Vec::new();
+            let mut emit = |candidate: Option<EnqueueTaskRequest>| {
+                if let Some(q) = candidate {
+                    if !tasks.iter().any(|t| {
+                        t.stage == q.stage && t.lane == q.language && t.chunk == q.chunk_index
+                    }) {
+                        next.push(q);
+                    }
+                }
+            };
+            if matches!(stage, SeparateAudio | Tts | OverlayChunk) {
+                for o in self.outputs {
+                    if (stage == SeparateAudio && o.shared_separation)
+                        || (stage == Tts && o.tts_lane == lane)
+                        || (stage == OverlayChunk && o.lane == lane)
+                    {
+                        emit(self.final_task(&o.lane, tasks));
+                    }
+                }
+            } else {
+                let range = if stage == Watermark {
+                    0..self.chunks as i32
+                } else if let Some(i) = chunk {
+                    i..i + 1
+                } else {
+                    return next;
+                };
+                for i in range {
+                    for (index, o) in self.outputs.iter().enumerate() {
+                        if !o.skip_cleanup
+                            && matches!(stage, Stt | Watermark)
+                            && !self.outputs[..index]
+                                .iter()
+                                .any(|other| other.clean_lane == o.clean_lane)
+                        {
+                            emit(self.video(CleanChunk, &o.clean_lane, i, tasks));
+                        }
+                        if stage == Stt && self.uses_translation() && o.target_language == o.lane {
+                            emit(self.translate(&o.target_language, i, tasks));
+                        }
+                        if stage == Translate
+                            && o.target_language == lane
+                            && self.mode == Some(WorkflowMode::TtsDubbed)
+                            && o.tts_lane == o.lane
+                        {
+                            emit(self.tts(&o.lane, i, tasks));
+                        }
+                        if (o.skip_cleanup && stage == Stt)
+                            || (stage == Translate && o.target_language == lane)
+                            || (stage == CleanChunk && o.clean_lane == lane)
+                        {
+                            emit(self.render(&o.lane, i, tasks));
+                        }
+                    }
+                }
+            }
+            return next;
+        }
         match stage {
             Download => {
                 let Some(downloaded) = tasks
@@ -714,6 +1045,7 @@ impl Graph<'_> {
                         ))
                     })
                     .collect();
+                out.extend(self.separation(tasks));
                 out.extend(self.metadata(tasks));
                 out.extend(self.watermark(tasks));
                 out
@@ -790,12 +1122,41 @@ impl Graph<'_> {
             if req.stage == JobInit && req.language.is_empty() {
                 return Ok(vec![self.root()]);
             }
+            if req.stage == Watermark && req.language.is_empty() && !self.outputs.is_empty() {
+                return Ok(self.watermark(tasks).into_iter().collect());
+            }
+            if req.stage == SeparateAudio && req.language.is_empty() {
+                return Ok(self.separation(tasks).into_iter().collect());
+            }
             if req.stage == Thumbnail && req.language.is_empty() {
                 if let Some(task) = self.thumbnail(tasks) {
                     return Ok(vec![task]);
                 }
             }
-            if self.lanes.contains(&req.language) {
+            if req.stage == CleanChunk && req.language.is_empty() && !self.outputs.is_empty() {
+                let groups: std::collections::BTreeSet<_> = self
+                    .outputs
+                    .iter()
+                    .filter(|o| !o.skip_cleanup)
+                    .map(|o| &o.clean_lane)
+                    .collect();
+                if let Some(tasks) = groups
+                    .into_iter()
+                    .flat_map(|key| {
+                        (0..self.chunks as i32).map(move |i| self.video(CleanChunk, key, i, tasks))
+                    })
+                    .collect::<Option<Vec<_>>>()
+                {
+                    return Ok(tasks);
+                }
+            }
+            if self.lanes.contains(&req.language)
+                && self.output(&req.language).is_none_or(|o| match req.stage {
+                    Tts => o.tts_lane == o.lane,
+                    Translate => o.target_language == o.lane,
+                    _ => true,
+                })
+            {
                 if req.stage == Tts && self.mode == Some(WorkflowMode::TtsDubbed) {
                     if let Some(restart) = (0..self.chunks as i32)
                         .map(|chunk| self.tts(&req.language, chunk, tasks))
@@ -847,10 +1208,20 @@ impl Graph<'_> {
             .and_then(Task::path)
         {
             ("ready_local", Some(path))
-        } else if tasks
-            .iter()
-            .any(|t| t.stage != Thumbnail && t.failed && (t.lane.is_empty() || t.lane == lane))
-        {
+        } else if tasks.iter().any(|t| {
+            t.stage != Thumbnail
+                && t.failed
+                && self
+                    .output(lane)
+                    .map_or(t.lane.is_empty() || t.lane == lane, |o| match t.stage {
+                        SeparateAudio => o.shared_separation,
+                        Watermark => !o.skip_cleanup,
+                        CleanChunk => !o.skip_cleanup && t.lane == o.clean_lane,
+                        Tts => t.lane == o.tts_lane,
+                        Translate => t.lane == o.target_language,
+                        _ => t.lane.is_empty() || t.lane == lane,
+                    })
+        }) {
             ("failed", None)
         } else {
             ("pending", None)
@@ -915,6 +1286,124 @@ mod tests {
     }
 
     #[test]
+    fn output_groups_keep_explicit_language_keys_and_do_not_capture_private_settings() {
+        let langs = vec!["vi".to_string(), "vi--c2".to_string()];
+        let profiles = vec![
+            (
+                "a".into(),
+                json!({"language":"vi","cookies":"private","zoom":1.1}),
+            ),
+            ("b".into(), json!({"language":"vi","zoom":1.3})),
+        ];
+        let outputs = plan_outputs(&langs, &profiles, Clone::clone, None);
+        assert_eq!(outputs[1].lane, "vi--c3");
+        assert_eq!(outputs[2].lane, "vi--c2");
+        assert_eq!(outputs[1].tts_lane, "vi");
+        assert_eq!(outputs[2].clean_lane, "");
+        assert_eq!(
+            outputs[0].channel_config,
+            json!({"zoom":1.1,"inpaint_engine":"auto"})
+        );
+        assert_eq!(
+            plan_outputs(&langs[..1], &[], Clone::clone, None)[0].lane,
+            "vi"
+        );
+    }
+
+    #[test]
+    fn separation_failure_only_blocks_consumers_and_disabled_cleanup_skips_intermediate() {
+        let langs = vec!["vi".to_string()];
+        let profiles = vec![
+            (
+                "a".into(),
+                json!({"remove_sub":false,"remove_watermark":false}),
+            ),
+            ("b".into(), json!({"separate_vocals":true})),
+            (
+                "c".into(),
+                json!({"separate_vocals":true,"remove_sub":true,"remove_watermark":true}),
+            ),
+        ];
+        let outputs = plan_outputs(
+            &langs,
+            &profiles,
+            |cfg| json!({"remove_sub":cfg["remove_sub"].as_bool().unwrap_or(true),"remove_watermark":cfg["remove_watermark"].as_bool().unwrap_or(true)}),
+            None,
+        );
+        assert_eq!(outputs[1].clean_lane, outputs[2].clean_lane);
+        let lanes: Vec<_> = outputs.iter().map(|o| o.lane.clone()).collect();
+        let graph = Graph {
+            job: "j",
+            source: "video.mp4",
+            title: "title",
+            source_language: "zh",
+            chunks: 1,
+            auto_chunks: false,
+            lanes: &lanes,
+            outputs: &outputs,
+            mode: Some(WorkflowMode::SubtitleOnly),
+            voice_id: None,
+            intro_trim_seconds: 0.0,
+        };
+        let task = |stage, chunk, output: Option<Value>| Task {
+            stage,
+            chunk,
+            output: output.clone(),
+            lane: String::new(),
+            failed: output.is_none(),
+        };
+        let mut tasks = [
+            task(
+                JobInit,
+                None,
+                Some(
+                    json!({"kind":"source_probed","path":"video.mp4","duration_ms":1000,"size_bytes":42}),
+                ),
+            ),
+            task(
+                Watermark,
+                None,
+                Some(json!({"kind":"watermark_plan","regions":[]})),
+            ),
+            task(
+                Stt,
+                Some(0),
+                Some(json!({"kind":"transcribed","segments":[]})),
+            ),
+            task(SeparateAudio, None, None),
+        ];
+        assert_eq!(graph.lane_result("vi", &tasks).0, "pending");
+        for l in &lanes[1..] {
+            assert_eq!(graph.lane_result(l, &tasks).0, "failed");
+        }
+        let next = graph.successors(Stt, "", Some(0), &tasks);
+        assert_eq!(next.iter().filter(|t| t.stage == CleanChunk).count(), 1);
+        let direct = next.iter().find(|t| t.stage == OverlayChunk).unwrap();
+        assert_eq!(direct.language, "vi");
+        assert!(direct.payload.get("clean_artifact_path").is_none());
+        tasks[1] = task(Watermark, None, None);
+        assert_eq!(graph.lane_result("vi", &tasks).0, "pending");
+        let next = graph.successors(Stt, "", Some(0), &tasks);
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].stage, OverlayChunk);
+        assert_eq!(next[0].language, "vi");
+        assert!(Graph {
+            outputs: &outputs[..1],
+            lanes: &lanes[..1],
+            ..graph
+        }
+        .successors(JobInit, "", None, &tasks)
+        .iter()
+        .all(|t| t.stage != Watermark && t.stage != SeparateAudio));
+        assert!(Graph {
+            mode: Some(WorkflowMode::OriginalVocals),
+            ..graph
+        }
+        .separation(&tasks)
+        .is_none());
+    }
+
+    #[test]
     fn remote_intake_is_policy_checked_and_root_is_download() {
         assert!(validate_intake(&req(
             "https://www.bilibili.com/video/BV1xx411c7mD",
@@ -944,6 +1433,7 @@ mod tests {
             chunks: 1,
             auto_chunks: false,
             lanes: &lanes,
+            outputs: &[],
             mode: Some(WorkflowMode::SubtitleOnly),
             voice_id: None,
             intro_trim_seconds: 0.0,
@@ -986,6 +1476,7 @@ mod tests {
             chunks: 1,
             auto_chunks: false,
             lanes: &lanes,
+            outputs: &[],
             mode: Some(WorkflowMode::SubtitleOnly),
             voice_id: None,
             intro_trim_seconds: 0.0,
@@ -1071,6 +1562,7 @@ mod tests {
             chunks: 2,
             auto_chunks: false,
             lanes: &lanes,
+            outputs: &[],
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: None,
             intro_trim_seconds: 0.0,
@@ -1170,6 +1662,7 @@ mod tests {
             chunks: 1,
             auto_chunks: false,
             lanes: &lanes,
+            outputs: &[],
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: Some("job-voice"),
             intro_trim_seconds: 0.0,
@@ -1194,6 +1687,7 @@ mod tests {
             chunks: 1,
             auto_chunks: false,
             lanes: &single,
+            outputs: &[],
             mode: Some(WorkflowMode::TtsDubbed),
             voice_id: Some("job-voice"),
             intro_trim_seconds: 0.0,

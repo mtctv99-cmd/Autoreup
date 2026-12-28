@@ -53,6 +53,8 @@ impl CommandUploadAdapter {
         });
         let mut child = Command::new(&self.program)
             .args(&self.args)
+            // upload_worker constructs this adapter only for explicit --live.
+            .env("PGRUST_SEVER_WORKER_LIVE", "1")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

@@ -15,10 +15,11 @@ pub fn stage_base_weight(stage: PipelineStage) -> f64 {
     match stage {
         PipelineStage::Publish => 1_100.0,
         PipelineStage::FinalConcat => 1_000.0,
-        PipelineStage::OverlayChunk => 850.0,
+        PipelineStage::CleanChunk | PipelineStage::OverlayChunk => 850.0,
         PipelineStage::Tts => 700.0,
         PipelineStage::Translate => 600.0,
         PipelineStage::Stt => 500.0,
+        PipelineStage::SeparateAudio => 850.0,
         PipelineStage::AudioChunk => 400.0,
         PipelineStage::Watermark => 300.0,
         PipelineStage::Download => 200.0,

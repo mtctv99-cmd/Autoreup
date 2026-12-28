@@ -3,7 +3,7 @@ import { getSchedulerStatus, setSchedulerScale, type SchedulerStatus } from "../
 import { Button } from "../../components/ui";
 
 const field = "rounded border border-border bg-surface px-2 py-1.5 text-sm";
-const roles = ["mixed", "cpu", "gpu", "download", "stt", "translate", "tts", "render", "job_init", "audio_chunk", "metadata", "watermark", "thumbnail", "overlay_chunk", "final_concat"];
+const roles = ["mixed", "cpu", "gpu", "download", "stt", "translate", "tts", "render", "job_init", "separate_audio", "audio_chunk", "metadata", "watermark", "thumbnail", "clean_chunk", "overlay_chunk", "final_concat"];
 const label = (n: number) => n < 0 ? "Auto" : String(n);
 
 export function SchedulerPanel() {

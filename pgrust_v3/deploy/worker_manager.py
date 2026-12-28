@@ -16,7 +16,8 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 BASE = Path(__file__).resolve().parents[1]
 MEDIA = 'job_init metadata watermark audio_chunk stt translate tts overlay_chunk final_concat thumbnail'.split()
-ROLES = {stage: [stage] for stage in MEDIA + ['download']}
+ROLES = {stage: [stage] for stage in MEDIA + ['download', 'clean_chunk']}
+ROLES["clean_chunk"].append("separate_audio")
 ROLES.update(mixed=MEDIA, render=['overlay_chunk', 'final_concat'],
              cpu='job_init metadata audio_chunk translate tts thumbnail'.split(),
              gpu='watermark stt overlay_chunk final_concat'.split())
@@ -24,8 +25,17 @@ DEFAULT = {'mixed': [1, 2, 4], 'download': [1, 1, 2]}
 POLL = 15
 
 
-def pools(raw):
-    config = json.loads(raw) if raw else DEFAULT
+def lama_devices(env):
+    raw = env.get('PGRUST_LAMA_DEVICES') or env.get('PGRUST_LAMA_DEVICE') or '0'
+    devices = [value.strip() for value in raw.split(',')]
+    if (any(not re.fullmatch(r'0|[1-9][0-9]{0,2}', value) for value in devices)
+            or len(set(devices)) != len(devices)):
+        raise ValueError('LaMa device indices must be unique nonnegative integers')
+    return devices
+
+
+def pools(raw, slots=1):
+    config = json.loads(raw) if raw else DEFAULT.copy()
     if not isinstance(config, dict) or not config:
         raise ValueError('expected a non-empty PGRUST_POOLS object')
     for name, counts in config.items():
@@ -33,6 +43,14 @@ def pools(raw):
                 or any(type(n) is not int for n in counts)
                 or not 0 <= counts[0] <= counts[1] <= counts[2] <= 64):
             raise ValueError('each pool requires a known role and [minimum, initial, maximum]')
+    # Preserve coverage for nodes configured before clean_chunk was split out.
+    legacy = [config[r] for r in ('mixed', 'gpu') if r in config and config[r][2]]
+    if legacy:
+        minimum = int(any(bounds[0] for bounds in legacy))
+        initial = slots if any(bounds[1] for bounds in legacy) else 0
+        config.setdefault('clean_chunk', [minimum, initial, slots])
+    if config.get('clean_chunk', [0, 0, 0])[2] > slots:
+        raise ValueError('configure one distinct LaMa device for each clean_chunk slot')
     if sum(x[2] for x in config.values()) > 64:
         raise ValueError('maximum exceeds 64 workers on one host')
     return config
@@ -67,7 +85,7 @@ def validate(env):
             raise ValueError('wrong shared artifact mount')
     if env.get('PGRUST_AUTOSCALE', '0') not in ('0', '1'):
         raise ValueError('PGRUST_AUTOSCALE must be 0 or 1')
-    config = pools(env.get('PGRUST_POOLS'))
+    config = pools(env.get('PGRUST_POOLS'), len(lama_devices(env)))
     if env.get('PGRUST_AUTOSCALE') == '1' and not any(bounds[0] for bounds in config.values()):
         raise ValueError('autoscale requires at least one always-on worker for telemetry')
     return node, config
@@ -91,7 +109,7 @@ def status(env):
     return data
 
 
-def resources(env, role, host):
+def resources(env, role, host, slot=0):
     """Fail closed for automatic growth when host telemetry is missing."""
     try:
         if not host or not host['online'] or host['free_disk_mb'] <= host['min_disk_headroom_mb']:
@@ -107,11 +125,14 @@ def resources(env, role, host):
             return False
         stages = ROLES[role]
         gpu = (role == 'gpu' or ('stt' in stages and env.get('PGRUST_STT_PROVIDER') == 'cuda')
-               or ('overlay_chunk' in stages and ('nvenc' in env.get('PGRUST_VIDEO_ENCODER', '')
-                                                 or env.get('PGRUST_LAMA_GPU') == '1')))
+               or ('overlay_chunk' in stages and 'nvenc' in env.get('PGRUST_VIDEO_ENCODER', ''))
+               or (role == 'clean_chunk' and (env.get('PGRUST_LAMA_GPU') == '1'
+                                              or env.get('PGRUST_SEP_PRESET') == 'tiger-onnx')))
         if gpu:
-            rows = subprocess.check_output(['nvidia-smi', '--query-gpu=memory.free,utilization.gpu',
-                                            '--format=csv,noheader,nounits'], text=True, timeout=3)
+            query = ['nvidia-smi', '--query-gpu=memory.free,utilization.gpu', '--format=csv,noheader,nounits']
+            if role == 'clean_chunk':
+                query.extend(['-i', lama_devices(env)[slot]])
+            rows = subprocess.check_output(query, text=True, timeout=3)
             return any(int(free) >= int(env.get('PGRUST_SCALE_VRAM_MB', '2048')) and int(load) < 85
                        for free, load in (row.split(',') for row in rows.splitlines()))
         return True
@@ -165,7 +186,7 @@ class Controller:
                 self.idle.pop(role, None)
             if now - self.last_change < 60:
                 continue
-            if now - self.busy.get(role, now) >= 60 and resources(self.env, role, host):
+            if now - self.busy.get(role, now) >= 60 and resources(self.env, role, host, count):
                 self.targets[role] += 1
             elif now - self.idle.get(role, now) >= 300:
                 self.targets[role] -= 1
@@ -206,7 +227,13 @@ class Fleet:
                 self.stopping.add(name)
         for name, cmd in desired.items():
             if name not in self.children:
-                self.children[name] = subprocess.Popen(cmd, env=self.env)
+                env = self.env
+                if cmd[-2:] == ['--stages', ','.join(ROLES['clean_chunk'])]:
+                    device = lama_devices(env)[int(name.rsplit('-', 1)[1])]
+                    env = dict(env, PGRUST_LAMA_DEVICE=device)
+                    if env.get("PGRUST_SEP_PRESET") == "tiger-onnx":
+                        env["PGRUST_SEP_DEVICE"] = device
+                self.children[name] = subprocess.Popen(cmd, env=env)
                 print('started', name, flush=True)
 
     def stop(self):

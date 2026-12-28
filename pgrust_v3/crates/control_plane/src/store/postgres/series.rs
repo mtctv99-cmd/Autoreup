@@ -32,12 +32,8 @@ fn parse_excluded_episodes(config: &Value) -> HashSet<i32> {
     };
     for item in items {
         let parsed = match item {
-            Value::Number(number) => number
-                .as_i64()
-                .and_then(|value| i32::try_from(value).ok()),
-            Value::String(text)
-                if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) =>
-            {
+            Value::Number(number) => number.as_i64().and_then(|value| i32::try_from(value).ok()),
+            Value::String(text) if !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit()) => {
                 text.parse::<i32>().ok()
             }
             _ => None,
@@ -184,7 +180,9 @@ impl PgStore {
         }
 
         let rows = sqlx::query(
-            "SELECT j.job_id, j.episode_number, j.status, l.final_video_rel_path \
+            "SELECT j.job_id, j.episode_number, j.status, l.final_video_rel_path, \
+                (SELECT o->>'channel_id' FROM jsonb_array_elements(j.intake_request->'outputs') o \
+                 WHERE o->>'lane' = $2 LIMIT 1) AS output_channel \
              FROM jobs j \
              LEFT JOIN job_language_states l ON l.job_id = j.job_id AND l.language = $2 \
              WHERE j.series_key = $1 AND j.episode_number IS NOT NULL \
@@ -201,12 +199,20 @@ impl PgStore {
         let mut episodes = Vec::new();
         let mut series_artifacts = Vec::new();
         let mut current_jobs = 0usize;
+        let mut owner: Option<Option<String>> = None;
         for row in rows {
             let episode_job_id: String = row.try_get("job_id").map_err(map_err)?;
             let episode_number: i32 = row.try_get("episode_number").map_err(map_err)?;
             if excluded.contains(&episode_number) {
                 continue;
             }
+            // A profile can move to a different ordinal after a playlist changes channels.
+            // Never assemble a series from different owners just because their lane keys match.
+            let channel: Option<String> = row.try_get("output_channel").map_err(map_err)?;
+            if owner.as_ref().is_some_and(|previous| previous != &channel) {
+                return Ok(None);
+            }
+            owner = Some(channel);
             if !seen_episodes.insert(episode_number) {
                 return Ok(None);
             }

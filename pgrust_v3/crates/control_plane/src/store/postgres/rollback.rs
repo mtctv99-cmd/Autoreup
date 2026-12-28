@@ -96,7 +96,57 @@ impl PgStore {
                 // Download is the upstream input to JobInit for remote sources.
                 continue;
             }
-            if stage.is_language_scoped() {
+            if !job.outputs.is_empty()
+                && req.stage == PipelineStage::Watermark
+                && !matches!(
+                    stage,
+                    PipelineStage::Watermark
+                        | PipelineStage::CleanChunk
+                        | PipelineStage::OverlayChunk
+                        | PipelineStage::FinalConcat
+                        | PipelineStage::Publish
+                )
+            {
+                continue;
+            }
+            if stage == PipelineStage::Watermark
+                && !job.outputs.is_empty()
+                && job.outputs.iter().all(|o| o.skip_cleanup)
+            {
+                continue;
+            }
+            if !job.outputs.is_empty() && stage.is_language_scoped() {
+                use PipelineStage::*;
+                // TTS and cleanup are independent. Only their actual consumers are invalidated.
+                if req.stage == Tts && stage == OverlayChunk {
+                    continue;
+                }
+                for o in &job.outputs {
+                    let affected = match req.stage {
+                        SeparateAudio => o.shared_separation,
+                        Watermark | CleanChunk => !o.skip_cleanup,
+                        Translate => o.target_language == req.language,
+                        Tts => o.tts_lane == req.language,
+                        OverlayChunk | FinalConcat => o.lane == req.language,
+                        _ => true,
+                    };
+                    if !affected {
+                        continue;
+                    }
+                    let key = match stage {
+                        CleanChunk => &o.clean_lane,
+                        Translate => &o.target_language,
+                        Tts => &o.tts_lane,
+                        _ => &o.lane,
+                    };
+                    let pair = (stage, key.clone());
+                    if !lanes.contains(&pair) {
+                        lanes.push(pair);
+                    }
+                }
+            } else if stage == PipelineStage::CleanChunk {
+                continue;
+            } else if stage.is_language_scoped() {
                 if req.stage.is_language_scoped() && !req.language.is_empty() {
                     lanes.push((stage, req.language.clone()));
                 } else {
@@ -197,6 +247,7 @@ impl PgStore {
                     sqlx::query("UPDATE chunks SET stt_state = 'pending', updated_at = now() WHERE job_id = $1")
                         .bind(&req.job_id).execute(&mut *tx).await.map_err(map_err)?;
                 }
+                PipelineStage::SeparateAudio | PipelineStage::CleanChunk => {}
                 PipelineStage::Translate => {
                     sqlx::query("UPDATE job_language_states SET translate_state = 'pending', updated_at = now() WHERE job_id = $1 AND language = $2")
                         .bind(&req.job_id).bind(lang).execute(&mut *tx).await.map_err(map_err)?;

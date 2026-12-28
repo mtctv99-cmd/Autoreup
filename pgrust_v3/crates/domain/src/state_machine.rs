@@ -29,8 +29,10 @@ pub enum PipelineStage {
     Metadata,
     Download,
     Watermark,
+    SeparateAudio,
     AudioChunk,
     Stt,
+    CleanChunk,
     Translate,
     Tts,
     OverlayChunk,
@@ -39,13 +41,15 @@ pub enum PipelineStage {
     Thumbnail,
 }
 
-pub const PIPELINE_STAGES: [PipelineStage; 12] = [
+pub const PIPELINE_STAGES: [PipelineStage; 14] = [
     PipelineStage::JobInit,
     PipelineStage::Metadata,
     PipelineStage::Download,
     PipelineStage::Watermark,
+    PipelineStage::SeparateAudio,
     PipelineStage::AudioChunk,
     PipelineStage::Stt,
+    PipelineStage::CleanChunk,
     PipelineStage::Translate,
     PipelineStage::Tts,
     PipelineStage::OverlayChunk,
@@ -69,8 +73,10 @@ impl PipelineStage {
             Self::Metadata => "metadata",
             Self::Download => "download",
             Self::Watermark => "watermark",
+            Self::SeparateAudio => "separate_audio",
             Self::AudioChunk => "audio_chunk",
             Self::Stt => "stt",
+            Self::CleanChunk => "clean_chunk",
             Self::Translate => "translate",
             Self::Tts => "tts",
             Self::OverlayChunk => "overlay_chunk",
@@ -87,8 +93,10 @@ impl PipelineStage {
             "metadata" => Ok(Self::Metadata),
             "download" => Ok(Self::Download),
             "watermark" => Ok(Self::Watermark),
+            "separate_audio" => Ok(Self::SeparateAudio),
             "audio_chunk" => Ok(Self::AudioChunk),
             "stt" => Ok(Self::Stt),
+            "clean_chunk" => Ok(Self::CleanChunk),
             "translate" => Ok(Self::Translate),
             "tts" => Ok(Self::Tts),
             "overlay_chunk" => Ok(Self::OverlayChunk),
@@ -119,11 +127,14 @@ impl PipelineStage {
             | Self::Metadata
             | Self::Download
             | Self::Watermark
+            | Self::SeparateAudio
             | Self::AudioChunk
             | Self::FinalConcat
             | Self::Thumbnail
             | Self::Publish => StageScope::Job,
-            Self::Stt | Self::Translate | Self::OverlayChunk => StageScope::Chunk,
+            Self::Stt | Self::CleanChunk | Self::Translate | Self::OverlayChunk => {
+                StageScope::Chunk
+            }
             Self::Tts => StageScope::Segment,
         }
     }
@@ -132,7 +143,12 @@ impl PipelineStage {
     pub fn is_language_scoped(self) -> bool {
         matches!(
             self,
-            Self::Translate | Self::Tts | Self::OverlayChunk | Self::FinalConcat | Self::Publish
+            Self::CleanChunk
+                | Self::Translate
+                | Self::Tts
+                | Self::OverlayChunk
+                | Self::FinalConcat
+                | Self::Publish
         )
     }
 }
@@ -156,7 +172,7 @@ impl LaneKey {
     ) -> Self {
         let lang = if stage.is_language_scoped() {
             let l = language.into();
-            if l.is_empty() {
+            if l.is_empty() && stage != PipelineStage::CleanChunk {
                 "vi".to_string()
             } else {
                 l

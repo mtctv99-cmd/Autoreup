@@ -1,3 +1,9 @@
+# AutoReup V2 0.1.42
+
+- Clean video chunks in parallel with audio and translation. The supervisor dedicates one worker per configured LaMa device. Update existing worker pools before resuming jobs.
+- Optional channel vocal separation uses a cached instrumental track. Use TIGER ONNX for GPU separation. HTDemucs is for isolated research only. Keep upload_worker off. See crates/delivery/SEVER_UPLOAD.md for the optional bridge. See deploy/README.md for setup.
+- Keep schema 20. Drain workers before replacing binaries and updating stage lists.
+
 # AutoReup V2 0.1.41
 
 - Added an optional fused CUDA runner for video LaMa with ONNX Runtime fallback. Experimental G6 reuse stays off by default due to localized differences in testing. See deploy/README.md for activation and dependencies.

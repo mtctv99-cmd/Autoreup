@@ -20,6 +20,7 @@ pub struct MediaStreamInfo {
     pub height: Option<u32>,
     pub pix_fmt: Option<String>,
     pub r_frame_rate: Option<String>,
+    pub color_space: Option<String>,
     pub time_base: Option<String>,
     pub duration_ms: Option<u64>,
     pub nb_read_packets: Option<u64>,
@@ -49,13 +50,25 @@ fn parse_duration_ms(raw: Option<&str>) -> Option<u64> {
 
 /// Runs `ffprobe` via argv (no shell interpolation) and validates primary streams.
 pub fn probe_media_sync(ffprobe_bin: &str, path: &Path) -> Result<MediaProbe, ProbeError> {
-    let out = Command::new(ffprobe_bin)
+    probe_streams(ffprobe_bin, path, true)
+}
+
+// Rendering needs stream metadata, not a linear scan of every source packet per chunk.
+pub(crate) fn probe_header(ffprobe_bin: &str, path: &Path) -> Result<MediaProbe, ProbeError> {
+    probe_streams(ffprobe_bin, path, false)
+}
+
+fn probe_streams(ffprobe_bin: &str, path: &Path, count_packets: bool) -> Result<MediaProbe, ProbeError> {
+    let mut cmd = Command::new(ffprobe_bin);
+    if count_packets {
+        cmd.arg("-count_packets");
+    }
+    let out = cmd
         .args([
             "-v",
             "error",
-            "-count_packets",
             "-show_entries",
-            "format=format_name,duration:stream=codec_type,codec_name,width,height,pix_fmt,r_frame_rate,time_base,duration,nb_read_packets,sample_rate,channels:stream_disposition=attached_pic",
+            "format=format_name,duration:stream=codec_type,codec_name,width,height,pix_fmt,r_frame_rate,color_space,time_base,duration,nb_read_packets,sample_rate,channels:stream_disposition=attached_pic",
             "-of",
             "json",
         ])
@@ -91,6 +104,7 @@ pub fn probe_media_sync(ffprobe_bin: &str, path: &Path) -> Result<MediaProbe, Pr
             height: s["height"].as_u64().map(|v| v as u32),
             pix_fmt: s["pix_fmt"].as_str().map(str::to_string),
             r_frame_rate: s["r_frame_rate"].as_str().map(str::to_string),
+            color_space: s["color_space"].as_str().map(str::to_owned),
             time_base: s["time_base"].as_str().map(str::to_string),
             duration_ms: parse_duration_ms(s["duration"].as_str()),
             nb_read_packets: s["nb_read_packets"]

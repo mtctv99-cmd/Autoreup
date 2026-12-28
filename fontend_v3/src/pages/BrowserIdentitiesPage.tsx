@@ -1,3 +1,4 @@
+import { VocalOption } from "./browser-identities/VocalOption";
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Card, SkeletonPanel } from '../components/ui';
 import { ArrowLeft, ExternalLink, Save, Trash2, Globe } from '../lib/icons';
@@ -80,6 +81,7 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
           schedule: editingProfile.schedule || null,
           language: editingProfile.language || 'vi',
           voice_id: editingProfile.voice_id || null,
+          separate_vocals: editingProfile.type === 'upload' ? editingProfile.separate_vocals === true : undefined,
           final_speed_reference: "original",
           final_speed: editingProfile.final_speed !== undefined ? Number(editingProfile.final_speed) : null,
           zoom: editingProfile.zoom !== undefined ? Number(editingProfile.zoom) : null,
@@ -209,6 +211,9 @@ export const BrowserIdentityEditorPage: React.FC<{ profileId?: string; onBack?: 
                 onChange={(e) => update({ final_speed: e.target.value === '' ? undefined : Number(e.target.value) })}
                 className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm" placeholder="1.0" title="Speed relative to original: 1.0 = original speed, 1.15 = 15% faster. Download slowdown is compensated automatically." />
             </div>
+            {editingProfile.type === 'upload' && (
+              <VocalOption checked={editingProfile.separate_vocals === true} onChange={value => update({ separate_vocals: value })} />
+            )}
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">Zoom (Thu phóng khung hình)</label>
               <input type="number" min={0.5} max={3.0} step={0.05} value={editingProfile.zoom ?? 1.0}

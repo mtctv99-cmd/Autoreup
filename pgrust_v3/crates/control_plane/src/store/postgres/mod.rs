@@ -313,6 +313,10 @@ impl ControlPlaneStore for PgStore {
     async fn create_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError> {
         self.create(req, false).await
     }
+    async fn intake_v2_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError> {
+        local_graph::validate_intake(&req)?;
+        self.create_with_seq(req, true, None, true).await
+    }
     async fn intake_local_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError> {
         local_graph::validate_intake(&req)?;
         self.create(req, true).await

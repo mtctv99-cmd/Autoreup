@@ -47,8 +47,9 @@ function TargetCard({ profile, selected, onToggle }: { profile: UploadProfile; s
     <button
       type="button"
       onClick={() => hasTarget && onToggle(profile.id)}
+      aria-pressed={selected}
       disabled={!hasTarget}
-      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-colors ${
+      className={`relative flex min-h-12 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-colors ${
         !hasTarget
           ? "cursor-not-allowed border-dashed border-border opacity-40"
           : selected
@@ -57,7 +58,12 @@ function TargetCard({ profile, selected, onToggle }: { profile: UploadProfile; s
       }`}
     >
       <PlatformIcon platform={profile.platform ?? ""} size="sm" />
-      <span className="truncate flex-1 font-medium">{profile.name || profile.id}</span>
+      <span className="min-w-0 flex-1 font-medium">
+        <span className="block truncate">{profile.name || profile.id}</span>
+        <span className="block truncate text-[10px] text-content-muted">
+          {profile.language?.toUpperCase() || "Tự động"} · {profile.separate_vocals ? "Tách giọng gốc" : "Giữ âm gốc"}
+        </span>
+      </span>
       {selected && <CheckSquare weight="fill" className="h-3.5 w-3.5 shrink-0 text-primary" />}
     </button>
   );
@@ -257,12 +263,13 @@ function AddJobPage() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ListVideo weight="fill" className="h-4 w-4 text-content-subtle" />
-              <h2 className="text-sm font-semibold text-content">Upload Targets</h2>
+              <h2 className="text-sm font-semibold text-content">Kênh xuất video</h2>
               {targetChannels.length > 0 && (
                 <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-medium">{targetChannels.length}</span>
               )}
             </div>
           </div>
+          {targetChannels.length > 1 && <p className="text-xs text-content-muted">{targetChannels.length} bản xuất riêng. Các kênh dùng chung video đã làm sạch khi có cùng thiết lập xóa.</p>}
           {uploadProfiles.length === 0 ? (
             <p className="text-xs text-content-muted">No upload profiles configured.</p>
           ) : (

@@ -325,19 +325,26 @@ fn fmt_ms(ms: u64) -> String {
 /// Preserves native frame geometry, rational timestamps, Unicode ASS subtitles,
 /// boxblur region coalescing, and audio ducking under speech.
 pub fn build_overlay_chunk_args(plan: &OverlayChunkPlan) -> Vec<String> {
+    overlay_input_args(plan, false)
+}
+
+pub(crate) fn overlay_input_args(plan: &OverlayChunkPlan, pre_cut: bool) -> Vec<String> {
     let mut args = vec![
         "-hide_banner".into(),
         "-loglevel".into(),
         "error".into(),
         "-nostdin".into(),
         "-xerror".into(),
-        "-ss".into(),
-        fmt_ms(plan.start_ms),
-        "-t".into(),
-        fmt_ms(plan.duration_ms.max(1)),
-        "-i".into(),
-        plan.source_video.clone(),
     ];
+    if !pre_cut {
+        args.extend([
+            "-ss".into(),
+            fmt_ms(plan.start_ms),
+            "-t".into(),
+            fmt_ms(plan.duration_ms.max(1)),
+        ]);
+    }
+    args.extend(["-i".into(), plan.source_video.clone()]);
 
     args.extend(overlay_output_args(plan, "0:a:0?"));
     args

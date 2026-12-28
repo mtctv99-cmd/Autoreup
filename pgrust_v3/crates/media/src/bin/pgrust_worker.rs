@@ -34,7 +34,7 @@ async fn main() {
             .unwrap_or_else(|| workspace.to_string_lossy().into_owned()),
     );
     let stages_raw = arg_or_env(&args, "--stages", "PGRUST_WORKER_STAGES").unwrap_or_else(|| {
-        "download,job_init,metadata,watermark,audio_chunk,stt,translate,tts,overlay_chunk,final_concat,thumbnail"
+        "download,job_init,metadata,watermark,audio_chunk,stt,translate,tts,separate_audio,clean_chunk,overlay_chunk,final_concat,thumbnail"
             .into()
     });
     let stages: Vec<&str> = stages_raw
@@ -124,6 +124,17 @@ async fn main() {
     media_cfg.lama_gpu_enabled =
         has_flag(&args, "--lama-gpu") || std::env::var("PGRUST_LAMA_GPU").as_deref() == Ok("1");
     media_cfg.sep_bin = arg_or_env(&args, "--sep-bin", "PGRUST_SEP_BIN");
+    media_cfg.sep_model = arg_or_env(&args, "--sep-model", "PGRUST_SEP_MODEL");
+    use ai_engines::separation::SeparationPreset;
+    media_cfg.sep_preset = match arg_or_env(&args, "--sep-preset", "PGRUST_SEP_PRESET").as_deref() {
+        Some("htdemucs") => SeparationPreset::DemucsHtDemucs,
+        Some("tiger-onnx") => SeparationPreset::TigerOnnx,
+        Some("tiger-dnr") | None => SeparationPreset::CharonTigerDnr,
+        Some(other) => {
+            eprintln!("Unsupported separator preset {other}");
+            std::process::exit(2);
+        }
+    };
     media_cfg.aria2_bin =
         arg_or_env(&args, "--aria2-bin", "PGRUST_ARIA2_BIN").unwrap_or_else(|| "aria2c".into());
     media_cfg.bbdown_bin =

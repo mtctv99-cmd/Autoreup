@@ -126,9 +126,10 @@ pub fn evaluate_backpressure(
     was_tts_throttled: bool,
 ) -> BackpressureDecision {
     match stage {
-        PipelineStage::OverlayChunk | PipelineStage::FinalConcat | PipelineStage::Publish => {
-            BackpressureDecision::Admit
-        }
+        PipelineStage::CleanChunk
+        | PipelineStage::OverlayChunk
+        | PipelineStage::FinalConcat
+        | PipelineStage::Publish => BackpressureDecision::Admit,
         PipelineStage::JobInit | PipelineStage::Download => {
             if snap.active_jobs >= cfg.max_active_jobs {
                 return BackpressureDecision::Throttle {
@@ -177,6 +178,7 @@ pub fn evaluate_backpressure(
         }
         PipelineStage::Metadata
         | PipelineStage::Watermark
+        | PipelineStage::SeparateAudio
         | PipelineStage::AudioChunk
         | PipelineStage::Thumbnail
         | PipelineStage::Stt => BackpressureDecision::Admit,
@@ -194,10 +196,7 @@ pub fn evaluate_backpressure_with_disk(
     min_disk_free_bytes: u64,
 ) -> BackpressureDecision {
     if free_disk_bytes < min_disk_free_bytes
-        && matches!(
-            stage,
-            PipelineStage::JobInit | PipelineStage::Download
-        )
+        && matches!(stage, PipelineStage::JobInit | PipelineStage::Download)
     {
         return BackpressureDecision::Throttle {
             reason: format!(

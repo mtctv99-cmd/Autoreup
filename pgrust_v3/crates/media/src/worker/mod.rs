@@ -8,6 +8,7 @@ mod ai_cli;
 mod audio_ai;
 mod chunking;
 mod download;
+mod separation;
 mod video_render;
 
 use std::collections::HashMap;
@@ -91,6 +92,7 @@ pub struct MediaWorkerConfig {
     pub lama_bin: Option<String>,
     pub lama_model: Option<PathBuf>,
     pub lama_gpu_enabled: bool,
+    pub sep_model: Option<String>,
     pub sep_bin: Option<String>,
     pub sep_preset: ai_engines::separation::SeparationPreset,
     pub allow_research_weights: bool,
@@ -138,6 +140,7 @@ impl MediaWorkerConfig {
             lama_model: None,
             lama_gpu_enabled: false,
             sep_bin: None,
+            sep_model: None,
             sep_preset: ai_engines::separation::SeparationPreset::CharonTigerDnr,
             allow_research_weights: false,
             aria2_bin: "aria2c".into(),
@@ -283,6 +286,7 @@ impl BoundedTtsCache {
     }
 }
 
+#[derive(Clone)]
 pub struct MediaWorkerExecutor {
     pub(super) cfg: MediaWorkerConfig,
     pub(super) http: reqwest::Client,
@@ -318,7 +322,8 @@ impl MediaWorkerExecutor {
             "stt" => self.run_stt(ctx).await,
             "translate" => self.run_translate(ctx).await,
             "tts" => self.run_tts(ctx, out_rel.as_deref()).await,
-            "overlay_chunk" => self.run_overlay_chunk(ctx, out_rel.as_deref()).await,
+            "separate_audio" => self.run_separate_audio(ctx, out_rel.as_deref()).await,
+            "clean_chunk" | "overlay_chunk" => self.run_overlay_chunk(ctx, out_rel.as_deref()).await,
             "final_concat" => self.run_final_concat(ctx, out_rel.as_deref()).await,
             "thumbnail" => self.run_thumbnail(ctx, out_rel.as_deref()).await,
             other => Err(WorkerExecError::Permanent {
@@ -366,6 +371,23 @@ impl MediaWorkerExecutor {
             }
         }
         Ok(p)
+    }
+
+    // Large source and lossless chunks can take longer than a heartbeat to hash.
+    pub(super) async fn verify_render_input(
+        &self,
+        path: &str,
+        refs: Option<&Value>,
+    ) -> Result<PathBuf, WorkerExecError> {
+        let worker = self.clone();
+        let path = path.to_owned();
+        let refs = refs.cloned();
+        tokio::task::spawn_blocking(move || worker.verify_artifact(&path, refs.as_ref()))
+            .await
+            .map_err(|e| WorkerExecError::Transient {
+                code: "join_error",
+                msg: e.to_string(),
+            })?
     }
 
     pub(super) fn verify_artifact(

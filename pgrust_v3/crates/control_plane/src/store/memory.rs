@@ -218,7 +218,9 @@ impl InnerState {
             if active_jobs >= self.backpressure_cfg.max_active_jobs && (j.status == JobStatus::Pending || j.admission_parked) && !leases.contains_key(&t.job_id) { continue; }
             match t.stage {
                 PipelineStage::Tts => snap.pending_tts_segments += 1,
-                PipelineStage::OverlayChunk => snap.pending_overlay_chunks += 1,
+                PipelineStage::CleanChunk | PipelineStage::OverlayChunk => {
+                    snap.pending_overlay_chunks += 1
+                }
                 _ => {}
             }
         }
@@ -347,6 +349,7 @@ impl JobRecord {
             chunks: self.num_chunks,
             auto_chunks: self.intake_request.as_ref().is_some_and(|r| r["num_chunks"] == 0),
             lanes: &self.target_languages,
+            outputs: &[],
             mode: self.mode,
             voice_id: self.voice_id.as_deref(),
             intro_trim_seconds: 0.0,
@@ -1345,6 +1348,7 @@ fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
                 done_tasks: done,
                 failed_tasks: failed,
                 thumbnail_state: thumbnail_state.into(),
+                outputs: vec![],
             }
         })
         .collect();

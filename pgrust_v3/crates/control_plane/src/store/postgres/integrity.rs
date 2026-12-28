@@ -167,7 +167,12 @@ impl PgStore {
                     idempotency_key: format!("repair-{}-{revision}", row.0),
                     job_id,
                     stage,
-                    language: row.2.clone(),
+                    // Cleanup rollback regenerates every cleanup group, preserving translation/audio.
+                    language: if stage == PipelineStage::CleanChunk {
+                        String::new()
+                    } else {
+                        row.2.clone()
+                    },
                     known_languages: vec![],
                     chunk_index: None,
                     segment_index: None,

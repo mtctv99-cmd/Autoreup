@@ -1,3 +1,4 @@
+import { VocalOption } from "./VocalOption";
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -184,6 +185,7 @@ function BrowserIdentityListPage() {
   const [addName, setAddName] = useState("");
   const [addPlatform, setAddPlatform] = useState("");
   const [addLanguage, setAddLanguage] = useState("");
+  const [addSeparateVocals, setAddSeparateVocals] = useState(false);
   const [addVoiceId, setAddVoiceId] = useState("");
   const [addType, setAddType] = useState<BrowserProfileType>("upload");
   const [addTags, setAddTags] = useState("");
@@ -238,6 +240,7 @@ function BrowserIdentityListPage() {
         type: addType,
         language: addLanguage || undefined,
         voice_id: addVoiceId || undefined,
+        separate_vocals: addType === "upload" ? addSeparateVocals : undefined,
         tags: parsedTags.length > 0 ? parsedTags : undefined,
         notes: addNotes.trim() || undefined,
       });
@@ -245,6 +248,7 @@ function BrowserIdentityListPage() {
       setAddPlatform("");
       setAddLanguage("");
       setAddVoiceId("");
+      setAddSeparateVocals(false);
       setAddTags("");
       setAddNotes("");
       setAddType("upload");
@@ -256,7 +260,7 @@ function BrowserIdentityListPage() {
     } finally {
       setAddLoading(false);
     }
-  }, [addName, addPlatform, addType, addLanguage, addVoiceId, addTags, addNotes, fetchProfiles]);
+  }, [addName, addPlatform, addType, addLanguage, addVoiceId, addSeparateVocals, addTags, addNotes, fetchProfiles]);
 
   /* ── Delete ── */
   const handleDelete = useCallback(async () => {
@@ -652,6 +656,7 @@ function BrowserIdentityListPage() {
                 <option value="system">System</option>
               </select>
             </div>
+            {addType === "upload" && <VocalOption checked={addSeparateVocals} onChange={setAddSeparateVocals} />}
             <div>
               <label className="mb-1 block text-[10px] font-semibold uppercase text-content-subtle">
                 Tags (phân cách bởi dấu phẩy)
@@ -994,6 +999,7 @@ function BrowserIdentityListPage() {
                               <Detail label="Platform" value={profile.platform || '—'} />
                               <Detail label="Language" value={`${langInfo.code.toUpperCase()} · ${langInfo.name}`} />
                               <Detail label="Voice" value={profile.voice_id || '—'} />
+                              {profile.type === "upload" && <Detail label="Tách giọng gốc" value={profile.separate_vocals ? "Bật" : "Tắt"} />}
                               <Detail label="Speed" value={profile.final_speed != null ? `${profile.final_speed}x` : '—'} />
                               <Detail label="Zoom" value={profile.zoom != null ? `${profile.zoom}x` : '—'} />
                               <Detail label="Remove sub" value={profile.remove_sub == null ? '—' : profile.remove_sub ? 'On' : 'Off'} />

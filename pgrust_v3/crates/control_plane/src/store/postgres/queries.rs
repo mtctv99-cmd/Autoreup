@@ -9,6 +9,40 @@ use crate::{
     PauseRequest, PipelineSettings, ReprioritizeRequest, StoreError, WorkerView,
 };
 
+// Latest committed cleanup reports only. Never infer AI charges or GPU utilization from lease time.
+fn cleanup_cost(reports: &[Value], hourly: Option<&str>) -> Value {
+    let rate = hourly
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|r| r.is_finite() && *r > 0.0);
+    let ms = reports
+        .iter()
+        .map(|r| &r["cleanup"])
+        .filter(|r| r["gpu"] == true)
+        .filter_map(|r| r["infer_ms"].as_f64())
+        .filter(|ms| *ms >= 0.0)
+        .reduce(|a, b| a + b)
+        .filter(|t| t.is_finite());
+    let usd = ms
+        .zip(rate)
+        .map(|(t, r)| t / 3_600_000.0 * r)
+        .filter(|v| v.is_finite());
+    json!({"status":if usd.is_some(){"partial"}else{"unpriced"},"cleanup_gpu_infer_ms":ms,
+        "gpu_usd_per_hour":rate,"cleanup_gpu_usd":usd,"ai_usd":null})
+}
+
+#[test]
+fn cleanup_cost_is_opt_in_and_uses_only_measured_gpu_inference() {
+    let reports = [
+        json!({"cleanup":{"gpu":true,"infer_ms":3600}}),
+        json!({"cleanup":{"gpu":false,"infer_ms":2000}}),
+    ];
+    assert_eq!(cleanup_cost(&reports, Some("2"))["cleanup_gpu_usd"], 0.002);
+    for rate in [None, Some("NaN"), Some("-1")] {
+        assert!(cleanup_cost(&reports, rate)["cleanup_gpu_usd"].is_null());
+    }
+    assert!(cleanup_cost(&[], Some("2"))["cleanup_gpu_usd"].is_null());
+}
+
 impl PgStore {
     pub(super) async fn health_pg(&self) -> Result<HealthResponse, StoreError> {
         let active_jobs: i64 = sqlx::query_scalar(
@@ -192,7 +226,7 @@ impl PgStore {
 
     pub(super) async fn job_detail_pg(&self, id: &str) -> Result<JobDetailView, StoreError> {
         let row = sqlx::query(&format!(
-            "{} SELECT p.*, a.current_stage, j.workflow_mode, j.config_version_id, j.thumbnail_state, \
+            "{} SELECT p.*, a.current_stage, j.workflow_mode, j.config_version_id, j.thumbnail_state, j.intake_request->'outputs' AS outputs, \
             (SELECT COALESCE(jsonb_agg(jsonb_build_object('language', l.language, 'state', l.final_concat_state, \
                 'has_final', l.final_video_rel_path IS NOT NULL) ORDER BY l.language), '[]'::jsonb) \
              FROM job_language_states l WHERE l.job_id = j.job_id) AS lanes \
@@ -204,7 +238,50 @@ impl PgStore {
         .await
         .map_err(map_err)?
         .ok_or_else(|| StoreError::NotFound(format!("job {id}")))?;
+        let stage_progress = sqlx::query_scalar(
+            r#"
+            SELECT jsonb_build_object('stage', stage, 'language', language, 'total', count(*),
+                'done', count(*) FILTER(WHERE t.status='done'),
+                'failed', count(*) FILTER(WHERE t.status IN ('failed','dead_letter')),
+                'running', count(*) FILTER(WHERE t.status='leased'))
+            FROM stage_tasks t LEFT JOIN stage_revisions r USING(job_id,stage,language)
+            WHERE t.job_id=$1 AND t.task_revision=COALESCE(r.revision,0)
+            GROUP BY stage,language ORDER BY stage,language"#,
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        let cleanup_reports: Vec<Value> = sqlx::query_scalar(
+            r#"
+            SELECT jsonb_build_object('stage',stage,'language',language,'chunk_index',t.chunk_index,
+                'cleanup',t.artifacts->'cleanup','qa',t.artifacts->'qa')
+            FROM stage_tasks t LEFT JOIN stage_revisions r USING(job_id,stage,language)
+            WHERE t.job_id=$1 AND t.status='done' AND t.task_revision=COALESCE(r.revision,0)
+              AND (t.artifacts->'cleanup' IS NOT NULL OR t.artifacts->'qa' IS NOT NULL)
+            ORDER BY stage,language,t.chunk_index"#,
+        )
+        .bind(id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_err)?;
+        // Attempts span revisions. Parallel attempts can overlap, so the sum is not job latency.
+        let stage_attempts = sqlx::query_scalar(r#"
+            SELECT jsonb_build_object('stage',t.stage,'language',t.language,'attempts',count(*),
+                'retries',count(*)-count(DISTINCT t.id),
+                'finished_wall_ms',round(sum(EXTRACT(epoch FROM (a.finished_at-a.started_at))*1000)))
+            FROM stage_tasks t JOIN task_attempts a ON a.task_id=t.id WHERE t.job_id=$1
+            GROUP BY t.stage,t.language ORDER BY t.stage,t.language"#)
+            .bind(id).fetch_all(&self.pool).await.map_err(map_err)?;
+        let cost_estimate = cleanup_cost(
+            &cleanup_reports,
+            std::env::var("PGRUST_GPU_USD_PER_HOUR").ok().as_deref(),
+        );
         Ok(JobDetailView {
+            stage_progress,
+            cleanup_reports,
+            stage_attempts,
+            cost_estimate,
             job: Self::progress_row_to_view(&row).await?,
             workflow_mode: GraphJob::mode_from_row(&row)?,
             config_version_id: row.try_get("config_version_id").map_err(map_err)?,
@@ -434,7 +511,9 @@ impl PgStore {
         // Read leases first so a concurrent commit is covered by the lease
         // snapshot or the subsequent reference snapshot. New files are young.
         let active: Vec<i64> = sqlx::query_scalar("SELECT task_id FROM stage_leases")
-            .fetch_all(&self.pool).await.map_err(map_err)?;
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_err)?;
         let active_tasks = active.iter().map(ToString::to_string).collect();
         let keys: Vec<String> =
             sqlx::query_scalar("SELECT storage_key FROM v_referenced_artifact_keys")
@@ -617,7 +696,10 @@ impl PgStore {
         Ok(out)
     }
 
-    pub(super) async fn fetch_flag_simple(pool: &PgPool, key: &str) -> Result<Option<Value>, StoreError> {
+    pub(super) async fn fetch_flag_simple(
+        pool: &PgPool,
+        key: &str,
+    ) -> Result<Option<Value>, StoreError> {
         let row = sqlx::query("SELECT value FROM control_plane_flags WHERE key = $1")
             .bind(key)
             .fetch_optional(pool)

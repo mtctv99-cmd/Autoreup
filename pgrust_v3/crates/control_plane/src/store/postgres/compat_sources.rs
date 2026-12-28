@@ -427,28 +427,7 @@ impl PgStore {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .or_else(|| {
-                let channels = target_channels.clone();
-                if channels.is_empty() {
-                    None
-                } else {
-                    Some(String::new())
-                }
-            });
-        let mut voice_id = voice_id;
-        if voice_id.as_deref() == Some("") && !target_channels.is_empty() {
-            let found: Option<String> = sqlx::query_scalar(
-                "SELECT config->>'voice_id' FROM browser_profiles \
-                 WHERE profile_id = ANY($1) AND COALESCE(config->>'voice_id','') <> '' \
-                 ORDER BY profile_id LIMIT 1",
-            )
-            .bind(&target_channels)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(map_err)?;
-            voice_id = found;
-        }
+            .map(str::to_string);
         let mut seen_langs = std::collections::HashSet::new();
         let mut target_languages: Vec<String> = req
             .get("target_languages")
@@ -622,7 +601,7 @@ impl PgStore {
                     series_title_reuse,
                     intro_trim_seconds,
                 };
-                self.create_with_seq(job_req, true, Some(batch_start + idx as i64))
+                self.create_with_seq(job_req, true, Some(batch_start + idx as i64), true)
                     .await?;
                 sqlx::query(
                     "INSERT INTO discovery_items \

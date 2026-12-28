@@ -1,4 +1,4 @@
-# AutoReup V2 0.1.41 on Linux x86-64
+# AutoReup V2 0.1.42 on Linux x86-64
 
 Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains six binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
 
@@ -12,7 +12,15 @@ Use an isolated host first. No credentials, user data, model weights or external
 
 Run sh pgrust_v3/deploy/provision.sh worker and fill /etc/autoreup/worker.env. Provide only a worker token and a unique stable PGRUST_NODE_ID. Use the same verified mounts and UID/GID permissions across hosts. For remote nodes configure the private HTTPS proxy from worker-proxy.conf.example, restrict its firewall, and require the volume UUID. Do not copy DB or operator credentials. Use python3 pgrust_v3/deploy/worker_manager.py --check with the worker environment exported as the worker account before starting autoreup-workers. Units assume /opt/autoreup and /srv/autoreup. Install providers outside /home.
 
-The Python supervisor starts two mixed Rust workers and one download worker by default. PGRUST_POOLS maps enabled roles to [minimum, initial, maximum]. Use equal bounds for fixed counts. Available roles are mixed, download, cpu, gpu, render or a specific media stage. Ensure coverage for the entire workflow. Dashboard desired counts only affect configured roles, clamp to local bounds, and prefer node overrides over global settings. Auto clears the fixed count. When PGRUST_AUTOSCALE=0 this returns to the initial count. With PGRUST_AUTOSCALE=1 keep one minimum worker for telemetry. Every 15 seconds the manager checks eligibility. It adds one after 60 seconds of runnable demand with host headroom, removes one after 300 seconds idle and enforces a 60 second cooldown. Maintenance and API outages suspend scaling. SIGTERM requests drain and waits for children. Allow long renders to finish before stopping storage or the controller.
+The Python supervisor starts two mixed Rust workers, one cleaning worker and one download worker by default. PGRUST_POOLS maps enabled roles to [minimum, initial, maximum]. Use equal bounds for fixed counts. Available roles are mixed, download, cpu, gpu, render or a specific media stage. Ensure coverage for the entire workflow. Dashboard desired counts only affect configured roles, clamp to local bounds, and prefer node overrides over global settings. Auto clears the fixed count. When PGRUST_AUTOSCALE=0 this returns to the initial count. With PGRUST_AUTOSCALE=1 keep one minimum worker for telemetry. Every 15 seconds the manager checks eligibility. It adds one after 60 seconds of runnable demand with host headroom, removes one after 300 seconds idle and enforces a 60 second cooldown. Maintenance and API outages suspend scaling. SIGTERM requests drain and waits for children. Allow long renders to finish before stopping storage or the controller.
+
+### Parallel cleaning and optional vocal separation
+
+Mixed workers handle translation, audio and assembly while a separate clean_chunk pool processes video. Older mixed or gpu configurations gain one cleaning worker per listed device by default. To disable cleaning on a specific node, set clean_chunk bounds to [0,0,0]. For two GPUs set PGRUST_LAMA_GPU=1, PGRUST_LAMA_DEVICES=0,1 and clean_chunk bounds [2,2,2]. Each slot handles clean_chunk and separate_audio sequentially. It sets PGRUST_LAMA_DEVICE and, for tiger-onnx, PGRUST_SEP_DEVICE to the same device index. Both slots can run cleaning when separation is off. Set PGRUST_SEP_PRESET=tiger-onnx, PGRUST_SEP_MODEL to the absolute path of tiger.int8.onnx and PGRUST_SEP_BIN to a wrapper launching deploy/sep_tiger.py with PyTorch CUDA, soundfile, NumPy and isolated onnxruntime-gpu 1.23.2. Keep the model license and README beside the weights. Separation is opt-in per channel. The supervisor rejects duplicate indices and excess slots. Leave CUDA_VISIBLE_DEVICES unset. Run one supervisor per host. Check memory before starting fixed workers. Automatic growth checks free memory and utilization on the selected GPU. Active workers renew leases during processing. PGRUST_LEASE_TTL_SECS defaults to 120.
+
+For channel vocal separation set PGRUST_SEP_BIN and PGRUST_SEP_MODEL to absolute paths on all rendering nodes. For tiger-onnx use the sep_tiger.py wrapper and external weights described above. Ensure workers can create .stems alongside source artifacts.
+
+For isolated research tests only, deploy/htdemucs.py accepts the official local HTDemucs checkpoint 955717e8-8726e21a.th, input WAV, output directory and --htdemucs. Use Python 3.11+ with demucs, torch, torchaudio and NumPy. Set PGRUST_SEP_DEVICE to cpu or cuda:1 as appropriate. The adapter checks the checkpoint SHA-256 before loading and never downloads weights. Keep research-only weights disabled in commercial deployments.
 
 ## Optional fused LaMa for GPU video
 
@@ -47,7 +55,7 @@ Open Ubuntu with `wsl -d Ubuntu` from Windows. Copy the verified Linux archive i
     archive=autoreup-0.1.40-lama-cpu.tar.gz
     (cd "$private" && sha256sum -c "$archive.sha256")
     work=$(mktemp -d)
-    tar -xf autoreup-0.1.41-linux.tar.gz -C "$work"
+    tar -xf autoreup-0.1.42-linux.tar.gz -C "$work"
     mkdir "$work/lama"
     tar -xf "$private/$archive" -C "$work/lama"
     (cd "$work/lama" && sha256sum -c ../pgrust_v3/deploy/lama-cpu.sha256)

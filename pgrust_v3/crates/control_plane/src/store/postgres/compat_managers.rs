@@ -475,6 +475,7 @@ impl PgStore {
                 "final_speed_reference",
                 "final_speed",
                 "zoom",
+                "separate_vocals",
                 "remove_sub",
                 "remove_watermark",
                 "inpaint_engine",

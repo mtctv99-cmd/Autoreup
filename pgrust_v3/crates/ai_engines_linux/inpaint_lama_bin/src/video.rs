@@ -429,9 +429,15 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
     let mut calls = 0u64;
     let mut infer_ms = 0.;
     let mut counts = [0u64; 2];
+    let mut qa = ai_engines::cleanup_qa::CleanupQa::default();
+    let samples = ai_engines::cleanup_qa::CleanupQa::sample_indices(
+        &points.keys().copied().collect::<Vec<_>>(),
+        (rate * duration_ms as f64 / 1000.).round() as u64,
+    );
     while input.read(&mut frame[..1])? != 0 {
         input.read_exact(&mut frame[1..])?;
         let t = start_ms.saturating_add((frames as f64 * 1000. / rate).round() as u64);
+        let source_sample = samples.contains(&frames).then(|| frame.clone());
         let mut painted = [false; 2];
         let cue = boundaries.partition_point(|&edge| edge <= t);
         for (index, r) in regions.iter().enumerate() {
@@ -471,6 +477,11 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
         for i in 0..2 {
             counts[i] += u64::from(painted[i]);
         }
+        if let Some(before) = source_sample {
+            for r in regions.iter().filter(|r| r.start <= t && t < r.end) {
+                qa.observe(frames, &before, &frame, w, r.b, r.sub);
+            }
+        }
         output.write_all(&frame)?;
         frames += 1;
     }
@@ -483,7 +494,7 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
     }
     println!(
         "{}",
-        json!({"engine":"lama","survey":report,"context_resize":true,"gpu":gpu,"frames":frames,"logo_frames":counts[0],"subtitle_frames":counts[1],"inferences":calls,"infer_ms":infer_ms,"backend":session.backend(),"fused_inferences":session.fused_calls,"fused_fallback":session.fallback,"reuse_mode":if reuse {"g6"}else{"off"},"reused_regions":reused})
+        json!({"engine":"lama","qa":qa.report(),"survey":report,"context_resize":true,"gpu":gpu,"frames":frames,"logo_frames":counts[0],"subtitle_frames":counts[1],"inferences":calls,"infer_ms":infer_ms,"backend":session.backend(),"fused_inferences":session.fused_calls,"fused_fallback":session.fallback,"reuse_mode":if reuse {"g6"}else{"off"},"reused_regions":reused})
     );
     Ok(())
 }

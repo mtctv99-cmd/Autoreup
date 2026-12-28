@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ai_engines"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "serde",
  "serde_json",
@@ -214,7 +214,7 @@ checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
 name = "control_plane"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "async-trait",
  "axum",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "delivery"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "async-trait",
  "domain",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "discovery"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "domain",
  "hex",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "domain"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "hex",
  "serde",
@@ -990,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "media"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "ai_engines",
  "domain",
@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "providers"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "axum",
  "domain",
@@ -2489,7 +2489,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "worker_sdk"
-version = "0.1.41"
+version = "0.1.42"
 dependencies = [
  "axum",
  "control_plane",

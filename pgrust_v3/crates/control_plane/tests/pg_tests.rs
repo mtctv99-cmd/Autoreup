@@ -85,6 +85,271 @@ fn unique(prefix: &str) -> String {
 mod local_graph;
 
 #[tokio::test]
+async fn pg_v2_shared_cleanup_and_translation_join_distinct_channel_outputs() {
+    use local_graph::{claim, complete, completion, finish_watermark, send, source_probe};
+    let store = test_store().await;
+    for (id, voice, zoom, erase) in [
+        ("a", "voiceA", 1.0, true),
+        ("b", "voiceA", 1.2, true),
+        ("c", "voiceB", 1.3, false),
+    ] {
+        sqlx::query("INSERT INTO browser_profiles(profile_id,name,platform,config) VALUES($1,$1,'youtube',$2)").bind(id).bind(json!({"voice_id":voice,"language":"vi","zoom":zoom,"remove_sub":erase,"separate_vocals":id!="a"})).execute(store.pool()).await.unwrap();
+    }
+    let app = build_router(AppState::new(store.clone()));
+    let app = &app;
+    let input = json!({"job_id":"variants","source_url":"source.mp4","num_chunks":1,"target_channels":["b","a","c"],"workflow_mode":"tts_dubbed"});
+    let mut invalid = input.clone();
+    invalid["target_channels"] = json!(["missing"]);
+    invalid["target_languages"] = json!(["vi"]);
+    let (s, v) = send(app, "POST", "/api/v2/jobs", invalid).await;
+    assert!(
+        s.is_client_error() && v.to_string().contains("missing"),
+        "{s} {v}"
+    );
+    for _ in 0..2 {
+        let (s, v) = send(app, "POST", "/api/v2/jobs", input.clone()).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        assert_eq!(v["data"]["outputs"].as_array().unwrap().len(), 3);
+    }
+    let commit = |t: &control_plane::ClaimedTask, artifacts: Value| json!({"task_id":t.task_id,"lease_id":t.lease_id,"fencing_token":t.fencing_token,"artifacts":artifacts});
+    let probe = claim(app, &["job_init"], 1).await.pop().unwrap();
+    assert_eq!(
+        complete(app, commit(&probe, source_probe(&probe, 1000)))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let stems = claim(app, &["separate_audio"], 4).await;
+    assert_eq!(stems.len(), 1);
+    let stem = &stems[0];
+    assert_eq!(
+        stem.payload["source_artifact_path"],
+        probe.payload["output_path"]
+    );
+    sqlx::query("UPDATE browser_profiles SET config = '{}'::jsonb, platform='tiktok'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    finish_watermark(app, json!([])).await;
+    let audio = claim(app, &["audio_chunk"], 1).await.pop().unwrap();
+    assert_eq!(
+        complete(
+            app,
+            commit(
+                &audio,
+                json!({"kind":"audio_chunk","path":audio.payload["output_path"],"size_bytes":32044})
+            )
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let stt = claim(app, &["stt"], 1).await.pop().unwrap();
+    let speech =
+        json!({"kind":"transcribed","segments":[{"start_ms":150,"end_ms":850,"text":"text"}]});
+    assert_eq!(complete(app, commit(&stt, speech)).await.0, StatusCode::OK);
+    let cleans = claim(app, &["clean_chunk"], 4).await;
+    assert_eq!(cleans.len(), 2);
+    let shared = cleans.iter().find(|t| t.language.is_empty()).unwrap();
+    let other = cleans.iter().find(|t| t.language == "vi--c3").unwrap();
+    assert_eq!(other.payload["render_config"]["remove_sub"], false);
+    let translations = claim(app, &["translate"], 4).await;
+    assert_eq!(translations.len(), 1);
+    let mut clean = completion(shared, "cleaned_chunk");
+    clean["artifacts"]["cleanup"] = json!({"engine":"lama","gpu":true,"infer_ms":50});
+    assert_eq!(complete(app, clean).await.0, StatusCode::OK);
+    assert!(claim(app, &["overlay_chunk"], 4).await.is_empty());
+    let translated =
+        json!({"kind":"translated","segments":[{"start_ms":150,"end_ms":850,"text":"hello"}]});
+    assert_eq!(
+        complete(app, commit(&translations[0], translated.clone()))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let voices = claim(app, &["tts"], 4).await;
+    assert_eq!(voices.len(), 2);
+    let renders = claim(app, &["overlay_chunk"], 4).await;
+    assert_eq!(renders.len(), 2);
+    for t in &renders {
+        assert_eq!(t.payload["channel_config"]["platform"], "youtube");
+        assert_eq!(
+            t.payload["render_config"]["zoom"],
+            if t.language == "vi" { 1.0 } else { 1.2 }
+        );
+        assert_eq!(
+            t.payload["clean_artifact_path"],
+            shared.payload["output_path"]
+        );
+        assert_eq!(t.payload["transcript"], translated);
+        let mut rendered = completion(t, "rendered_chunk");
+        rendered["artifacts"]["duration_ms"] = json!(1000);
+        rendered["artifacts"]["size_bytes"] = json!(17526);
+        rendered["artifacts"]["cleanup"] = json!({"engine":"skip"});
+        assert_eq!(complete(app, rendered).await.0, StatusCode::OK);
+    }
+    assert!(claim(app, &["final_concat"], 4).await.is_empty());
+    for t in &voices {
+        assert_eq!(
+            t.payload["voice_id"],
+            if t.language == "vi" {
+                "voiceA"
+            } else {
+                "voiceB"
+            }
+        );
+        assert_eq!(complete(app,commit(t,json!({"kind":"dubbed_audio","path":t.payload["output_path"],"size_bytes":32044}))).await.0,StatusCode::OK);
+    }
+    assert_eq!(
+        complete(app, completion(other, "cleaned_chunk")).await.0,
+        StatusCode::OK
+    );
+    let third = claim(app, &["overlay_chunk"], 4).await.pop().unwrap();
+    assert_eq!(
+        third.payload["clean_artifact_path"],
+        other.payload["output_path"]
+    );
+    assert_eq!(
+        complete(app, completion(&third, "rendered_chunk")).await.0,
+        StatusCode::OK
+    );
+    let mut finals = claim(app, &["final_concat"], 4).await;
+    assert_eq!(finals.len(), 1);
+    assert_eq!(finals[0].language, "vi");
+    assert!(finals[0]
+        .payload
+        .get("accompaniment_artifact_path")
+        .is_none());
+    let separated = |t: &control_plane::ClaimedTask| {
+        commit(
+            t,
+            json!({"kind":"separated_audio","size_bytes":42,"path":t.payload["output_path"],"duration_ms":1000,"separation":{}}),
+        )
+    };
+    let (s, v) = complete(app, separated(stem)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    finals.extend(claim(app, &["final_concat"], 4).await);
+    assert_eq!(finals.len(), 3);
+    for t in &finals {
+        assert_eq!(t.payload["target_language"], "vi");
+        assert_eq!(t.payload["separate_vocals"], t.language != "vi");
+        if t.language != "vi" {
+            assert_eq!(
+                t.payload["accompaniment_artifact_path"],
+                stem.payload["output_path"]
+            );
+        }
+        let owner = if t.language == "vi--c3" {
+            "vi--c3"
+        } else {
+            "vi"
+        };
+        assert_eq!(
+            t.payload["dubbed_audio"][0]["path"],
+            voices.iter().find(|v| v.language == owner).unwrap().payload["output_path"]
+        );
+        assert_eq!(
+            complete(app, completion(t, "finalized")).await.0,
+            StatusCode::OK
+        );
+    }
+    let (s, detail) = send(app, "GET", "/api/v2/jobs/variants", Value::Null).await;
+    assert_eq!(s, StatusCode::OK, "{detail}");
+    assert_eq!(
+        detail["data"]["cost_estimate"]["cleanup_gpu_infer_ms"],
+        50.0
+    );
+    assert!(detail["data"]["stage_attempts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["stage"] == "translate" && p["attempts"] == 1 && p["retries"] == 0));
+    let reports = detail["data"]["cleanup_reports"].as_array().unwrap();
+    assert_eq!(reports.len(), 3);
+    assert_eq!(
+        reports
+            .iter()
+            .filter(|r| r["stage"] == "clean_chunk")
+            .count(),
+        1
+    );
+    assert!(detail["data"]["stage_progress"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["stage"] == "clean_chunk" && p["done"] == 1));
+    let (s, v) = send(
+        app,
+        "POST",
+        "/api/v2/jobs/variants/retry",
+        json!({"stage":"overlay_chunk","language":"vi--c2"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let retry = claim(
+        app,
+        &["translate", "tts", "overlay_chunk", "clean_chunk"],
+        4,
+    )
+    .await;
+    assert_eq!(retry.len(), 1);
+    assert_eq!(retry[0].language, "vi--c2");
+    assert_eq!(
+        retry[0].payload["clean_artifact_path"],
+        shared.payload["output_path"]
+    );
+    assert_eq!(
+        complete(app, completion(&retry[0], "rendered_chunk"))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let rejoined = claim(app, &["final_concat"], 4).await;
+    assert_eq!(rejoined.len(), 1);
+    assert_eq!(
+        rejoined[0].payload["accompaniment_artifact_path"],
+        stem.payload["output_path"]
+    );
+    assert_eq!(
+        complete(app, completion(&rejoined[0], "finalized")).await.0,
+        StatusCode::OK
+    );
+    let (s, v) = send(
+        app,
+        "POST",
+        "/api/v2/jobs/variants/retry",
+        json!({"stage":"separate_audio"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let next = claim(app, &["separate_audio", "final_concat"], 4).await;
+    assert_eq!(next.len(), 1);
+    assert_ne!(next[0].payload["output_path"], stem.payload["output_path"]);
+    assert_eq!(complete(app, separated(&next[0])).await.0, StatusCode::OK);
+    let rejoined = claim(app, &["final_concat"], 4).await;
+    assert_eq!(rejoined.len(), 2);
+    for t in &rejoined {
+        assert_ne!(t.language, "vi");
+        assert_eq!(
+            t.payload["accompaniment_artifact_path"],
+            next[0].payload["output_path"]
+        );
+    }
+    let (s, v) = send(
+        app,
+        "POST",
+        "/api/v2/jobs/variants/retry",
+        json!({"stage":"clean_chunk"}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(claim(app, &["clean_chunk"], 4).await.len(), 2);
+    assert!(claim(app, &["translate", "tts", "overlay_chunk"], 4)
+        .await
+        .is_empty());
+}
+
+#[tokio::test]
 async fn pg_v1_intake_replays_without_replacing_job() {
     let app = build_router(AppState::new(test_store().await));
     local_graph::intake_replays_without_replacing_job(&app).await;

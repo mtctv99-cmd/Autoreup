@@ -128,7 +128,7 @@ impl PgStore {
         };
         let snap = BackpressureSnapshot {
             pending_tts_segments: count("tts"),
-            pending_overlay_chunks: count("overlay_chunk"),
+            pending_overlay_chunks: count("overlay_chunk") + count("clean_chunk"),
             active_jobs: active as usize,
         };
         let was = Self::fetch_flag_simple(&self.pool, &format!("was_tts_throttled:{profile}"))

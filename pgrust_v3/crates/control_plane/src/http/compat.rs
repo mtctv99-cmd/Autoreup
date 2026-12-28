@@ -160,18 +160,18 @@ async fn resolve_target_languages(
     target_channels: &[String],
 ) -> Result<Vec<String>, StoreError> {
     let normalized = normalize_languages_opt(explicit);
-    if !normalized.is_empty() {
+    if !normalized.is_empty() && target_channels.is_empty() {
         return Ok(normalized);
     }
     if !target_channels.is_empty() {
         let profiles = state.store.list_browser_profiles().await?;
-        let wanted: HashSet<&str> = target_channels.iter().map(String::as_str).collect();
+        let mut wanted: HashSet<&str> = target_channels.iter().map(String::as_str).collect();
         let mut langs = std::collections::BTreeSet::new();
         for profile in profiles {
             let pid = profile_str(&profile, "profile_id")
                 .or_else(|| profile_str(&profile, "id"))
                 .unwrap_or("");
-            if wanted.contains(pid) {
+            if wanted.remove(pid) {
                 if let Some(lang) = profile_str(&profile, "language") {
                     let lower = lang.to_ascii_lowercase();
                     if !lower.is_empty() {
@@ -179,6 +179,12 @@ async fn resolve_target_languages(
                     }
                 }
             }
+        }
+        if let Some(id) = wanted.into_iter().min() {
+            return Err(StoreError::InvalidInput(format!("unknown channel: {id}")));
+        }
+        if !normalized.is_empty() {
+            return Ok(normalized);
         }
         if !langs.is_empty() {
             return Ok(langs.into_iter().collect());
@@ -253,7 +259,10 @@ pub(super) async fn v2_create_job(
         title: body.title,
         target_languages,
         // Zero means automatic only for the media graph. Legacy local jobs need a count.
-        num_chunks: body.num_chunks.unwrap_or(0).max(u32::from(workflow_mode.is_none())),
+        num_chunks: body
+            .num_chunks
+            .unwrap_or(0)
+            .max(u32::from(workflow_mode.is_none())),
         priority_boost: body.priority_boost,
         workflow_mode,
         source_id: trim_opt(body.source_id, "source_id", 128)?,
@@ -266,7 +275,7 @@ pub(super) async fn v2_create_job(
         series_title_reuse: body.series_title_reuse,
         intro_trim_seconds,
     };
-    let view = state.store.intake_local_job(req).await?;
+    let view = state.store.intake_v2_job(req).await?;
     state.notify_work();
     Ok((StatusCode::CREATED, v2_ok(json!(view))))
 }
@@ -317,7 +326,8 @@ pub(super) async fn v2_job_detail(
             "num_chunks": detail.job.num_chunks,
             "remaining_chunks": detail.job.remaining_chunks,
             "completion_pct": detail.job.completion_pct,
-            "thumbnail_state": detail.job.thumbnail_state,
+            "thumbnail_state": detail.job.thumbnail_state, "outputs":detail.job.outputs,"stage_progress":detail.stage_progress,"cleanup_reports":detail.cleanup_reports,
+            "stage_attempts":detail.stage_attempts,"cost_estimate":detail.cost_estimate,
             "workflow_mode": detail.workflow_mode,
             "config_version_id": detail.config_version_id,
             "lanes": detail.lanes,
@@ -602,7 +612,8 @@ fn scan_local_processes() -> Vec<LocalProcInfo> {
                 )),
                 "upload_worker" => Some((
                     "upload".into(),
-                    proc_flag(&args, "--worker-id").or_else(|| Some(format!("upload-worker-{pid}"))),
+                    proc_flag(&args, "--worker-id")
+                        .or_else(|| Some(format!("upload-worker-{pid}"))),
                     vec!["upload".into()],
                 )),
                 "discovery_worker" => Some((
@@ -878,7 +889,7 @@ async fn build_worker_inventory(
             expected_render,
             &procs,
             json!({
-                "stages": ["job_init","metadata","watermark","audio_chunk","stt","translate","tts","overlay_chunk","final_concat","thumbnail"],
+                "stages": ["job_init","metadata","watermark","separate_audio","audio_chunk","stt","clean_chunk","translate","tts","overlay_chunk","final_concat","thumbnail"],
                 "video_encoder": "h264_nvenc",
                 "fallback_encoder": "libx264",
                 "gpu_slots_busy": health.gpu_slots_busy,
@@ -1031,7 +1042,9 @@ pub(super) async fn v2_worker_control(
     body: Option<Json<Value>>,
 ) -> Result<Response, ApiError> {
     if action == "scale" {
-        let mut value = body.map(|Json(v)| v).filter(Value::is_object)
+        let mut value = body
+            .map(|Json(v)| v)
+            .filter(Value::is_object)
             .ok_or_else(|| crate::StoreError::InvalidInput("scale request required".into()))?;
         value["stage"] = json!(worker_id);
         let request = serde_json::from_value(value)
@@ -1039,7 +1052,11 @@ pub(super) async fn v2_worker_control(
         let Json(result) = super::scheduler::set_scale(State(state), Json(request)).await?;
         return Ok(v2_ok(result).into_response());
     }
-    Ok(control_not_implemented(&worker_id, &action, body.as_ref().map(|Json(v)| v)))
+    Ok(control_not_implemented(
+        &worker_id,
+        &action,
+        body.as_ref().map(|Json(v)| v),
+    ))
 }
 
 pub(super) async fn v2_system_control(

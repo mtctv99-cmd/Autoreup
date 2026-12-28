@@ -490,26 +490,9 @@ impl MediaWorkerExecutor {
         }
         write_pcm16_wav(&pending, 16_000, 1, &norm_pcm)?;
         let size_bytes = Self::finalize_file(ctx, &pending, &final_path, &staging)?;
-        let sep_meta = if ctx.task.payload["separate_vocals"].as_bool() == Some(true)
-            && self.cfg.sep_bin.is_some()
-        {
-            let sep_dir = final_path
-                .parent()
-                .unwrap_or(&self.cfg.workspace_root)
-                .join(format!("sep_{}", ctx.task.task_id));
-            Some(self.run_vocal_sep_local(ctx, &final_path, &sep_dir).await?)
-        } else {
-            None
-        };
-        let mut out = json!({
-            "kind": "audio_chunk",
-            "path": rel,
-            "size_bytes": size_bytes,
-        });
-        if let Some(m) = sep_meta {
-            out["separation"] = m;
-        }
-        Ok(out)
+        // STT always consumes the original speech. Separate the full-band mix only
+        // for outputs that need it, never the mono 16 kHz recognition proxy.
+        Ok(json!({"kind": "audio_chunk", "path": rel, "size_bytes": size_bytes}))
     }
 
     pub(super) async fn run_stt(&self, ctx: &TaskContext) -> Result<Value, WorkerExecError> {
@@ -854,8 +837,11 @@ impl MediaWorkerExecutor {
                 code: "tts_unconfigured",
                 msg: "missing --tts-url".into(),
             })?;
+        let language = ctx.task.payload["target_language"]
+            .as_str()
+            .unwrap_or(&ctx.task.language);
         let voice = select_voice(
-            &ctx.task.language,
+            language,
             ctx.task.payload["voice_id"].as_str(),
             &self.cfg,
             &rt_tts,
@@ -886,7 +872,7 @@ impl MediaWorkerExecutor {
             .map(|(i, s)| TtsBatchItem {
                 id: i.to_string(),
                 voice_id: voice.clone(),
-                language: ctx.task.language.clone(),
+                language: language.to_owned(),
                 text: s.text.clone(),
             })
             .collect();

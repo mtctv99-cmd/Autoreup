@@ -484,9 +484,23 @@ impl MediaWorkerExecutor {
         })?;
         let wav_s = wav_path.to_string_lossy().into_owned();
         let out_s = out_dir.to_string_lossy().into_owned();
-        let mut args = vec![wav_s.as_str(), out_s.as_str()];
+        let mut args = Vec::new();
+        if let Some(model) = self.cfg.sep_model.as_deref() {
+            args.push(model);
+        } else if matches!(preset, SeparationPreset::TigerOnnx)
+            || Path::new(bin).file_stem().is_some_and(|name| name == "sep_charon_bin") {
+            return Err(WorkerExecError::Permanent {
+                code: "sep_unconfigured",
+                msg: "separator requires --sep-model or PGRUST_SEP_MODEL".into(),
+            });
+        }
+        args.extend([wav_s.as_str(), out_s.as_str()]);
         if matches!(preset, SeparationPreset::CharonTigerDnr) {
             args.push("--tiger-dnr");
+        } else if matches!(preset, SeparationPreset::TigerOnnx) {
+            args.push("--tiger-onnx");
+        } else if matches!(preset, SeparationPreset::DemucsHtDemucs) {
+            args.push("--htdemucs");
         }
         let (stdout, _) = ctx
             .run_with_heartbeat(

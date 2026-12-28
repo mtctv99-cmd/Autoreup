@@ -94,6 +94,7 @@ export interface BrowserProfile {
   channel_name?: string;
   language?: string;
   voice_id?: string;
+  separate_vocals?: boolean;
   final_speed?: number;
   final_speed_reference?: "original";
   zoom?: number;
@@ -167,7 +168,31 @@ export interface PipelineStage {
   scope: 'job' | 'chunk' | 'segment';
 }
 
+export interface JobOutput {
+  lane: string;
+  channel_id?: string | null;
+  target_language: string;
+  shared_separation?: boolean;
+  clean_lane?: string;
+  tts_lane?: string | null;
+  voice_id?: string | null;
+  separate_vocals?: boolean;
+}
+
+export interface StageProgress {
+  stage: string;
+  language?: string | null;
+  done: number;
+  total: number;
+  running: number;
+  failed: number;
+}
+
 export interface Job {
+  outputs?: JobOutput[];
+  current_stage?: string;
+  target_languages?: string[];
+  workflow_mode?: string;
   job_id: string;
   status: string;
   source_url?: string;
@@ -186,7 +211,43 @@ export interface Job {
   series_title_reuse?: boolean;
 }
 
+export interface QualityCheck {
+  status: "ok" | "warning" | "not_measured";
+  samples?: number;
+  suspect?: number;
+}
+
 export interface JobDetailResponse extends Job {
+  cost_estimate?: {
+    status: "partial" | "unpriced";
+    cleanup_gpu_infer_ms: number | null;
+    gpu_usd_per_hour: number | null;
+    cleanup_gpu_usd: number | null;
+    ai_usd: number | null;
+  };
+  stage_attempts?: { stage: string; language?: string; attempts: number; retries: number; finished_wall_ms: number | null }[];
+  lanes?: { language: string; state: string; has_final: boolean }[];
+  stage_progress?: StageProgress[];
+  cleanup_reports?: {
+    stage: string;
+    chunk_index: number;
+    language?: string | null;
+    qa?: (QualityCheck & { drift_ms?: number | null; threshold_ms?: number; audio_ms?: number | null; video_ms?: number | null }) | null;
+    cleanup: null | {
+      elapsed_ms?: number;
+      qa?: QualityCheck & Partial<Record<"subtitle" | "logo" | "blur", QualityCheck>>;
+      engine?: string;
+      gpu?: string | number | boolean;
+      backend?: string;
+      frames?: number;
+      logo_frames?: number;
+      subtitle_frames?: number;
+      infer_ms?: number;
+      inferences?: number;
+      reused_regions?: number;
+      fused_fallback?: number | boolean;
+    };
+  }[];
   output_dir?: string;
   video_path?: string;
   final_video_path?: string;
@@ -246,6 +307,7 @@ export interface UploadProfile {
   schedule?: { times?: string[]; max_per_day?: number } | null;
   language?: string;
   voice_id?: string;
+  separate_vocals?: boolean;
 }
 
 export interface VoiceItem {

@@ -9,6 +9,7 @@
 //! `charon-audio`, `stem-splitter-core`) live in the sibling standalone crate `crates/ai_engines_linux`
 //! so the core workspace remains offline-locked and cross-platform on Windows MSVC and Linux.
 
+pub mod cleanup_qa;
 pub mod dialogue;
 pub mod inpaint;
 pub mod separation;

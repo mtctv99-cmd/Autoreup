@@ -139,7 +139,8 @@ pub async fn plan_final_for_review(
     let rows = sqlx::query("SELECT p.profile_id,p.platform,j.series_key,j.episode_number
         FROM jobs j JOIN browser_profiles p ON j.target_channels @> jsonb_build_array(p.profile_id)
         WHERE j.job_id=$1 AND p.profile_type='upload' AND trim(p.profile_id)<>'' AND trim(p.platform)<>''
-        AND p.config->'delivery_plan_enabled'='true'::jsonb AND p.config->>'language'=$2
+        AND p.config->'delivery_plan_enabled'='true'::jsonb AND CASE WHEN j.intake_request->'outputs' IS NULL THEN p.config->>'language'=$2
+ ELSE j.intake_request->'outputs' @> jsonb_build_array(jsonb_build_object('lane',$2::text,'channel_id',p.profile_id)) END
         ORDER BY p.profile_id")
         .bind(job_id).bind(language).fetch_all(&mut **tx).await?;
     for row in rows {

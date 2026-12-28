@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
+import { stageLabel } from "./outputs";
 import { Card, Button, Badge, SkeletonTable, EmptyState } from "../../components/ui";
 import { PlatformIcon } from "../../components/ui/PlatformIcon";
 import {
@@ -32,8 +33,9 @@ function TargetCard({ profile, selected, onToggle }: {
     <button
       type="button"
       onClick={() => hasTarget && onToggle(profile.id)}
+      aria-pressed={selected}
       disabled={!hasTarget}
-      className={`relative flex h-10 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-colors ${
+      className={`relative flex min-h-12 items-center gap-2 rounded-lg border px-2.5 text-left text-xs transition-colors ${
         !hasTarget
           ? "cursor-not-allowed border-dashed border-border opacity-40"
           : selected
@@ -42,7 +44,12 @@ function TargetCard({ profile, selected, onToggle }: {
       }`}
     >
       <PlatformIcon platform={profile.platform ?? ""} size="sm" />
-      <span className="truncate flex-1 font-medium">{profile.name || profile.id}</span>
+      <span className="min-w-0 flex-1 font-medium">
+        <span className="block truncate">{profile.name || profile.id}</span>
+        <span className="block truncate text-[10px] text-content-muted">
+          {profile.language?.toUpperCase() || "Tự động"} · {profile.separate_vocals ? "Tách giọng gốc" : "Giữ âm gốc"}
+        </span>
+      </span>
       {selected && <CheckSquare weight="fill" className="h-3.5 w-3.5 shrink-0 text-primary" />}
     </button>
   );
@@ -223,7 +230,8 @@ function JobListPage() {
 
           {uploadProfiles.length > 0 && (
             <div>
-              <label className="mb-1.5 block text-xs font-medium text-content-muted">Upload targets</label>
+              <label className="mb-1.5 block text-xs font-medium text-content-muted">Kênh xuất video</label>
+              {addTargets.length > 1 && <p className="mb-2 text-xs text-content-muted">{addTargets.length} bản xuất riêng. Các kênh dùng chung video đã làm sạch khi có cùng thiết lập xóa.</p>}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
                 {[...uploadProfiles]
                   .sort((a, b) => (a.platform || "").localeCompare(b.platform || "") || (a.name || a.id).localeCompare(b.name || b.id))
@@ -288,7 +296,11 @@ function JobListPage() {
                         </span>
                       ) : <span className="text-xs text-content-subtle">-</span>}
                     </td>
-                    <td className="px-4 py-3"><Badge status={job.status} /></td>
+                    <td className="px-4 py-3">
+                      <Badge status={job.status} />
+                      {!!job.outputs?.length && <div className="mt-1 text-xs text-content-muted">{job.outputs.length} bản xuất</div>}
+                      {job.current_stage && <div className="mt-1 text-xs text-content-muted">{stageLabel(job.current_stage)}</div>}
+                    </td>
                     <td className="px-4 py-3 text-xs text-content-muted">{job.created_at ? toVietnamTime(job.created_at) : "-"}</td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-1.5">

@@ -58,6 +58,9 @@ pub trait ControlPlaneStore: Send + Sync {
     async fn health(&self) -> Result<HealthResponse, StoreError>;
     async fn create_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError>;
     async fn intake_local_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError>;
+    async fn intake_v2_job(&self, req: CreateJobRequest) -> Result<JobProgressView, StoreError> {
+        self.intake_local_job(req).await
+    }
     async fn enqueue_task(&self, req: EnqueueTaskRequest) -> Result<u64, StoreError>;
     async fn list_jobs_progress(&self) -> Result<Vec<JobProgressView>, StoreError>;
 

@@ -293,6 +293,8 @@ pub struct JobProgressView {
     pub done_tasks: usize,
     pub failed_tasks: usize,
     pub thumbnail_state: String,
+    #[serde(default)]
+    pub outputs: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,6 +310,14 @@ pub struct JobDetailView {
     pub workflow_mode: Option<WorkflowMode>,
     pub config_version_id: Option<i64>,
     pub lanes: Vec<JobLaneView>,
+    #[serde(default)]
+    pub stage_progress: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub cleanup_reports: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub stage_attempts: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub cost_estimate: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]

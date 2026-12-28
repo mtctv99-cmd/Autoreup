@@ -10,7 +10,7 @@ use worker_sdk::{SdkError, TaskContext};
 use super::ai_cli::{check_thumbnail_quality, decode_base64, encode_base64};
 use super::{extract_pcm16_data, write_pcm16_wav, MediaWorkerExecutor, Segment, WorkerExecError};
 use crate::{
-    build_ass_subtitles, build_final_overlays_args, build_overlay_chunk_args,
+    build_ass_subtitles, build_final_overlays_args,
     build_thumbnail_frame_args, concat_chunks_with_verified_fallback, probe_media_sync,
     validate_full_decode_sync, AssStyleConfig, FinalOverlayPlan, OverlayChunkPlan, SubtitleCue,
 };
@@ -176,6 +176,34 @@ fn parse_series_concat_plan(payload: &Value) -> Result<Option<SeriesConcatPlan>,
     }))
 }
 
+fn clean_encode_args(mut args: Vec<String>, bt709_rgb: bool) -> Vec<String> {
+    // The intermediate feeds all channel renders. Keep the YUV planes and audio
+    // lossless, without holding an NVENC slot throughout the inference pass.
+    for arg in &mut args {
+        if arg == "aac" {
+            *arg = "alac".into();
+        } else if bt709_rgb && arg.contains("format=yuv420p") {
+            *arg = arg.replace("format=yuv420p", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p");
+        }
+    }
+    let mut options = vec!["-qp", "0", "-preset", "ultrafast"];
+    if bt709_rgb {
+        options.extend(["-colorspace", "bt709"]);
+    }
+    args.splice(args.len()-1..args.len()-1, options.into_iter().map(str::to_owned));
+    args
+}
+
+fn duration_qa(video: Option<u64>, audio: Option<u64>) -> Value {
+    let drift = video.zip(audio).map(|(v,a)| v.abs_diff(a));
+    let status = match drift {
+        Some(ms) if ms > 150 => "warning",
+        Some(_) => "ok",
+        None => "not_measured",
+    };
+    json!({"status":status,"video_ms":video,"audio_ms":audio,"drift_ms":drift,"threshold_ms":150})
+}
+
 impl MediaWorkerExecutor {
     async fn render_overlay_attempt(
         &self,
@@ -183,8 +211,16 @@ impl MediaWorkerExecutor {
         plan: &OverlayChunkPlan,
         staging: &Path,
         lama_fps: Option<&str>,
+        bt709: bool,
         gpu: Option<u32>,
     ) -> Result<(Vec<u8>, String), SdkError> {
+        let encode = |args| {
+            if ctx.task.stage == "clean_chunk" {
+                clean_encode_args(args, bt709 && lama_fps.is_some())
+            } else {
+                select_device(args, gpu)
+            }
+        };
         if let Some(fps) = lama_fps {
             let (Some(bin), Some(model)) = (&self.cfg.lama_bin, &self.cfg.lama_model) else {
                 return Err(SdkError::InvalidResponse("LaMa binary and model are required".into()));
@@ -203,14 +239,15 @@ impl MediaWorkerExecutor {
                 "source": plan.source_video, "start_ms": plan.start_ms,
                 "duration_ms": plan.duration_ms, "fps": fps, "regions": plan.blur_regions,
                 "ffmpeg": self.cfg.ffmpeg_bin, "gpu": self.cfg.lama_gpu_enabled,
-                "encode_args": select_device(crate::filter_graph::overlay_output_args(plan, "1:a:0?"),gpu),
+                "encode_args": encode(crate::filter_graph::overlay_output_args(plan, "1:a:0?")),
             });
             fs::write(staging.join("lama.json"), spec.to_string())
                 .map_err(|e| SdkError::Transport(e.to_string()))?;
             let model = model.to_string_lossy();
             return ctx.run_command_guarded(bin, &[&model, "--video", "lama.json"], staging, 16384).await;
         }
-        let args = select_device(build_overlay_chunk_args(plan), gpu);
+        let pre_cut = ctx.task.stage == "overlay_chunk" && ctx.task.payload["clean_artifact_path"].is_string();
+        let args = encode(crate::filter_graph::overlay_input_args(plan, pre_cut));
         let refs: Vec<_> = args.iter().map(String::as_str).collect();
         ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &refs, staging, 16384).await
     }
@@ -220,11 +257,16 @@ impl MediaWorkerExecutor {
         ctx: &TaskContext,
         out_rel: Option<&str>,
     ) -> Result<Value, WorkerExecError> {
-        let mode_str = ctx.task.payload["workflow_mode"].as_str();
+        let payload = &ctx.task.payload;
+        let started = std::time::Instant::now();
+        let clean = ctx.task.stage == "clean_chunk";
+        let kind = if clean { "cleaned_chunk" } else { "rendered_chunk" };
+        let reuse = !clean && !payload["clean_artifact_path"].is_null();
+        let mode_str = payload["workflow_mode"].as_str();
         let (rel, final_path, staging) = self.prepare_attempt_output(out_rel)?;
         let pending = staging.join("output.mp4");
 
-        if mode_str.is_none() {
+        if mode_str.is_none() && !reuse && payload["source_artifact_path"].is_null() {
             // Legacy/synthetic v1 mode without media source artifact.
             let args = vec![
                 "-hide_banner",
@@ -257,16 +299,21 @@ impl MediaWorkerExecutor {
             ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &full, &staging, 16 * 1024)
                 .await?;
             Self::finalize_file(ctx, &pending, &final_path, &staging)?;
-            return Ok(json!({ "kind": "rendered_chunk", "path": rel }));
+            return Ok(json!({ "kind": kind, "path": rel }));
         }
 
-        let src_key = ctx.task.payload["source_artifact_path"]
+        let (key, refs) = if reuse {
+            ("clean_artifact_path", "clean_artifacts")
+        } else {
+            ("source_artifact_path", "source_artifacts")
+        };
+        let src_key = payload[key]
             .as_str()
             .ok_or_else(|| WorkerExecError::Permanent {
                 code: "missing_source_artifact",
                 msg: "missing source_artifact_path".into(),
             })?;
-        let src_path = self.verify_artifact(src_key, ctx.task.payload.get("source_artifacts"))?;
+        let src_path = self.verify_render_input(src_key, payload.get(refs)).await?;
         let start_ms = ctx.task.payload["start_ms"].as_u64().unwrap_or(0);
         let end_ms = ctx.task.payload["end_ms"].as_u64().unwrap_or(0);
         if end_ms <= start_ms {
@@ -276,18 +323,7 @@ impl MediaWorkerExecutor {
             });
         }
 
-        let ffprobe = self.cfg.ffprobe_bin.clone();
-        let src_c = src_path.clone();
-        let probe = tokio::task::spawn_blocking(move || probe_media_sync(&ffprobe, &src_c))
-            .await
-            .map_err(|e| WorkerExecError::Transient {
-                code: "join_error",
-                msg: e.to_string(),
-            })?
-            .map_err(|e| WorkerExecError::Permanent {
-                code: "ffprobe_failed",
-                msg: e.to_string(),
-            })?;
+        let probe = self.media_header(&src_path).await?;
         let video = probe.video.ok_or_else(|| WorkerExecError::Permanent {
             code: "missing_video_stream",
             msg: "source has no video stream".into(),
@@ -297,7 +333,7 @@ impl MediaWorkerExecutor {
 
         let mut ass_path: Option<String> = None;
         let tr = &ctx.task.payload["transcript"];
-        if tr["kind"].as_str() != Some("no_speech") {
+        if !clean && tr["kind"].as_str() != Some("no_speech") {
             if let Ok(segs) = serde_json::from_value::<Vec<Segment>>(tr["segments"].clone()) {
                 let cues: Vec<SubtitleCue> = segs
                     .into_iter()
@@ -384,21 +420,26 @@ impl MediaWorkerExecutor {
                         code: "io_error",
                         msg: e.to_string(),
                     })?;
-                    ass_path = Some(ass_file.to_string_lossy().into_owned());
+                    ass_path = Some("subs.ass".into());
                 }
             }
         }
 
-        let (watermark_engine, blur_regions, lama) = crate::watermark::cleanup_plan(
-            &ctx.task.payload,
-            width,
-            height,
-            self.cfg.lama_bin.is_some() && self.cfg.lama_model.is_some(),
-        ).map_err(|msg| WorkerExecError::Permanent { code: "invalid_cleanup", msg })?;
+        let (watermark_engine, blur_regions, lama) = if reuse {
+            (crate::watermark::WatermarkEngine::Skip, Vec::new(), false)
+        } else {
+            crate::watermark::cleanup_plan(
+                &ctx.task.payload,
+                width,
+                height,
+                self.cfg.lama_bin.is_some() && self.cfg.lama_model.is_some(),
+            ).map_err(|msg| WorkerExecError::Permanent { code: "invalid_cleanup", msg })?
+        };
+        let bt709 = video.color_space.as_deref() == Some("bt709");
         let lama_fps = lama.then(|| video.r_frame_rate.as_deref().unwrap_or(""));
-        let cleanup_engine = if lama { json!("lama") } else { json!(watermark_engine) };
+        let cleanup_engine = if reuse { json!("reused") } else if lama { json!("lama") } else { json!(watermark_engine) };
         let mut acquired_gpu = None;
-        let encoder = if self.cfg.video_encoder == "h264_nvenc" {
+        let encoder = if !clean && self.cfg.video_encoder == "h264_nvenc" {
             match ctx
                 .acquire_gpu("nvenc", None, Some(ctx.task.lease_ttl_secs))
                 .await
@@ -414,7 +455,7 @@ impl MediaWorkerExecutor {
             "libx264".to_string()
         };
 
-        let rc = ctx.task.payload.get("render_config");
+        let rc = payload.get("render_config").filter(|_| !clean);
         let zoom = rc
             .and_then(|v| v.get("zoom"))
             .and_then(Value::as_f64)
@@ -428,7 +469,7 @@ impl MediaWorkerExecutor {
         let plan = OverlayChunkPlan {
             source_video: src_path.to_string_lossy().into_owned(),
             output_path: pending.to_string_lossy().into_owned(),
-            start_ms,
+            start_ms: if reuse { 0 } else { start_ms },
             duration_ms: end_ms - start_ms,
             video_width: width,
             video_height: height,
@@ -449,7 +490,7 @@ impl MediaWorkerExecutor {
         let render_res = ctx
             .run_with_heartbeat(
                 Duration::from_secs(5),
-                self.render_overlay_attempt(ctx, &plan, &staging, lama_fps, acquired_gpu),
+                self.render_overlay_attempt(ctx, &plan, &staging, lama_fps, bt709, acquired_gpu),
             )
             .await;
 
@@ -466,7 +507,7 @@ impl MediaWorkerExecutor {
                 cpu_plan.video_encoder = "libx264".into();
                 ctx.run_with_heartbeat(
                     Duration::from_secs(5),
-                    self.render_overlay_attempt(ctx, &cpu_plan, &staging, lama_fps, None),
+                    self.render_overlay_attempt(ctx, &cpu_plan, &staging, lama_fps, bt709, None),
                 )
                 .await
                 .and_then(|result| result)
@@ -481,7 +522,7 @@ impl MediaWorkerExecutor {
             let _ = ctx.release_gpu().await;
         }
         let stdout = final_res?;
-        let cleanup = if lama {
+        let mut cleanup = if lama {
             serde_json::from_slice::<Value>(&stdout).map_err(|e| WorkerExecError::Transient {
                 code: "lama_report_invalid",
                 msg: e.to_string(),
@@ -489,8 +530,26 @@ impl MediaWorkerExecutor {
         } else {
             json!({"engine":cleanup_engine})
         };
-        Self::finalize_file(ctx, &pending, &final_path, &staging)?;
-        Ok(json!({ "kind": "rendered_chunk", "path": rel, "cleanup": cleanup }))
+        if clean {
+            if !cleanup.is_object() {
+                return Err(WorkerExecError::Transient {
+                    code: "lama_report_invalid", msg: "expected JSON object".into(),
+                });
+            }
+            cleanup["elapsed_ms"] = json!(started.elapsed().as_millis());
+            if !cleanup["qa"].is_object() {
+                cleanup["qa"] = json!({"status":"not_measured","samples":0});
+            }
+            let verified = self.media_header(&pending).await?;
+            if verified.video.is_none() || verified.duration_ms.abs_diff(end_ms - start_ms) > 150 {
+                return Err(WorkerExecError::Permanent {
+                    code: "bad_clean_chunk",
+                    msg: format!("expected {} ms video, got {} ms", end_ms-start_ms, verified.duration_ms),
+                });
+            }
+        }
+        let size = Self::finalize_file(ctx, &pending, &final_path, &staging)?;
+        Ok(json!({ "kind": kind, "path": rel, "cleanup": cleanup, "duration_ms": end_ms-start_ms, "size_bytes": size }))
     }
 
     pub(super) async fn run_final_concat(
@@ -512,7 +571,7 @@ impl MediaWorkerExecutor {
         }
         let mut chunk_paths = Vec::with_capacity(inputs.len());
         for rel in &inputs {
-            chunk_paths.push(self.verify_artifact(rel, ctx.task.payload.get("input_artifacts"))?);
+            chunk_paths.push(self.verify_render_input(rel, ctx.task.payload.get("input_artifacts")).await?);
         }
 
         let (rel, final_path, staging) = self.prepare_attempt_output(out_rel)?;
@@ -527,7 +586,9 @@ impl MediaWorkerExecutor {
         let ffmpeg = self.cfg.ffmpeg_bin.clone();
         let ffprobe = self.cfg.ffprobe_bin.clone();
         let threads = self.cfg.threads;
-        let concat_target = if ctx.task.payload["workflow_mode"].as_str() == Some("tts_dubbed") {
+        let dubbed = ctx.task.payload["workflow_mode"].as_str() == Some("tts_dubbed");
+        let separate = super::separation::wants_background(&ctx.task.payload);
+        let concat_target = if dubbed || separate {
             concat_only.clone()
         } else {
             pending.clone()
@@ -559,8 +620,8 @@ impl MediaWorkerExecutor {
             msg,
         })?;
 
-        if ctx.task.payload["workflow_mode"].as_str() == Some("tts_dubbed") {
-            self.mux_dubbed_audio(ctx, &staging, &concat_only, &pending)
+        if dubbed || separate {
+            self.mux_final_audio(ctx, &staging, &concat_only, &pending, dubbed, separate)
                 .await?;
         }
         if let Some(rc) = ctx.task.payload.get("render_config") {
@@ -580,6 +641,13 @@ impl MediaWorkerExecutor {
                 code: "final_decode_failed",
                 msg: e.to_string(),
             })?;
+        let qa = match self.media_header(&pending).await {
+            Ok(info) => duration_qa(
+                info.video.and_then(|v| v.duration_ms),
+                info.audio.and_then(|a| a.duration_ms),
+            ),
+            Err(_) => duration_qa(None,None),
+        };
         Self::finalize_file(ctx, &pending, &final_path, &staging)?;
         if let Some(plan) = parse_series_concat_plan(&ctx.task.payload)? {
             let full_series_path = self.run_series_concat(ctx, plan, &final_path).await?;
@@ -587,9 +655,10 @@ impl MediaWorkerExecutor {
                 "kind": "finalized",
                 "path": rel,
                 "full_series_path": full_series_path,
+                "qa": qa,
             }));
         }
-        Ok(json!({ "kind": "finalized", "path": rel }))
+        Ok(json!({ "kind": "finalized", "path": rel, "qa": qa }))
     }
 
     async fn run_series_concat(
@@ -713,12 +782,14 @@ impl MediaWorkerExecutor {
         Ok(plan.output_path)
     }
 
-    async fn mux_dubbed_audio(
+    async fn mux_final_audio(
         &self,
         ctx: &TaskContext,
         staging: &Path,
         concat_only: &Path,
         pending: &Path,
+        dubbed: bool,
+        separate: bool,
     ) -> Result<(), WorkerExecError> {
         let src_key = ctx.task.payload["source_artifact_path"]
             .as_str()
@@ -726,7 +797,22 @@ impl MediaWorkerExecutor {
                 code: "missing_source_artifact",
                 msg: "missing source_artifact_path".into(),
             })?;
-        let src_path = self.verify_artifact(src_key, ctx.task.payload.get("source_artifacts"))?;
+        let src_path = self.verify_render_input(src_key, ctx.task.payload.get("source_artifacts")).await?;
+        let probe = self.media_header(&src_path).await?;
+        let duration_ms = probe.duration_ms;
+        let bg_path = if separate {
+            self.background_stem(ctx, staging, &src_path, duration_ms).await?
+        } else {
+            src_path
+        };
+        if !dubbed {
+            ctx.run_command_guarded(&self.cfg.ffmpeg_bin, &[
+                "-v", "error", "-nostdin", "-xerror", "-i", &concat_only.to_string_lossy(),
+                "-i", &bg_path.to_string_lossy(), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", &pending.to_string_lossy(),
+            ], staging, 16384).await?;
+            return Ok(());
+        }
         let dubbed_arr = ctx.task.payload["dubbed_audio"].as_array().ok_or_else(|| {
             WorkerExecError::Permanent {
                 code: "missing_dubbed_audio",
@@ -739,20 +825,6 @@ impl MediaWorkerExecutor {
                 msg: "missing transcripts".into(),
             }
         })?;
-        let ffprobe_bin = self.cfg.ffprobe_bin.clone();
-        let src_c = src_path.clone();
-        let probe = tokio::task::spawn_blocking(move || probe_media_sync(&ffprobe_bin, &src_c))
-            .await
-            .map_err(|e| WorkerExecError::Transient {
-                code: "join_error",
-                msg: e.to_string(),
-            })?
-            .map_err(|e| WorkerExecError::Permanent {
-                code: "ffprobe_failed",
-                msg: e.to_string(),
-            })?;
-        let duration_ms = probe.duration_ms;
-
         let invalid_window = || WorkerExecError::Permanent {
             code: "bad_dubbed_item",
             msg: "dubbed chunk coverage differs from probe timeline".into(),
@@ -814,12 +886,6 @@ impl MediaWorkerExecutor {
                 }
             }
         }
-        let bg_path =
-            if let Some(acc_rel) = ctx.task.payload["accompaniment_artifact_path"].as_str() {
-                self.verify_artifact(acc_rel, ctx.task.payload.get("source_artifacts"))?
-            } else {
-                src_path.clone()
-            };
         let concat_s = concat_only.to_string_lossy().into_owned();
         let src_s = bg_path.to_string_lossy().into_owned();
         let dub_s = dubbed_wav.to_string_lossy().into_owned();
@@ -834,7 +900,10 @@ impl MediaWorkerExecutor {
             "-i".into(),
             concat_s,
         ];
-        let filter_complex = if speech_intervals.is_empty() && probe.audio.is_some() {
+        let filter_complex = if separate && !speech_intervals.is_empty() {
+            args.extend(["-i".into(), src_s, "-i".into(), dub_s]);
+            "[1:a:0]aresample=48000,volume=0.35[bg];[2:a:0]aresample=48000[fg];[fg][bg]amix=inputs=2:duration=first:normalize=0[aout]".to_owned()
+        } else if speech_intervals.is_empty() && (separate || probe.audio.is_some()) {
             args.extend(["-i".into(), src_s]);
             "[1:a:0]aresample=48000[aout]".to_string()
         } else if probe.audio.is_some() && !speech_intervals.is_empty() {
@@ -1166,7 +1235,7 @@ impl MediaWorkerExecutor {
                 code: "missing_source_artifact",
                 msg: "missing source_artifact_path".into(),
             })?;
-        let src_path = self.verify_artifact(src_key, ctx.task.payload.get("source_artifacts"))?;
+        let src_path = self.verify_render_input(src_key, ctx.task.payload.get("source_artifacts")).await?;
         let (rel, final_path, staging) = self.prepare_attempt_output(out_rel)?;
         let pending = staging.join("output.jpg");
 
@@ -1497,6 +1566,13 @@ mod series_concat_tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn duration_warnings_require_measured_streams() {
+        assert_eq!(duration_qa(None, Some(100))["status"], "not_measured");
+        assert_eq!(duration_qa(Some(1000), Some(1150))["status"], "ok");
+        assert_eq!(duration_qa(Some(1200), Some(1000))["status"], "warning");
+    }
 
     #[test]
     fn parses_series_concat_plan_in_episode_order() {

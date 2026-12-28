@@ -1,0 +1,128 @@
+"""Offline protocol tests. All HTTP requests terminate on an ephemeral loopback mock."""
+import hashlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from threading import Thread
+import unittest
+from urllib.parse import parse_qs
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.task = 'ext_123456789abc'
+        self.status = 'pending'
+        self.url = ''
+        self.channel = 'test'
+        self.drop = False
+        self.ready = True
+        fixture = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                fixture.calls.append((self.command, self.path))
+                if self.headers.get('X-API-Key') != 'mock-only':
+                    return self.send_error(403)
+                if self.path == '/api/v2/external/channels':
+                    data = dict(channels=[dict(id='test', platform='youtube', session_ready=fixture.ready)])
+                elif self.path == '/api/v2/external/upload' and self.command == 'POST':
+                    fixture.form = parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
+                    if fixture.drop:
+                        return
+                    data = dict(task_id=fixture.task, channel_id='test', platform='youtube', status='pending')
+                elif self.path == '/api/v2/external/upload/' + fixture.task:
+                    data = dict(task_id=fixture.task, channel_id=fixture.channel, platform='youtube',
+                                status=fixture.status, uploaded_video_url=fixture.url)
+                else:
+                    return self.send_error(404)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(dict(ok=True, **data)).encode())
+
+            do_POST = do_GET
+
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.video = root / 'a b.mp4'
+        self.video.write_bytes(b'mock data')
+        self.item = dict(intent_key='intent', destination='test', profile_id='test', platform='youtube',
+                         final_artifact_key=self.video.name, state='ready', final_revision=1)
+        self.approval = dict(channel_id='test', platform='youtube', title='Offline & test',
+                             final_artifact_key=self.video.name, sha256=hashlib.sha256(b'mock data').hexdigest())
+        self.config = dict(port=server.server_port, enabled=True, ledger=str(root / 'ledger.sqlite'),
+                           approvals={'intent': self.approval})
+        self.path = root / 'bridge.json'
+        self.env = dict(PGRUST_SEVER_CONFIG=str(self.path), PGRUST_ARTIFACT_ROOT=str(root),
+                        SEVER_API_KEY='mock-only', PGRUST_SEVER_WORKER_LIVE='1')
+        if os.name == 'nt':
+            self.env['SystemRoot'] = os.environ['SystemRoot']
+
+    def invoke(self, action='submit'):
+        self.path.write_text(json.dumps(self.config), encoding='utf-8')
+        result = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / 'sever_upload.py')],
+                                input=json.dumps(dict(action=action, item=self.item)), env=self.env,
+                                capture_output=True, text=True, check=True, timeout=8)
+        self.assertNotIn('mock-only', result.stdout + result.stderr)
+        return json.loads(result.stdout)
+
+    def test_requires_live_config_approval_and_content(self):
+        self.env.pop('PGRUST_SEVER_WORKER_LIVE')
+        self.assertNotEqual(self.invoke()['outcome'], 'confirmed')
+        self.env['PGRUST_SEVER_WORKER_LIVE'] = '1'
+        self.config['enabled'] = False
+        self.invoke()
+        self.config['enabled'] = True
+        self.video.write_bytes(b'changed')
+        self.invoke()
+        self.config['approvals'] = {}
+        self.assertEqual(self.invoke()['outcome'], 'retryable')
+        self.assertEqual(self.calls, [])
+
+    def test_lost_receipt_never_reposts(self):
+        self.drop = True
+        self.assertEqual(self.invoke()['outcome'], 'ambiguous_unknown')
+        self.assertEqual(self.invoke('reconcile')['outcome'], 'retry_later')
+        self.invoke()
+        self.assertEqual([method for method, _ in self.calls], ['GET', 'POST'])
+
+    def test_reconcile_requires_matching_done_url(self):
+        self.assertEqual(self.invoke('reconcile')['outcome'], 'retry_later')
+        self.assertEqual(self.calls, [])
+        self.ready = False
+        self.assertEqual(self.invoke()['outcome'], 'retryable')
+        self.ready = True
+        self.assertEqual(self.invoke()['outcome'], 'ambiguous_unknown')
+        self.assertEqual(self.form['video_path'], [str(self.video.resolve())])
+        self.assertEqual(self.form['title'], ['Offline & test'])
+        self.assertEqual(self.form['publish_mode'], ['schedule'])
+        self.invoke()
+        self.url = 'https://youtu.be/abcdefghijk'
+        self.assertEqual(self.invoke('reconcile')['outcome'], 'retry_later')
+        self.status = 'done'
+        self.channel = 'wrong'
+        self.assertEqual(self.invoke('reconcile')['outcome'], 'retry_later')
+        self.channel = 'test'
+        self.url = 'https://youtube.com.example.invalid/watch?v=abcdefghijk'
+        self.assertEqual(self.invoke('reconcile')['outcome'], 'retry_later')
+        self.url = 'https://www.youtube.com/watch?v=abcdefghijk'
+        self.assertEqual(self.invoke('reconcile')['external_id'], self.url)
+        self.assertEqual(sum(m == 'POST' for m, _ in self.calls), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

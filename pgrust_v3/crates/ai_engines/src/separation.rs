@@ -10,10 +10,14 @@ use crate::AiEngineError;
 pub enum SeparationPreset {
     /// `stem-splitter-core 1.3.0` (ort CUDA auto, 10.4x CPU speedup, 13.17 dB SDR).
     StemSplitterHtDemucs,
+    /// Local Demucs CLI adapter with explicit checkpoint.
+    DemucsHtDemucs,
     /// `charon-audio 0.1.2` (ort CPU/CoreML, 13.8x CPU speedup, 13.48 dB SDR).
     CharonHtDemucs,
     /// `charon-audio 0.1.2` TIGER-DnR speech/SFX vs music branch.
     CharonTigerDnr,
+    /// Apache 2.0 TIGER-DnR (audiojs export), music and effects.
+    TigerOnnx,
     /// Mel-Band-RoFormer ONNX (`MSS_ONNX_TensorRT`, ~10.98 dB Multisong, MIT).
     MelBandRoFormerOnnx,
     /// SCNet ONNX (`MSS_ONNX_TensorRT`, ~10.69 dB vocals, MIT).
@@ -22,13 +26,13 @@ pub enum SeparationPreset {
 
 impl SeparationPreset {
     pub fn is_research_only_weights(self) -> bool {
-        matches!(self, Self::StemSplitterHtDemucs | Self::CharonHtDemucs)
+        matches!(self, Self::StemSplitterHtDemucs | Self::CharonHtDemucs | Self::DemucsHtDemucs)
     }
 
     pub fn supports_cuda_ep(self) -> bool {
         matches!(
             self,
-            Self::StemSplitterHtDemucs | Self::MelBandRoFormerOnnx | Self::ScNetOnnx
+            Self::TigerOnnx | Self::StemSplitterHtDemucs | Self::MelBandRoFormerOnnx | Self::ScNetOnnx
         )
     }
 
