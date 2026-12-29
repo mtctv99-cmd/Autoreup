@@ -245,6 +245,115 @@ fn fade_only_tracks_recent_subtitle_strokes() {
     }
 }
 
+// One pending crop at a time keeps memory independent of the region count.
+struct MergeScratch {
+    candidate: Vec<u8>,
+    previous: Vec<u8>,
+    ages: Vec<u8>,
+}
+impl MergeScratch {
+    fn new(pixels: usize) -> Self {
+        Self {
+            candidate: vec![0; pixels],
+            previous: vec![0; pixels],
+            ages: vec![0; pixels],
+        }
+    }
+}
+
+fn compatible_union(a: Bbox, b: Bbox, w: usize, h: usize) -> ResultBox<Option<Bbox>> {
+    use ai_engines::inpaint::plan_lama_context;
+    let roi = plan_lama_context(a, w, h, true)?;
+    let union = Bbox {
+        x0: a.x0.min(b.x0),
+        y0: a.y0.min(b.y0),
+        x1: a.x1.max(b.x1),
+        y1: a.y1.max(b.y1),
+    };
+    Ok(
+        (roi == plan_lama_context(b, w, h, true)? && roi == plan_lama_context(union, w, h, true)?)
+            .then_some(union),
+    )
+}
+
+fn rows(b: Bbox, w: usize) -> impl Iterator<Item = std::ops::Range<usize>> {
+    (b.y0 as usize..b.y1 as usize).map(move |y| y * w + b.x0 as usize..y * w + b.x1 as usize)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_regions(
+    frame: &mut [u8],
+    mask: &mut [u8],
+    w: usize,
+    h: usize,
+    regions: &[Region],
+    t: u64,
+    survey: Option<&OverlaySurvey>,
+    history: &mut [u8],
+    fade_frames: u8,
+    mut merge: Option<&mut MergeScratch>,
+    mut apply: impl FnMut(usize, &mut [u8], &[u8], Bbox) -> ResultBox<()>,
+) -> ResultBox<[bool; 2]> {
+    let mut painted = [false; 2];
+    if let Some(s) = merge.as_deref_mut() {
+        s.previous.copy_from_slice(history);
+    }
+    let mut active = regions
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.start <= t && t < r.end)
+        .peekable();
+    while let Some((index, r)) = active.next() {
+        let fades = |r: &Region| r.sub && r.start == 0 && r.end == u64::MAX;
+        let fade = fades(r).then_some((&mut *history, fade_frames));
+        let Some(mut target) = glyph_mask(frame, mask, w, h, r, survey, fade) else {
+            continue;
+        };
+        painted[r.sub as usize] = true;
+        if let Some(s) = merge.as_deref_mut() {
+            // Probe adjacent active regions before compositing. Do not consume an
+            // incompatible candidate: detect it again on the painted frame.
+            while let Some(&(_, next)) = active.peek() {
+                let fade = fades(next).then(|| {
+                    // Overlapping subtitles must age only once within a union.
+                    for row in rows(next.b, w) {
+                        s.ages[row.clone()].copy_from_slice(&s.previous[row]);
+                    }
+                    (s.ages.as_mut_slice(), fade_frames)
+                });
+                let Some(b) = glyph_mask(frame, &mut s.candidate, w, h, next, survey, fade) else {
+                    break;
+                };
+                let Some(union) = compatible_union(target, b, w, h)? else {
+                    for row in rows(b, w) {
+                        s.candidate[row].fill(0);
+                    }
+                    break;
+                };
+                if fades(next) {
+                    for row in rows(next.b, w) {
+                        history[row.clone()].copy_from_slice(&s.ages[row]);
+                    }
+                }
+                for row in rows(b, w) {
+                    for (dst, src) in mask[row.clone()].iter_mut().zip(&mut s.candidate[row]) {
+                        *dst |= *src;
+                        *src = 0;
+                    }
+                }
+                target = union;
+                painted[next.sub as usize] = true;
+                active.next();
+            }
+        }
+        apply(index, frame, mask, target)?;
+        for row in rows(target, w) {
+            mask[row].fill(0);
+        }
+    }
+    Ok(painted)
+}
+
 pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
     let v: Value = serde_json::from_slice(&std::fs::read(path)?)?;
     let (w, h) = (
@@ -371,6 +480,10 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
     let gpu = v["gpu"].as_bool().unwrap_or(false);
     let mut session = Engine::new(model, gpu, true)?;
     let reuse = std::env::var("PGRUST_LAMA_REUSE").as_deref() == Ok("g6");
+    let merge_enabled = !reuse
+        && regions.len() > 1
+        && std::env::var("PGRUST_LAMA_MERGE_MASKS").as_deref() == Ok("1");
+    let mut merge = merge_enabled.then(|| MergeScratch::new(w * h));
     let mut boundaries: Vec<u64> = cues.iter().flat_map(|&(a, b)| [a, b]).collect();
     boundaries.sort_unstable();
     // Keep a bounded number of independent, never shared region anchors.
@@ -438,15 +551,19 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
         input.read_exact(&mut frame[1..])?;
         let t = start_ms.saturating_add((frames as f64 * 1000. / rate).round() as u64);
         let source_sample = samples.contains(&frames).then(|| frame.clone());
-        let mut painted = [false; 2];
         let cue = boundaries.partition_point(|&edge| edge <= t);
-        for (index, r) in regions.iter().enumerate() {
-            if t < r.start || t >= r.end {
-                continue;
-            }
-            let fade = (r.sub && r.start == 0 && r.end == u64::MAX)
-                .then_some((history.as_mut_slice(), fade_frames));
-            if let Some(b) = glyph_mask(&frame, &mut mask, w, h, r, Some(&survey), fade) {
+        let painted = paint_regions(
+            &mut frame,
+            &mut mask,
+            w,
+            h,
+            &regions,
+            t,
+            Some(&survey),
+            &mut history,
+            fade_frames,
+            merge.as_mut(),
+            |index, frame, mask, b| {
                 let cache = anchors.get_mut(index).map(|slot| {
                     (
                         slot,
@@ -458,11 +575,7 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
                     )
                 });
                 let was_fallback = session.fallback;
-                let (_, ms) = paint(&mut session, &mut frame, &mask, w, h, b, true, cache)?;
-                for y in b.y0 as usize..b.y1 as usize {
-                    mask[y * w + b.x0 as usize..y * w + b.x1 as usize].fill(0);
-                }
-                painted[r.sub as usize] = true;
+                let (_, ms) = paint(&mut session, frame, mask, w, h, b, true, cache)?;
                 if !was_fallback && session.fallback {
                     anchors.fill_with(|| None);
                 }
@@ -472,8 +585,9 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
                 } else {
                     reused += 1;
                 }
-            }
-        }
+                Ok(())
+            },
+        )?;
         for i in 0..2 {
             counts[i] += u64::from(painted[i]);
         }
@@ -494,7 +608,127 @@ pub(super) fn run(model: Option<&str>, path: &str) -> ResultBox<()> {
     }
     println!(
         "{}",
-        json!({"engine":"lama","qa":qa.report(),"survey":report,"context_resize":true,"gpu":gpu,"frames":frames,"logo_frames":counts[0],"subtitle_frames":counts[1],"inferences":calls,"infer_ms":infer_ms,"backend":session.backend(),"fused_inferences":session.fused_calls,"fused_fallback":session.fallback,"reuse_mode":if reuse {"g6"}else{"off"},"reused_regions":reused})
+        json!({"engine":"lama","qa":qa.report(),"survey":report,"context_resize":true,"gpu":gpu,"frames":frames,"logo_frames":counts[0],"subtitle_frames":counts[1],"inferences":calls,"infer_ms":infer_ms,"backend":session.backend(),"fused_inferences":session.fused_calls,"fused_fallback":session.fallback,"reuse_mode":if reuse {"g6"}else{"off"},"reused_regions":reused,"merge_masks":merge_enabled})
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod merge_tests {
+    use super::*;
+    fn region(x: u32, sub: bool) -> Region {
+        Region {
+            b: Bbox {
+                x0: x,
+                y0: 16,
+                x1: x + 64,
+                y1: 96,
+            },
+            sub,
+            start: 0,
+            end: u64::MAX,
+        }
+    }
+    fn mock(w: usize, h: usize, x: usize, enabled: bool, duplicate: bool) -> (usize, Vec<u8>) {
+        let mut frame = vec![0; w * h * 3];
+        for left in [32, x + 16] {
+            for y in 32..72 {
+                for col in left..left + 3 {
+                    let i = 3 * (y * w + col);
+                    frame[i..i + 3].fill(255);
+                }
+            }
+        }
+        let mut regions = vec![region(16, false), region(x as u32, true)];
+        if duplicate {
+            regions.push(region(x as u32, true));
+        }
+        let mut expired = region(16, true);
+        expired.end = 100;
+        regions.push(expired);
+        let mut mask = vec![0; w * h];
+        let mut scratch = enabled.then(|| MergeScratch::new(w * h));
+        let mut calls = 0;
+        let kinds = paint_regions(
+            &mut frame,
+            &mut mask,
+            w,
+            h,
+            &regions,
+            100,
+            None,
+            &mut vec![0; w * h],
+            3,
+            scratch.as_mut(),
+            |idx, rgb, m, b| {
+                assert!(idx < 2);
+                calls += 1;
+                for row in rows(b, w) {
+                    for i in row {
+                        if m[i] != 0 {
+                            rgb[3 * i..3 * i + 3].fill(7);
+                        }
+                    }
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(kinds, [true, true]);
+        assert!(mask.iter().all(|&p| p == 0));
+        assert_eq!(frame[3 * (40 * w + 32)], 7);
+        assert_eq!(frame[3 * (40 * w + x + 16)], 7);
+        assert_eq!(frame[3 * (40 * w + 90)], 0);
+        (calls, frame)
+    }
+    #[test]
+    fn identical_canvas_unions_disjoint_masks_and_duplicate_strokes() {
+        for (w, h, x, expected) in [
+            (512, 512, 400, 1),
+            (1920, 1080, 160, 1),
+            (1920, 1080, 1500, 2),
+        ] {
+            let (calls, baseline) = mock(w, h, x, false, false);
+            assert_eq!(calls, 2);
+            for duplicate in [false, true] {
+                let (calls, output) = mock(w, h, x, true, duplicate);
+                assert_eq!(calls, expected);
+                assert_eq!(output, baseline);
+            }
+        }
+    }
+    #[test]
+    fn overlapping_fade_ages_once_per_frame() {
+        let (w, h) = (512, 512);
+        let mut history = vec![0; w * h];
+        let mut scratch = MergeScratch::new(w * h);
+        let regions = [region(16, true), region(20, true)];
+        for (level, age, calls_expected) in [(255, 2, 1), (100, 1, 1), (100, 0, 1), (100, 0, 0)] {
+            let mut frame = vec![0; w * h * 3];
+            for y in 32..72 {
+                let i = 3 * (y * w + 32);
+                frame[i..i + 9].fill(level);
+            }
+            let mut calls = 0;
+            paint_regions(
+                &mut frame,
+                &mut vec![0; w * h],
+                w,
+                h,
+                &regions,
+                0,
+                None,
+                &mut history,
+                2,
+                Some(&mut scratch),
+                |_, _, _, _| {
+                    calls += 1;
+                    Ok(())
+                },
+            )
+            .unwrap();
+            assert_eq!(history[40 * w + 32], age);
+            assert_eq!(calls, calls_expected);
+        }
+    }
 }

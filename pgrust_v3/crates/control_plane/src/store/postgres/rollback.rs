@@ -1,12 +1,90 @@
 use domain::PipelineStage;
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::Row;
 use uuid::Uuid;
 
 use super::{map_err, GraphJob, PgStore};
 use crate::{AgentActionResult, EnqueueTaskRequest, RollbackRequest, StoreError};
 
+const REPAIR: &str = "repair_or_rollback_upstream_artifacts";
+
 impl PgStore {
+    async fn rollback_inputs(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        task: &EnqueueTaskRequest,
+        has_mode: bool,
+        inputs: &mut Vec<Value>,
+    ) -> Result<(), StoreError> {
+        // Only resolve inputs of the fresh restart payload, excluding claim-time series.
+        let mut payload = task.payload.clone();
+        self.resolve_claim_inputs(
+            tx, &task.job_id, task.stage, &task.language, has_mode, &mut payload,
+        )
+        .await
+        .map_err(|err| match err {
+            StoreError::Unavailable(ref msg)
+                if matches!(
+                    msg.as_str(),
+                    "input artifact is not registered for this revision"
+                        | "STT input reference missing"
+                        | "final input references missing"
+                        | "source artifact missing; roll back from job_init"
+                ) => StoreError::Conflict(REPAIR.into()),
+            other => other,
+        })?;
+        if task.stage == PipelineStage::FinalConcat
+            && payload["dubbed_audio"].as_array().map(Vec::len)
+                != payload["dubbed_artifacts"].as_array().map(Vec::len)
+        {
+            return Err(StoreError::Conflict(REPAIR.into()));
+        }
+        for field in [
+            "source_artifacts",
+            "input_artifacts",
+            "dubbed_artifacts",
+            "clean_artifacts",
+            "accompaniment_artifacts",
+        ] {
+            if let Some(refs) = payload[field].as_array() {
+                inputs.extend_from_slice(refs);
+            }
+        }
+        Ok(())
+    }
+
+    fn verify_rollback_inputs(&self, inputs: Vec<Value>) -> Result<Vec<Value>, StoreError> {
+        let root = self
+            .artifact_root
+            .as_ref()
+            .expect("configured artifact root");
+        self.require_configured_volume()?;
+        let mut seen = std::collections::HashSet::new();
+        for input in &inputs {
+            if !seen.insert(input) {
+                continue;
+            }
+            let key = input["path"]
+                .as_str()
+                .ok_or_else(|| StoreError::Conflict(REPAIR.into()))?;
+            domain::validate_relative_storage_key(key)
+                .map_err(|_| StoreError::Conflict(REPAIR.into()))?;
+            let (size, hash) =
+                super::artifacts::read_artifact(root, key).map_err(|err| match err.kind() {
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData => {
+                        StoreError::Conflict(REPAIR.into())
+                    }
+                    _ => StoreError::Unavailable("cannot verify upstream artifact volume".into()),
+                })?;
+            if input["size_bytes"] != size || input["sha256"] != hex::encode(hash) {
+                return Err(StoreError::Conflict(REPAIR.into()));
+            }
+        }
+        self.require_configured_volume()?;
+        Ok(inputs)
+    }
+
+
     pub(super) async fn rollback_job_pg(
         &self,
         req: RollbackRequest,
@@ -19,75 +97,127 @@ impl PgStore {
         req: RollbackRequest,
         repair: Option<&super::integrity::Proof>,
     ) -> Result<AgentActionResult, StoreError> {
-        let mut tx = self.pool.begin().await.map_err(map_err)?;
-
         if req.stage == PipelineStage::Publish {
             return Err(StoreError::InvalidInput("publish disabled in lab".into()));
         }
-        if let Some(previous) = Self::lock_agent_action_tx(&mut tx, &req.idempotency_key).await? {
-            tx.commit().await.map_err(map_err)?;
-            return Ok(previous);
-        }
-        let job_row = Self::lock_job(&mut tx, &req.job_id).await?;
+        let targeted_cleanup = req.stage == PipelineStage::CleanChunk && !req.language.is_empty();
+        let mut verified = None;
+        let (mut tx, graph_v1, job, restart) = loop {
+            let mut tx = self.pool.begin().await.map_err(map_err)?;
+            if let Some(previous) = Self::lock_agent_action_tx(&mut tx, &req.idempotency_key).await? {
+                tx.commit().await.map_err(map_err)?;
+                return Ok(previous);
+            }
+            let job_row = Self::lock_job(&mut tx, &req.job_id).await?;
+            let is_cancelled: bool =
+                sqlx::query_scalar("SELECT status = 'cancelled' FROM jobs WHERE job_id = $1")
+                    .bind(&req.job_id)
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(map_err)?;
+            if is_cancelled {
+                return Err(StoreError::Conflict("cannot roll back a cancelled job".into()));
+            }
 
-        let deliveries: Vec<(String, String)> = sqlx::query_as(
-            "SELECT state, publication_intent FROM delivery_items WHERE job_id=$1 ORDER BY delivery_id FOR UPDATE",
-        ).bind(&req.job_id).fetch_all(&mut *tx).await.map_err(map_err)?;
-        if deliveries.iter().any(|(state, intent)| {
-            matches!(state.as_str(), "unknown" | "submitting" | "confirmed")
-                || (!matches!(state.as_str(), "failed" | "cancelled")
-                    && !intent.starts_with("review:"))
-        }) {
-            return Err(StoreError::Conflict(
-                "resolve active or delivered publication before rollback".into(),
-            ));
-        }
+            let side_retry = matches!(req.stage, PipelineStage::Metadata | PipelineStage::Thumbnail);
+            let deliveries: Vec<(String, String, bool)> = sqlx::query_as(
+                "SELECT state, publication_intent, external_id IS NOT NULL FROM delivery_items WHERE job_id=$1 ORDER BY delivery_id FOR UPDATE",
+            ).bind(&req.job_id).fetch_all(&mut *tx).await.map_err(map_err)?;
+            if deliveries.iter().any(|(state, intent, external)| {
+                if side_retry {
+                    return *external
+                        || !matches!(state.as_str(), "planned" | "blocked" | "cancelled");
+                }
+                matches!(state.as_str(), "unknown" | "submitting" | "confirmed")
+                    || (!matches!(state.as_str(), "failed" | "cancelled")
+                        && !intent.starts_with("review:"))
+            }) {
+                return Err(StoreError::Conflict(
+                    "resolve active or delivered publication before rollback".into(),
+                ));
+            }
+            let graph_v1: bool = job_row.try_get("graph_v1").map_err(map_err)?;
+            if side_retry && !graph_v1 {
+                return Err(StoreError::InvalidInput(
+                    "side task rollback requires a saved graph".into(),
+                ));
+            }
+            if targeted_cleanup && !graph_v1 {
+                return Err(StoreError::InvalidInput(
+                    "targeted cleanup requires saved graph outputs".into(),
+                ));
+            }
+            let job = GraphJob::from_row(&job_row)?;
+            let restart = if graph_v1 {
+                let tasks = Self::graph_tasks(&mut tx, &req.job_id).await?;
+                let graph = job.graph();
+                let restart = match req.stage {
+                    PipelineStage::JobInit if graph.root().stage == PipelineStage::Download => {
+                        graph.successors(PipelineStage::Download, "", None, &tasks)
+                    }
+                    PipelineStage::AudioChunk if repair.is_some() => graph
+                        .successors(PipelineStage::JobInit, "", None, &tasks)
+                        .into_iter()
+                        .filter(|t| t.stage == PipelineStage::AudioChunk)
+                        .collect(),
+                    _ => graph.rollback(&req, &tasks)?,
+                };
+                if restart.is_empty()
+                    || (req.stage == PipelineStage::AudioChunk && restart.len() != job.chunks as usize)
+                {
+                    return Err(StoreError::Conflict(
+                        "missing rollback prerequisites".into(),
+                    ));
+                }
+                restart
+            } else {
+                vec![EnqueueTaskRequest {
+                    job_id: req.job_id.clone(),
+                    stage: req.stage,
+                    language: req.language.clone(),
+                    chunk_index: req.chunk_index,
+                    segment_index: req.segment_index,
+                    payload: json!({"rollback": true, "reason": req.reason}),
+                }]
+            };
+
+            let mut inputs = Vec::new();
+            if graph_v1 && self.artifact_root.is_some() {
+                for task in &restart {
+                    self.rollback_inputs(&mut tx, task, job.mode.is_some(), &mut inputs).await?;
+                }
+            }
+            if let Some(snapshot) = &verified {
+                if snapshot != &inputs {
+                    return Err(StoreError::Conflict("rollback inputs changed".into()));
+                }
+            } else if !inputs.is_empty() {
+                // Release locks and the connection before hashing immutable attempt files.
+                // Repeat all guards and resolve the current graph again before resetting.
+                tx.commit().await.map_err(map_err)?;
+                let store = self.clone();
+                let checked = tokio::task::spawn_blocking(move || store.verify_rollback_inputs(inputs))
+                    .await
+                    .map_err(|_| StoreError::Unavailable("artifact verification interrupted".into()))??;
+                verified = Some(checked);
+                continue;
+            }
+            break (tx, graph_v1, job, restart);
+        };
         if let Some(proof) = repair {
             self.verify_repair(&mut tx, &req, proof).await?;
         }
-        let graph_v1: bool = job_row.try_get("graph_v1").map_err(map_err)?;
-        let job = GraphJob::from_row(&job_row)?;
-        let known_languages = if graph_v1 || req.known_languages.is_empty() {
-            &job.lanes
-        } else {
-            &req.known_languages
-        };
-        let restart = if graph_v1 {
-            let tasks = Self::graph_tasks(&mut tx, &req.job_id).await?;
-            let graph = job.graph();
-            let restart = match req.stage {
-                PipelineStage::JobInit if graph.root().stage == PipelineStage::Download => {
-                    graph.successors(PipelineStage::Download, "", None, &tasks)
-                }
-                PipelineStage::AudioChunk if repair.is_some() => graph
-                    .successors(PipelineStage::JobInit, "", None, &tasks)
-                    .into_iter()
-                    .filter(|t| t.stage == PipelineStage::AudioChunk)
-                    .collect(),
-                _ => graph.rollback(&req, &tasks)?,
-            };
-            if restart.is_empty()
-                || (req.stage == PipelineStage::AudioChunk && restart.len() != job.chunks as usize)
-            {
-                return Err(StoreError::Conflict(
-                    "missing rollback prerequisites".into(),
-                ));
-            }
+        if graph_v1 {
             sqlx::query("UPDATE jobs SET edit_revision = edit_revision + 1 WHERE job_id = $1")
                 .bind(&req.job_id)
                 .execute(&mut *tx)
                 .await
                 .map_err(map_err)?;
-            restart
+        }
+        let known_languages = if graph_v1 || req.known_languages.is_empty() {
+            &job.lanes
         } else {
-            vec![EnqueueTaskRequest {
-                job_id: req.job_id.clone(),
-                stage: req.stage,
-                language: req.language.clone(),
-                chunk_index: req.chunk_index,
-                segment_index: req.segment_index,
-                payload: json!({"rollback": true, "reason": req.reason}),
-            }]
+            &req.known_languages
         };
 
         let mut lanes: Vec<(PipelineStage, String)> = Vec::new();
@@ -124,22 +254,29 @@ impl PgStore {
                 for o in &job.outputs {
                     let affected = match req.stage {
                         SeparateAudio => o.shared_separation,
+                        // The validated restart tasks all use the selected physical group.
+                        CleanChunk if targeted_cleanup => {
+                            !o.skip_cleanup && o.clean_lane == restart[0].language
+                        }
                         Watermark | CleanChunk => !o.skip_cleanup,
                         Translate => o.target_language == req.language,
                         Tts => o.tts_lane == req.language,
-                        OverlayChunk | FinalConcat => o.lane == req.language,
+                        // Graph rollback resolves an alias to its physical producer.
+                        OverlayChunk => o.overlay_owner() == restart[0].language.as_str(),
+                        FinalConcat => o.lane == req.language,
                         _ => true,
                     };
                     if !affected {
                         continue;
                     }
                     let key = match stage {
-                        CleanChunk => &o.clean_lane,
-                        Translate => &o.target_language,
-                        Tts => &o.tts_lane,
-                        _ => &o.lane,
+                        CleanChunk => o.clean_lane.as_str(),
+                        Translate => o.target_language.as_str(),
+                        Tts => o.tts_lane.as_str(),
+                        OverlayChunk => o.overlay_owner(),
+                        _ => o.lane.as_str(),
                     };
-                    let pair = (stage, key.clone());
+                    let pair = (stage, key.to_owned());
                     if !lanes.contains(&pair) {
                         lanes.push(pair);
                     }
@@ -156,6 +293,14 @@ impl PgStore {
                 }
             } else {
                 lanes.push((stage, String::new()));
+            }
+        }
+
+        // Intake and exclusion changes lock the series before clearing archived lanes.
+        // Translate can update the same row, so invalidate before any stage writes.
+        for (stage, lang) in &lanes {
+            if *stage == PipelineStage::FinalConcat {
+                Self::invalidate_series_tx(&mut tx, &req.job_id, lang).await?;
             }
         }
 
@@ -263,7 +408,7 @@ impl PgStore {
                         .bind(&req.job_id).bind(lang).execute(&mut *tx).await.map_err(map_err)?;
                 }
                 PipelineStage::FinalConcat => {
-                    sqlx::query("UPDATE job_language_states SET final_concat_state = 'pending', updated_at = now() WHERE job_id = $1 AND language = $2")
+                    sqlx::query("UPDATE job_language_states SET final_concat_state = 'pending', final_video_rel_path = NULL, updated_at = now() WHERE job_id = $1 AND language = $2")
                         .bind(&req.job_id).bind(lang).execute(&mut *tx).await.map_err(map_err)?;
                 }
                 PipelineStage::Thumbnail => {
@@ -282,7 +427,7 @@ impl PgStore {
 
         let mut ids = Vec::with_capacity(restart.len());
         for task in restart {
-            ids.push(Self::insert_task_tx(&mut tx, &task).await?);
+            ids.push(Self::insert_task_with_dependencies_tx(&mut tx, &task).await?);
         }
         let new_task_id = ids[0];
         if graph_v1 {
@@ -353,14 +498,13 @@ impl PgStore {
             tx.commit().await.map_err(map_err)?;
             return Ok(previous);
         }
-        let job_row = Self::lock_job(&mut tx, &req.job_id).await?;
-        let current_status: String =
-            sqlx::query_scalar("SELECT status FROM jobs WHERE job_id = $1")
+        Self::lock_job(&mut tx, &req.job_id).await?;
+        let (current_status, series_key, episode): (String, Option<String>, Option<i32>) =
+            sqlx::query_as("SELECT status, series_key, episode_number FROM jobs WHERE job_id = $1")
                 .bind(&req.job_id)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(map_err)?;
-        let _ = job_row;
 
         let active_rows = sqlx::query(
             "SELECT id, stage, language, item_key FROM stage_tasks \
@@ -408,6 +552,16 @@ impl PgStore {
             .await
             .map_err(map_err)?;
             cancelled += 1;
+        }
+
+        // Match claim/completion order (job, tasks, series). A sibling may publish
+        // while we wait, so take the series lock even when no archive is visible yet.
+        if let (Some(key), Some(number)) = (series_key, episode) {
+            if let Some(config) = Self::series_config_tx(&mut tx, &key).await? {
+                if !super::series::parse_excluded_episodes(&config).contains(&number) {
+                    Self::clear_series_tx(&mut tx, &key).await?;
+                }
+            }
         }
 
         sqlx::query(

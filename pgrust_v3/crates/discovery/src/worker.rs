@@ -216,6 +216,17 @@ pub async fn run_discovery_cycle(
     client: &reqwest::Client,
     cfg: &DiscoveryWorkerConfig,
 ) -> Result<(usize, usize), String> {
+    let mut failed = false;
+    cycle(repo, client, cfg, &mut failed, || {}).await
+}
+
+async fn cycle(
+    repo: &PgDiscoveryRepo,
+    client: &reqwest::Client,
+    cfg: &DiscoveryWorkerConfig,
+    failed: &mut bool,
+    mut progress: impl FnMut(),
+) -> Result<(usize, usize), String> {
     let due = repo
         .due_cursors(8)
         .await
@@ -224,26 +235,40 @@ pub async fn run_discovery_cycle(
     let mut created = 0usize;
 
     for cursor in due {
-        let output = match tokio::process::Command::new(&cfg.scanner_bin)
-            .args([
-                "--source-id",
-                &cursor.source_id,
-                "--source-type",
-                &cursor.source_type,
-                "--url",
-                &cursor.canonical_url,
-                "--anchor",
-                &cursor.anchor_url,
-                "--cursor",
-                &cursor.cursor_token,
-            ])
-            .output()
-            .await
-        {
+        // A failed cursor also reaches the next scan or cycle finish.
+        progress();
+        let output = tokio::time::timeout(
+            Duration::from_secs(crate::health::SCAN_SECONDS),
+            tokio::process::Command::new(&cfg.scanner_bin)
+                .kill_on_drop(true)
+                .args([
+                    "--source-id",
+                    &cursor.source_id,
+                    "--source-type",
+                    &cursor.source_type,
+                    "--url",
+                    &cursor.canonical_url,
+                    "--anchor",
+                    &cursor.anchor_url,
+                    "--cursor",
+                    &cursor.cursor_token,
+                ])
+                .output(),
+        )
+        .await
+        .unwrap_or_else(|_| {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "scanner timeout",
+            ))
+        });
+        progress();
+        let output = match output {
             Ok(output) => output,
             Err(e) => {
                 let msg = format!("scanner spawn failed: {e}");
                 eprintln!("[discovery] source={} {msg}", cursor.source_id);
+                *failed = true;
                 let _ = repo.defer_cursor(&cursor.source_id, 300, &msg).await;
                 continue;
             }
@@ -256,6 +281,7 @@ pub async fn run_discovery_cycle(
                 output.status.code(),
                 stderr
             );
+            *failed = true;
             let _ = repo.defer_cursor(&cursor.source_id, 300, &stderr).await;
             continue;
         }
@@ -266,6 +292,7 @@ pub async fn run_discovery_cycle(
                     "[discovery] source={} invalid scanner output: {err}",
                     cursor.source_id
                 );
+                *failed = true;
                 let _ = repo.defer_cursor(&cursor.source_id, 300, &err).await;
                 continue;
             }
@@ -286,6 +313,7 @@ pub async fn run_discovery_cycle(
             Err(e) => {
                 let msg = format!("record scan results: {e}");
                 eprintln!("[discovery] source={} {msg}", cursor.source_id);
+                *failed = true;
                 let _ = repo.defer_cursor(&cursor.source_id, 300, &msg).await;
                 continue;
             }
@@ -310,6 +338,7 @@ pub async fn run_discovery_cycle(
             .await
             .map_err(|e| format!("claim discovered item: {e}"))?
         {
+            progress();
             let job_id = item.job_id.clone().unwrap_or_default();
             let mut req = client.post(format!(
                 "{}/api/v2/jobs",
@@ -327,14 +356,15 @@ pub async fn run_discovery_cycle(
             let body = build_create_job_body(cfg, &cursor, &item, &job_id, num_chunks);
             match req.json(&body).send().await {
                 Ok(resp) if resp.status().is_success() || resp.status().as_u16() == 409 => {
-                    let _ = repo
+                    *failed |= repo
                         .mark_item_job(
                             &item.source_id,
                             &item.external_episode_id,
                             &item.subtitle_policy,
                             &job_id,
                         )
-                        .await;
+                        .await
+                        .is_err();
                     created += 1;
                 }
                 Ok(resp) => {
@@ -344,6 +374,7 @@ pub async fn run_discovery_cycle(
                         "[discovery] create job failed job_id={} HTTP {}: {}",
                         job_id, status, text
                     );
+                    *failed = true;
                     let _ = repo
                         .revert_queued_item(
                             &item.source_id,
@@ -355,6 +386,7 @@ pub async fn run_discovery_cycle(
                 }
                 Err(err) => {
                     eprintln!("[discovery] control plane error job_id={}: {err}", job_id);
+                    *failed = true;
                     let _ = repo
                         .revert_queued_item(
                             &item.source_id,
@@ -371,6 +403,21 @@ pub async fn run_discovery_cycle(
 }
 
 pub async fn run_daemon(cfg: DiscoveryWorkerConfig) -> Result<(), String> {
+    let mut health = crate::health::Heartbeat::new(cfg.poll_ms.max(250));
+    if !cfg.once {
+        health.publish();
+    }
+    let result = daemon_loop(&cfg, &mut health).await;
+    if result.is_err() && !cfg.once {
+        health.finish(false, None);
+        health.publish();
+    }
+    result
+}
+async fn daemon_loop(
+    cfg: &DiscoveryWorkerConfig,
+    health: &mut crate::health::Heartbeat,
+) -> Result<(), String> {
     let pool = PgPool::connect(&cfg.database_url)
         .await
         .map_err(|e| format!("connect database: {e}"))?;
@@ -382,7 +429,18 @@ pub async fn run_daemon(cfg: DiscoveryWorkerConfig) -> Result<(), String> {
 
     let mut last_summary = Instant::now();
     loop {
-        match run_discovery_cycle(&repo, &client, &cfg).await {
+        let mut failed = false;
+        let result = cycle(&repo, &client, cfg, &mut failed, || {
+            if !cfg.once {
+                health.progress();
+            }
+        })
+        .await;
+        if !cfg.once {
+            health.finish(result.is_ok() && !failed, result.as_ref().ok().copied());
+            health.publish();
+        }
+        match result {
             Ok((scanned, created)) => {
                 let now = Instant::now();
                 if created > 0 || now.duration_since(last_summary) >= IDLE_LOG_INTERVAL {

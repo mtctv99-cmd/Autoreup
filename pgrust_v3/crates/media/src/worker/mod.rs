@@ -5,6 +5,8 @@
 //! workflow state; control plane owns scheduling, leases, fencing, and Doctor/recovery.
 
 mod ai_cli;
+mod gpu_launch;
+pub use gpu_launch::{recheck_gpu_launch, with_gpu_launch_check};
 mod audio_ai;
 mod chunking;
 mod download;
@@ -159,20 +161,39 @@ impl MediaWorkerConfig {
 pub enum WorkerExecError {
     Permanent { code: &'static str, msg: String },
     Transient { code: &'static str, msg: String },
-    RateLimit { code: &'static str, msg: String },
+    RateLimit {
+        code: &'static str,
+        msg: String,
+        retry_after_ms: Option<u64>,
+    },
     GpuOom { code: &'static str, msg: String },
     NvencCapacity { msg: String },
+    GpuBusy { msg: String },
+    TigerCpuBusy,
+    TtsCapacityBusy,
     LeaseLost(String),
 }
 
 impl WorkerExecError {
+    /// Provider delay in milliseconds. None leaves backoff to the scheduler.
+    pub fn retry_after_ms(&self) -> Option<u64> {
+        match self {
+            Self::RateLimit { retry_after_ms, .. } => *retry_after_ms,
+            _ => None,
+        }
+    }
+
     pub fn kind_str(&self) -> &'static str {
         match self {
             Self::Permanent { .. } => "permanent",
             Self::Transient { .. } => "transient",
             Self::RateLimit { .. } => "rate_limit",
             Self::GpuOom { .. } => "gpu_oom",
-            Self::NvencCapacity { .. } => "nvenc_capacity",
+            // Shared fenced, non-counting capacity path.
+            Self::NvencCapacity { .. }
+            | Self::GpuBusy { .. }
+            | Self::TigerCpuBusy
+            | Self::TtsCapacityBusy => "nvenc_capacity",
             Self::LeaseLost(_) => "transient",
         }
     }
@@ -184,6 +205,9 @@ impl WorkerExecError {
             | Self::RateLimit { code, .. }
             | Self::GpuOom { code, .. } => code,
             Self::NvencCapacity { .. } => "nvenc_busy",
+            Self::GpuBusy { .. } => "gpu_busy",
+            Self::TtsCapacityBusy => "tts_capacity_busy",
+            Self::TigerCpuBusy => "tiger_cpu_busy",
             Self::LeaseLost(_) => "lease_lost",
         }
     }
@@ -194,8 +218,11 @@ impl WorkerExecError {
             | Self::Transient { msg, .. }
             | Self::RateLimit { msg, .. }
             | Self::GpuOom { msg, .. }
+            | Self::GpuBusy { msg }
             | Self::NvencCapacity { msg }
             | Self::LeaseLost(msg) => msg,
+            Self::TtsCapacityBusy => "Shared TTS slots are busy",
+            Self::TigerCpuBusy => "TIGER CPU lock or memory unavailable",
         }
     }
 }
@@ -294,6 +321,77 @@ pub struct MediaWorkerExecutor {
     pub(super) stt_resident: Arc<Mutex<Option<SttResidentChild>>>,
 }
 
+// Only an exclusively created leaf belongs to this attempt. Its parent and
+// the published sibling may be shared by concurrent tasks.
+pub(super) struct AttemptDir(PathBuf);
+
+impl AttemptDir {
+    fn create(path: PathBuf) -> std::io::Result<Self> {
+        fs::create_dir(&path)?;
+        Ok(Self(path))
+    }
+}
+
+impl std::ops::Deref for AttemptDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for AttemptDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+fn warn_attempt_cleanup(err: std::io::Error) {
+    if err.kind() != std::io::ErrorKind::NotFound {
+        eprintln!(
+            "[media] attempt cleanup failed: {:?} os={:?}",
+            err.kind(), err.raw_os_error()
+        );
+    }
+}
+
+#[cfg(windows)]
+fn retry_locked_attempt(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    // Pin the private leaf before handing it off, denying rename/delete during backoff.
+    let path = std::path::absolute(path)?;
+    let guard = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(3) // FILE_SHARE_READ | FILE_SHARE_WRITE
+        .custom_flags(0x02000000) // FILE_FLAG_BACKUP_SEMANTICS
+        .open(&path)?;
+    std::thread::Builder::new().spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        drop(guard);
+        if let Err(e) = fs::remove_dir_all(path) {
+            warn_attempt_cleanup(e);
+        }
+    })?;
+    Ok(())
+}
+
+impl Drop for AttemptDir {
+    fn drop(&mut self) {
+        let Err(err) = fs::remove_dir_all(&self.0) else {
+            return;
+        };
+        #[cfg(windows)]
+        if matches!(err.raw_os_error(), Some(32 | 33)) {
+            if let Err(e) = retry_locked_attempt(&self.0) {
+                warn_attempt_cleanup(e);
+            }
+            return;
+        }
+        warn_attempt_cleanup(err);
+    }
+}
+
 impl MediaWorkerExecutor {
     pub fn new(cfg: MediaWorkerConfig) -> Result<Self, String> {
         fs::create_dir_all(&cfg.workspace_root).map_err(|e| format!("create workspace: {e}"))?;
@@ -313,17 +411,20 @@ impl MediaWorkerExecutor {
     pub async fn execute(&self, ctx: &TaskContext) -> Result<Value, WorkerExecError> {
         let task = &ctx.task;
         let out_rel = task.payload["output_path"].as_str().map(str::to_string);
+        // Keep the 100+ KiB stage futures out of every caller's async state.
         match task.stage.as_str() {
-            "download" => self.run_download(ctx, out_rel.as_deref()).await,
+            "download" => Box::pin(self.run_download(ctx, out_rel.as_deref())).await,
             "metadata" => self.run_metadata(ctx).await,
-            "job_init" => self.run_job_init(ctx, out_rel.as_deref()).await,
-            "watermark" => self.run_watermark(ctx, out_rel.as_deref()).await,
+            "job_init" => Box::pin(self.run_job_init(ctx, out_rel.as_deref())).await,
+            "watermark" => Box::pin(self.run_watermark(ctx, out_rel.as_deref())).await,
             "audio_chunk" => self.run_audio_chunk(ctx, out_rel.as_deref()).await,
             "stt" => self.run_stt(ctx).await,
             "translate" => self.run_translate(ctx).await,
             "tts" => self.run_tts(ctx, out_rel.as_deref()).await,
             "separate_audio" => self.run_separate_audio(ctx, out_rel.as_deref()).await,
-            "clean_chunk" | "overlay_chunk" => self.run_overlay_chunk(ctx, out_rel.as_deref()).await,
+            "clean_chunk" | "overlay_chunk" => {
+                self.run_overlay_chunk(ctx, out_rel.as_deref()).await
+            }
             "final_concat" => self.run_final_concat(ctx, out_rel.as_deref()).await,
             "thumbnail" => self.run_thumbnail(ctx, out_rel.as_deref()).await,
             other => Err(WorkerExecError::Permanent {
@@ -443,7 +544,7 @@ impl MediaWorkerExecutor {
     pub(super) fn prepare_attempt_output(
         &self,
         rel: Option<&str>,
-    ) -> Result<(String, PathBuf, PathBuf), WorkerExecError> {
+    ) -> Result<(String, PathBuf, AttemptDir), WorkerExecError> {
         let rel = rel.ok_or_else(|| WorkerExecError::Permanent {
             code: "missing_output_path",
             msg: "claim payload missing output_path".into(),
@@ -461,7 +562,7 @@ impl MediaWorkerExecutor {
             std::process::id(),
             uuid::Uuid::new_v4().simple()
         ));
-        fs::create_dir_all(&staging).map_err(|e| WorkerExecError::Permanent {
+        let staging = AttemptDir::create(staging).map_err(|e| WorkerExecError::Permanent {
             code: "io_error",
             msg: e.to_string(),
         })?;
@@ -472,10 +573,18 @@ impl MediaWorkerExecutor {
         ctx: &TaskContext,
         tmp_file: &Path,
         final_path: &Path,
-        staging: &Path,
+        staging: &AttemptDir,
     ) -> Result<u64, WorkerExecError> {
-        if ctx.is_aborted() {
-            let _ = fs::remove_dir_all(staging);
+        debug_assert!(tmp_file.starts_with(&staging.0));
+        Self::publish_file(tmp_file, final_path, || ctx.is_aborted())
+    }
+
+    fn publish_file(
+        tmp_file: &Path,
+        final_path: &Path,
+        mut aborted: impl FnMut() -> bool,
+    ) -> Result<u64, WorkerExecError> {
+        if aborted() {
             return Err(WorkerExecError::LeaseLost(
                 "lease aborted before commit".into(),
             ));
@@ -495,14 +604,15 @@ impl MediaWorkerExecutor {
             .open(tmp_file)
             .and_then(|file| file.sync_all())
             .map_err(sync_failure)?;
-        if ctx.is_aborted() {
-            return Err(WorkerExecError::LeaseLost("lease expired during sync".into()));
+        if aborted() {
+            return Err(WorkerExecError::LeaseLost(
+                "lease expired during sync".into(),
+            ));
         }
         fs::rename(tmp_file, final_path).map_err(|e| WorkerExecError::Permanent {
             code: "rename_failed",
             msg: e.to_string(),
         })?;
-        let _ = fs::remove_dir_all(staging);
         // Persist the attempt, revision, task and attempts entries up to the root.
         #[cfg(unix)]
         for dir in final_path.ancestors().skip(1).take(5) {
@@ -549,7 +659,8 @@ impl MediaWorkerExecutor {
                         probe_media_sync(&ffprobe, &pending_c).map_err(|e| e.to_string())?;
                     let detect = automatic && probe.audio.is_some() && probe.duration_ms >= 330_000;
                     if !detect {
-                        validate_full_decode_sync(&ffmpeg, &pending_c).map_err(|e| e.to_string())?;
+                        validate_full_decode_sync(&ffmpeg, &pending_c)
+                            .map_err(|e| e.to_string())?;
                     }
                     Ok((probe, detect))
                 })
@@ -563,8 +674,21 @@ impl MediaWorkerExecutor {
             })?;
         let silence = if detect {
             let args = [
-                "-v", "error", "-nostdin", "-xerror", "-i", "output.mp4", "-map", "0:v:0",
-                "-map", "0:a:0", "-af", chunking::DETECT, "-f", "null", "-",
+                "-v",
+                "error",
+                "-nostdin",
+                "-xerror",
+                "-i",
+                "output.mp4",
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-af",
+                chunking::DETECT,
+                "-f",
+                "null",
+                "-",
             ];
             let (metadata, _) = ctx
                 .run_with_heartbeat(
@@ -598,37 +722,42 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 pub(super) fn extract_pcm16_data(bytes: &[u8]) -> Result<&[u8], WorkerExecError> {
-    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
-        return Err(WorkerExecError::Permanent {
-            code: "invalid_wav",
-            msg: "expected RIFF/WAVE header".into(),
-        });
-    }
-    let mut pos = 12usize;
-    while pos + 8 <= bytes.len() {
-        let id = &bytes[pos..pos + 4];
-        let size = u32::from_le_bytes([
-            bytes[pos + 4],
-            bytes[pos + 5],
-            bytes[pos + 6],
-            bytes[pos + 7],
-        ]) as usize;
-        pos += 8;
-        if pos + size > bytes.len() {
-            return Err(WorkerExecError::Permanent {
-                code: "invalid_wav",
-                msg: "truncated WAV chunk".into(),
-            });
-        }
-        if id == b"data" {
-            return Ok(&bytes[pos..pos + size]);
-        }
-        pos += size + (size % 2);
-    }
-    Err(WorkerExecError::Permanent {
+    checked_pcm16_data(providers::tts::parse_pcm16_wav(bytes))
+}
+
+fn extract_raw_pcm16_data(bytes: &[u8]) -> Result<&[u8], WorkerExecError> {
+    checked_pcm16_data(providers::tts::parse_extracted_pcm16_wav(bytes))
+}
+
+fn checked_pcm16_data(parsed: Result<(u32, u16, &[u8]), String>) -> Result<&[u8], WorkerExecError> {
+    let invalid = |msg: String| WorkerExecError::Permanent {
         code: "invalid_wav",
-        msg: "missing data chunk".into(),
-    })
+        msg,
+    };
+    let (rate, channels, data) = parsed.map_err(invalid)?;
+    if channels != 1 || rate != 16_000 {
+        return Err(invalid("expected 16000 Hz mono PCM16 WAV".into()));
+    }
+    Ok(data)
+}
+
+#[test]
+fn fitted_pcm_validation() {
+    let mut wav=b"RIFF\xff\xff\xff\xffWAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0LIST\x05\0\0\0INFOx\0data\x04\0\0\0\0\0\0\0".to_vec();
+    assert_eq!(extract_pcm16_data(&wav).ok(), Some(&[0u8; 4][..]));
+    for index in [20, 28, 32, 34] {
+        let mut bad = wav.clone();
+        bad[index] ^= 1;
+        assert!(extract_pcm16_data(&bad).is_err());
+    }
+    wav[24..28].copy_from_slice(&8000u32.to_le_bytes());
+    wav[28..32].copy_from_slice(&16000u32.to_le_bytes());
+    assert!(extract_pcm16_data(&wav).is_err());
+    wav[22] = 2;
+    wav[32] = 4;
+    wav[24..28].copy_from_slice(&16000u32.to_le_bytes());
+    wav[28..32].copy_from_slice(&64000u32.to_le_bytes());
+    assert!(extract_pcm16_data(&wav).is_err());
 }
 
 pub(super) fn is_pcm16_wav_silent(bytes: &[u8]) -> Result<bool, WorkerExecError> {
@@ -664,4 +793,97 @@ pub(super) fn write_pcm16_wav(
         code: "wav_write_failed",
         msg: e.to_string(),
     })
+}
+
+#[cfg(test)]
+mod attempt_cleanup_tests {
+    use super::*;
+
+    fn sandbox() -> AttemptDir {
+        AttemptDir::create(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string())).unwrap()
+    }
+
+    #[test]
+    fn deferred_mix_and_cancelled_future_release_only_their_attempt() {
+        let root = sandbox();
+        let other = AttemptDir::create(root.join("other")).unwrap();
+        fs::write(other.join("keep"), b"other").unwrap();
+        assert!(AttemptDir::create(root.join("other")).is_err());
+        let path = root.join("attempt");
+        let mix = || {
+            let dir = AttemptDir::create(path.clone()).unwrap();
+            fs::write(dir.join("dubbed_full.wav"), b"mix").unwrap();
+            dir
+        };
+        let deferred = || -> Result<(), WorkerExecError> {
+            let _dir = mix();
+            Err(WorkerExecError::TigerCpuBusy)
+        };
+        assert!(matches!(deferred(), Err(WorkerExecError::TigerCpuBusy)));
+        assert!(!path.exists());
+        let mut future = Box::pin(async {
+            let dir = mix();
+            std::future::pending::<()>().await;
+            drop(dir);
+        });
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(std::future::Future::poll(future.as_mut(), &mut cx).is_pending());
+        assert!(path.join("dubbed_full.wav").is_file());
+        drop(future);
+        assert!(!path.exists());
+        assert_eq!(fs::read(other.join("keep")).unwrap(), b"other");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn locked_attempt_is_retried_after_handle_release() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let root = sandbox();
+        let path = root.join("locked");
+        let dir = AttemptDir::create(path.clone()).unwrap();
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(dir.join("pending"))
+            .unwrap();
+        drop(dir);
+        assert!(path.exists());
+        drop(lock);
+        for _ in 0..100 {
+            if !path.try_exists().unwrap() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("locked attempt was not cleaned up");
+    }
+
+    #[test]
+    fn failed_publication_and_post_sync_abort_release_staging() {
+        let root = sandbox();
+        let path = root.join("attempt");
+        let target = root.join("published");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("keep"), b"existing").unwrap();
+        let publish = |abort| {
+            let dir = AttemptDir::create(path.clone()).unwrap();
+            let pending = dir.join("output.mp4");
+            fs::write(&pending, b"video").unwrap();
+            let mut checks = 0;
+            MediaWorkerExecutor::publish_file(&pending, &target, || {
+                checks += 1;
+                abort && checks == 2
+            })
+        };
+        assert!(matches!(
+            publish(false),
+            Err(WorkerExecError::Permanent { code: "rename_failed", .. })
+        ));
+        assert!(!path.exists());
+        assert!(matches!(publish(true), Err(WorkerExecError::LeaseLost(_))));
+        assert!(!path.exists());
+        assert_eq!(fs::read(target.join("keep")).unwrap(), b"existing");
+    }
 }

@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from local_demo import DirectContext, control_plane, request, require_ready
 from python_worker_sdk.client import ControlPlaneClient
 from python_worker_sdk.funasr_local import LocalFunASR
-from python_worker_sdk.models import ClaimedTask, WorkerConfig
+from python_worker_sdk.models import ClaimedTask, CommitResult, WorkerConfig
 from python_worker_sdk.piper_local import LocalPiper
 from python_worker_sdk.runner import WorkerRunner
 from python_worker_sdk.speech_media import LocalSpeechWorker, SPEECH_STAGES, _srt_time
@@ -41,7 +41,7 @@ def make_source(wav, source):
     with wave.open(str(wav), "rb") as audio:
         require(audio.getparams()[:3] == (1, 2, 16000), "fixture must be 16kHz mono PCM16")
         seconds = (audio.getnframes() + 15999) // 16000
-    require(1 <= seconds <= 30, "fixture speech must be 1–30 seconds after rounding")
+    require(1 <= seconds <= 30, "fixture speech must be 1â€“30 seconds after rounding")
     tool("ffmpeg", "-f", "lavfi", "-i", f"testsrc2=s=160x128:r=25:d={2 * seconds}",
          "-f", "wav", "-i", wav, "-af", f"adelay={seconds * 1000}:all=1,apad",
          "-map", "0:v:0", "-map", "1:a:0", "-t", 2 * seconds, "-c:v", "libx264",
@@ -80,6 +80,39 @@ def direct(worker, source):
     return outputs, [transcripts[1]["segments"]] * len(LANES), perf_counter() - start, thumbnail
 
 
+def fixture_handler(worker):
+    # The generated test pattern has no watermark or external metadata.
+    def handle(task, ctx):
+        if task.stage == "metadata":
+            duration = task.payload.get("duration_ms")
+            require(type(duration) is int and duration > 0, "invalid probe duration")
+            return CommitResult(artifacts={"kind": "metadata", "duration_ms": duration})
+        if task.stage == "watermark":
+            return CommitResult(artifacts={"kind": "watermark_plan", "regions": []})
+        return worker(task, ctx)
+
+    return handle
+
+
+def scheduled_plan(mode, lanes):
+    supported = [*SPEECH_STAGES, "metadata", "watermark"]
+    translating = mode in ("subtitle_translated", "tts_dubbed")
+    if translating:
+        supported.append("translate")
+    if mode == "tts_dubbed":
+        supported.append("tts")
+    expected = Counter({("job_init", ""): 1, ("metadata", ""): 1, ("watermark", ""): 1,
+                        ("audio_chunk", ""): 2, ("stt", ""): 2, ("thumbnail", ""): 1})
+    for lane in lanes:
+        expected[("overlay_chunk", lane)] = 2
+        expected[("final_concat", lane)] = 1
+        if translating:
+            expected[("translate", lane)] = 2
+        if mode == "tts_dubbed":
+            expected[("tts", lane)] = 2
+    return supported, expected
+
+
 def scheduled(port, worker, source, seconds, operator_token, worker_token, *, rollback=True, mock_translate=False, lanes=LANES):
     finals, transcripts, stages = {}, {}, []
     translations = {lane: {} for lane in lanes}
@@ -111,19 +144,9 @@ def scheduled(port, worker, source, seconds, operator_token, worker_token, *, ro
     mode = "tts_dubbed" if worker.synthesize else "subtitle_translated" if translating else "subtitle_only"
     request(port, "POST", "/v1/jobs", {"job_id": job_id, "source_url": source.name,
             "target_languages": list(lanes), "workflow_mode": mode, "num_chunks": 2}, token=operator_token)
-    supported = [*SPEECH_STAGES, "translate"] if translating else list(SPEECH_STAGES)
-    if worker.synthesize:
-        supported.append("tts")
+    supported, expected = scheduled_plan(mode, lanes)
     runner = WorkerRunner(client=Client(f"http://127.0.0.1:{port}"),
-                          config=WorkerConfig("speech-smoke", supported), handler=worker)
-    expected = Counter({("job_init", ""): 1, ("audio_chunk", ""): 2, ("stt", ""): 2, ("thumbnail", ""): 1})
-    for lane in lanes:
-        expected[("overlay_chunk", lane)] = 2
-        expected[("final_concat", lane)] = 1
-        if translating:
-            expected[("translate", lane)] = 2
-        if worker.synthesize:
-            expected[("tts", lane)] = 2
+                          config=WorkerConfig("speech-smoke", supported), handler=fixture_handler(worker))
     count = sum(expected.values())
 
     def drain(limit):

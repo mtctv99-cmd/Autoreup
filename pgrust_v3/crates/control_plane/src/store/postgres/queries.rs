@@ -268,7 +268,9 @@ impl PgStore {
         // Attempts span revisions. Parallel attempts can overlap, so the sum is not job latency.
         let stage_attempts = sqlx::query_scalar(r#"
             SELECT jsonb_build_object('stage',t.stage,'language',t.language,'attempts',count(*),
-                'retries',count(*)-count(DISTINCT t.id),
+                'capacity_deferrals',count(*) FILTER (WHERE a.error_class IN ('NvencCapacity','GpuOom')),
+                'retries',count(*) FILTER (WHERE coalesce(a.error_class,'') NOT IN ('NvencCapacity','GpuOom'))
+                    - count(DISTINCT t.id) FILTER (WHERE coalesce(a.error_class,'') NOT IN ('NvencCapacity','GpuOom')),
                 'finished_wall_ms',round(sum(EXTRACT(epoch FROM (a.finished_at-a.started_at))*1000)))
             FROM stage_tasks t JOIN task_attempts a ON a.task_id=t.id WHERE t.job_id=$1
             GROUP BY t.stage,t.language ORDER BY t.stage,t.language"#)
@@ -333,10 +335,15 @@ impl PgStore {
         rows.iter()
             .map(|row| {
                 Ok(WorkerView {
+                    admission: row.try_get("current_admission").map_err(map_err)?,
                     worker_id: row.try_get("worker_id").map_err(map_err)?,
                     node_id: row.try_get("node_id").map_err(map_err)?,
                     stages: row.try_get("stages").map_err(map_err)?,
                     last_seen_ms: row.try_get("last_seen_ms").map_err(map_err)?,
+                    assignments: row
+                        .try_get::<sqlx::types::Json<Vec<Value>>, _>("assignments")
+                        .map_err(map_err)?
+                        .0,
                     active_leases: row.try_get("active_leases").map_err(map_err)?,
                     current_job_id: row.try_get("current_job_id").map_err(map_err)?,
                     stage: row.try_get("stage").map_err(map_err)?,
@@ -508,6 +515,9 @@ impl PgStore {
         if !req.dry_run && self.volume_id.is_some() {
             self.verify_volume()?;
         }
+        // Freeze ages before any marks so query and queue delays cannot age
+        // newly published files into this collection.
+        let cutoff = std::time::SystemTime::now();
         // Read leases first so a concurrent commit is covered by the lease
         // snapshot or the subsequent reference snapshot. New files are young.
         let active: Vec<i64> = sqlx::query_scalar("SELECT task_id FROM stage_leases")
@@ -515,11 +525,38 @@ impl PgStore {
             .await
             .map_err(map_err)?;
         let active_tasks = active.iter().map(ToString::to_string).collect();
-        let keys: Vec<String> =
-            sqlx::query_scalar("SELECT storage_key FROM v_referenced_artifact_keys")
-                .fetch_all(&self.pool)
+        let has_repairs: bool =
+            sqlx::query_scalar("SELECT to_regclass('series_archive_repairs') IS NOT NULL")
+                .fetch_one(&self.pool)
                 .await
                 .map_err(map_err)?;
+        // Read claims and publications in one snapshot. Keep expired claims until
+        // reassignment and include cancelled/failed deliveries omitted by 0016.
+        // Limit extra history to repair paths (including absolute Windows paths)
+        // so unrelated task artifacts retain their existing collection policy.
+        let marks = if has_repairs {
+            r#"SELECT storage_key FROM v_referenced_artifact_keys
+               UNION ALL
+               SELECT 'series-repairs/' || lease_id::text || '/full.mp4'
+               FROM series_archive_repairs WHERE lease_id IS NOT NULL
+               UNION ALL
+               SELECT published_path FROM series_archive_repairs WHERE published_path IS NOT NULL
+               UNION ALL
+               SELECT final_artifact_key FROM delivery_items WHERE final_artifact_key ILIKE '%series-repairs%'
+               UNION ALL
+               SELECT final_video_rel_path FROM job_language_states WHERE final_video_rel_path ILIKE '%series-repairs%'
+               UNION ALL
+               SELECT storage_key FROM artifacts WHERE storage_key ILIKE '%series-repairs%'
+               UNION ALL
+               SELECT '/gc/series-repairs/v1'"#
+        } else {
+            // A stored key must never enable repair sweeping on a legacy schema.
+            "SELECT storage_key FROM v_referenced_artifact_keys WHERE storage_key <> '/gc/series-repairs/v1'"
+        };
+        let keys: Vec<String> = sqlx::query_scalar(marks)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_err)?;
         let referenced_keys: std::collections::HashSet<String> = keys.into_iter().collect();
         let (scanned_files, referenced_files, deleted_files, reclaimed_bytes) =
             tokio::task::spawn_blocking(move || {
@@ -527,6 +564,7 @@ impl PgStore {
                     &root,
                     &referenced_keys,
                     &active_tasks,
+                    cutoff,
                     req.grace_period_secs,
                     req.dry_run,
                 )

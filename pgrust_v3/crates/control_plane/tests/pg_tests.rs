@@ -81,8 +81,20 @@ fn unique(prefix: &str) -> String {
     format!("{prefix}-{}", Uuid::new_v4().simple())
 }
 
+#[path = "support/deferral_metrics.rs"]
+mod deferral_metrics;
+#[path = "support/registration.rs"]
+mod registration;
+#[path = "support/worker_assignments.rs"]
+mod worker_assignments;
 #[path = "support/local_graph.rs"]
 mod local_graph;
+#[path = "support/maintenance.rs"]
+mod maintenance;
+#[path = "support/reuse_qa.rs"]
+mod reuse_qa;
+#[path = "support/series_reuse_qa.rs"]
+mod series_reuse_qa;
 
 #[tokio::test]
 async fn pg_v2_shared_cleanup_and_translation_join_distinct_channel_outputs() {
@@ -561,6 +573,36 @@ async fn pg_v1_pending_intake_does_not_starve_roots() {
 async fn pg_v1_rollback_before_first_claim_respects_job_quota() {
     let app = build_router(AppState::new(test_store().await));
     local_graph::rollback_before_first_claim_respects_job_quota(&app).await;
+}
+
+#[tokio::test]
+async fn pg_progress_lists_mixed_activity_in_enqueue_order() {
+    use local_graph::{claim, complete, completion, intake, send};
+    let app = build_router(AppState::new(test_store().await));
+    intake(&app, "progress-first", 2, &["vi"]).await;
+    let root = claim(&app, &["job_init"], 1).await.pop().unwrap();
+    assert_eq!(
+        complete(&app, completion(&root, "initialized")).await.0,
+        StatusCode::OK
+    );
+    // Match the queue verifier's 61 jobs and keep FIFO distinct from lexical order.
+    for i in (0..60).rev() {
+        intake(&app, &format!("load_{i:02}"), 1, &["vi"]).await;
+    }
+    assert_eq!(claim(&app, &["overlay_chunk"], 1).await.len(), 1);
+    let (status, rows) = send(&app, "GET", "/jobs/progress", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 61);
+    assert_eq!(rows[0]["job_id"], "progress-first");
+    assert_eq!(rows[0]["current_stage"], "overlay_chunk");
+    assert_eq!(rows[0]["done_tasks"], 1);
+    assert_eq!(rows[0]["leased_tasks"], 1);
+    for (i, row) in rows[1..].iter().rev().enumerate() {
+        assert_eq!(row["job_id"], format!("load_{i:02}"));
+        assert_eq!(row["pending_tasks"], 1);
+        assert!(row["current_stage"].is_null());
+    }
 }
 
 #[tokio::test]
@@ -1420,35 +1462,52 @@ async fn pg_store_full_worker_lifecycle_and_fencing() {
     assert_eq!(near.done_tasks, 1);
     assert_eq!(near.pending_tasks, 1);
 
-    // Claim final_concat, fail with nvenc_capacity -> retry_count stays 0, status pending.
-    let (st, claim_val) = send_json(
-        &app,
-        "POST",
-        "/internal/workers/claim",
-        Some(json!({"worker_id": "pg-w2", "stages": ["final_concat"], "max_tasks": 1})),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let claim2: ClaimResponse = serde_json::from_value(claim_val).unwrap();
-    let fc = &claim2.tasks[0];
-    let (st, fail_val) = send_json(
-        &app,
-        "POST",
-        "/internal/workers/fail",
-        Some(json!({
-            "task_id": fc.task_id,
-            "lease_id": fc.lease_id,
-            "fencing_token": fc.fencing_token,
-            "error_kind": "nvenc_capacity",
-            "error_code": "NvencBusy",
-            "error_message": "sessions full"
-        })),
-    )
-    .await;
-    assert_eq!(st, StatusCode::OK);
-    let fail: FailResponse = serde_json::from_value(fail_val).unwrap();
-    assert_eq!(fail.retry_count, 0);
-    assert_eq!(fail.status, "pending");
+    // Exercise both capacity delays on the same task without sleeping.
+    for (code, seconds) in [("NvencBusy", 1_i64), ("gpu_busy", 30)] {
+        let (st, claim_val) = send_json(
+            &app,
+            "POST",
+            "/internal/workers/claim",
+            Some(json!({"worker_id": "pg-w2", "stages": ["final_concat"], "max_tasks": 1})),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let claim2: ClaimResponse = serde_json::from_value(claim_val).unwrap();
+        let fc = &claim2.tasks[0];
+        let (st, fail_val) = send_json(
+            &app,
+            "POST",
+            "/internal/workers/fail",
+            Some(json!({
+                "task_id": fc.task_id,
+                "lease_id": fc.lease_id,
+                "fencing_token": fc.fencing_token,
+                "error_kind": "nvenc_capacity",
+                "error_code": code,
+                "error_message": "capacity unavailable"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        let fail: FailResponse = serde_json::from_value(fail_val).unwrap();
+        assert_eq!(fail.retry_count, 0);
+        assert_eq!(fail.status, "pending");
+        let delay: i64 = sqlx::query_scalar(
+            "SELECT EXTRACT(EPOCH FROM run_after - updated_at)::bigint FROM stage_tasks WHERE id = $1",
+        )
+        .bind(fc.task_id as i64)
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+        assert_eq!(delay, seconds);
+        if code == "NvencBusy" {
+            sqlx::query("UPDATE stage_tasks SET run_after = now() WHERE id = $1")
+                .bind(fc.task_id as i64)
+                .execute(store.pool())
+                .await
+                .unwrap();
+        }
+    }
 
     // Agent actions list includes reprioritize.
     let (st, actions_val) = send_json(&app, "GET", "/agent/actions", None).await;
@@ -2471,3 +2530,5 @@ async fn doctor_diagnoses_and_heals_orphans_and_stuck_jobs() {
 
 #[path = "support/scheduler.rs"]
 mod scheduler;
+#[path = "support/profile_backlog.rs"]
+mod profile_backlog;

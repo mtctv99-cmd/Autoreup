@@ -33,11 +33,24 @@ impl PgStore {
             ));
         }
         let mut tx = self.pool.begin().await.map_err(map_err)?;
-        let langs = if req.target_languages.is_empty() {
-            vec!["vi".to_string()]
-        } else {
-            req.target_languages.clone()
-        };
+        let source_id = req
+            .source_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let snapshot_outputs =
+            graph_v1 && req.workflow_mode.is_some() && (v2 || source_id.is_some());
+        let mut langs = req.target_languages.clone();
+        if snapshot_outputs {
+            let mut seen = std::collections::HashSet::new();
+            langs.retain_mut(|lang| {
+                *lang = lang.trim().to_ascii_lowercase();
+                !lang.is_empty() && seen.insert(lang.clone())
+            });
+        }
+        if langs.is_empty() {
+            langs.push("vi".into());
+        }
         let target_json = serde_json::to_value(&langs)
             .map_err(|e| StoreError::InvalidInput(format!("target_languages: {e}")))?;
         let target_channels: Vec<String> = req
@@ -58,16 +71,18 @@ impl PgStore {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .unwrap_or("keep");
-        let source_id = req
-            .source_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty());
         let series_key = req
             .series_key
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty());
+        let included_series = match (series_key, req.episode_number) {
+            (Some(key), Some(number)) => Self::series_config_tx(&mut tx, key)
+                .await?
+                .filter(|cfg| !super::series::parse_excluded_episodes(cfg).contains(&number))
+                .map(|_| key),
+            _ => None,
+        };
         let mut voice_id = req
             .voice_id
             .as_deref()
@@ -89,7 +104,7 @@ impl PgStore {
         // Keep zero in immutable intake JSON only. Counts reflect one pending probe until commit.
         let mut intake_request = graph_v1.then(|| json!(&req));
         let mut outputs = Vec::new();
-        if graph_v1 && req.workflow_mode.is_some() && (v2 || source_id.is_some()) {
+        if snapshot_outputs {
             let mut ids = target_channels.clone();
             ids.sort();
             ids.dedup();
@@ -132,10 +147,19 @@ impl PgStore {
                     .as_deref()
                     .map(str::trim)
                     .filter(|v| !v.is_empty()),
-            );
+            )?;
+            let share = match series_key {
+                Some(key) => Self::series_sharing_tx(&mut tx, key).await?,
+                None => true,
+            };
+            if let Some(mode) = req.workflow_mode.filter(|_| share) {
+                local_graph::share_render_lanes(&mut outputs, mode);
+            }
+            local_graph::share_overlay_lanes(&mut outputs);
             if let Some(snapshot) = intake_request.as_mut() {
                 snapshot["outputs"] = json!(outputs);
             }
+            local_graph::retain_producers(&mut outputs);
         }
         let lanes: Vec<_> = if outputs.is_empty() {
             langs.clone()
@@ -186,6 +210,9 @@ impl PgStore {
             return Err(StoreError::AlreadyExists(format!("job {}", req.job_id)));
         }
 
+        if let Some(key) = included_series {
+            Self::clear_series_tx(&mut tx, key).await?;
+        }
         if !outputs.is_empty() && outputs.iter().all(|o| o.skip_cleanup) {
             sqlx::query("UPDATE jobs SET watermark_state='skipped' WHERE job_id=$1")
                 .bind(&req.job_id)
@@ -417,15 +444,16 @@ impl PgStore {
         let (status, remaining) = job.progress(tasks);
         let status = serde_json::to_value(status).expect("serializable job status");
         let thumb = local_graph::thumbnail_state(tasks);
-        let current: Option<(String, i32, String)> = sqlx::query_as(
-            "SELECT status, remaining_chunks, COALESCE(thumbnail_state, '') FROM jobs WHERE job_id = $1",
+        let metadata = local_graph::metadata_state(tasks);
+        let current: Option<(String, i32, String, String)> = sqlx::query_as(
+            "SELECT status, remaining_chunks, COALESCE(thumbnail_state, ''), metadata_state FROM jobs WHERE job_id = $1",
         )
         .bind(job.job)
         .fetch_optional(&mut **tx)
         .await
         .map_err(map_err)?;
         let mut changed = false;
-        if let Some((old_status, old_remaining, old_thumb)) = current {
+        if let Some((old_status, old_remaining, old_thumb, old_metadata)) = current {
             if old_status == "cancelled" {
                 return Ok(false);
             }
@@ -434,15 +462,19 @@ impl PgStore {
             } else {
                 status.as_str().unwrap_or_default().to_string()
             };
-            if next_status != old_status || old_remaining != remaining as i32 || old_thumb != thumb
+            if next_status != old_status
+                || old_remaining != remaining as i32
+                || old_thumb != thumb
+                || old_metadata != metadata
             {
                 sqlx::query(
-                    "UPDATE jobs SET status = $1, remaining_chunks = $2, thumbnail_state = $3, updated_at = now() \
-                     WHERE job_id = $4",
+                    "UPDATE jobs SET status = $1, remaining_chunks = $2, thumbnail_state = $3, metadata_state = $4, updated_at = now() \
+                     WHERE job_id = $5",
                 )
                 .bind(&next_status)
                 .bind(remaining as i32)
                 .bind(&thumb)
+                .bind(metadata)
                 .bind(job.job)
                 .execute(&mut **tx)
                 .await
@@ -512,10 +544,11 @@ impl GraphJob {
 
     pub(super) fn from_row(row: &sqlx::postgres::PgRow) -> Result<Self, StoreError> {
         let mode = Self::mode_from_row(row)?;
-        let outputs = row
+        let mut outputs = row
             .try_get::<sqlx::types::Json<Vec<local_graph::ChannelOutput>>, _>("outputs")
             .map_err(map_err)?
             .0;
+        local_graph::retain_producers(&mut outputs);
         Ok(Self {
             id: row.try_get("job_id").map_err(map_err)?,
             source: row.try_get("source_url").map_err(map_err)?,

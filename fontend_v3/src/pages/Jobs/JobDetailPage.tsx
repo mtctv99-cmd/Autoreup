@@ -1,3 +1,6 @@
+import { getMaintenance, planRetry, type ReviewTask } from "../../lib/api";
+import { confirmed, retryDelay } from "../Settings/maintenanceUtils";
+import { isSideStage, shouldPollJob, sideTask } from "./outputs";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -17,7 +20,7 @@ import {
 import { safeHref } from "../../lib/url-safety";
 import { getJobDetail, getJobAudit, cancelJob, deleteJob, retryJob, retryJobStage, toVietnamTime } from "../../lib/api";
 import type { JobDetailResponse, AuditRecord } from "../../lib/types";
-import { jobOutputs, jobStages, stageLabel, stageTargets, audioLabel } from "./outputs";
+import { cleanupGroups, cleanupTargets, destinationLabel, renderGroups, jobOutputs, jobStages, stageLabel, stageTargets, audioLabel } from "./outputs";
 import { CleanupSummary } from "./CleanupSummary";
 import ConfirmDialog from "../../components/ConfirmDialog";
 
@@ -120,9 +123,11 @@ function JobDetailPage() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
-  const [render, setRender] = useState<{ lane: string; label: string } | "clean" | "audio" | null>(null);
+  const [render, setRender] = useState<{ lane: string; label: string; cleanup?: boolean } | "clean" | "audio" | null>(null);
   const [renderError, setRenderError] = useState("");
   const [renderNotice, setRenderNotice] = useState("");
+  const [side, setSide] = useState<ReviewTask>();
+  const [sideMessage, setSideMessage] = useState("");
   const request = useRef(0);
   const fetchAll = useCallback(async () => {
     if (!jobId) return;
@@ -146,6 +151,9 @@ function JobDetailPage() {
 
   useEffect(() => {
     setJob(null);
+    setAudit([]);
+    setSide(undefined);
+    setSideMessage("");
     setRender(null);
     setRenderError("");
     setRenderNotice("");
@@ -155,13 +163,48 @@ function JobDetailPage() {
 
   useEffect(() => {
     if (loading || actionLoading || render || !job || job.job_id !== jobId) return;
-    if (!["pending", "running", "waiting_retry", "uploading", "queued", "processing"].includes(job.status)) return;
+    if (side || !shouldPollJob(job)) return;
     const timer = window.setTimeout(fetchAll, 5000);
     return () => window.clearTimeout(timer);
-  }, [job, jobId, loading, actionLoading, render, fetchAll]);
+  }, [job, jobId, loading, actionLoading, render, side, fetchAll]);
+
+  async function retrySide(stage: string, selected?: ReviewTask) {
+    if (!jobId || job?.job_id !== jobId || actionLoading || loading || stageRetryBlocked) return;
+    const id = ++request.current;
+    setActionLoading(true);
+    setSideMessage("");
+    try {
+      const task = sideTask(selected ? [selected] : (await getMaintenance()).tasks, jobId, stage);
+      if (id !== request.current) return;
+      if (!task || !task.revision?.trim() || retryDelay(task, "0") === null) {
+        setSideMessage("Không thể thử lại tác vụ này. Kiểm tra mục bảo trì.");
+      } else if (!selected) {
+        setSide(task);
+      } else {
+        const result = await planRetry(task, 0);
+        if (id === request.current) setSideMessage(confirmed(task.task_id, result)
+          ? "Đã lên lịch thử lại " + stageLabel(stage) : "Chưa xác nhận được lịch thử lại.");
+      }
+    } catch {
+      if (id === request.current) setSideMessage("Không xác nhận được tác vụ. Kiểm tra mục bảo trì.");
+    } finally {
+      if (selected && id === request.current) {
+        setSide(undefined);
+        await fetchAll();
+      }
+      setActionLoading(false);
+    }
+  }
 
   async function handleRender() {
     if (!jobId || !render || job?.job_id !== jobId || actionLoading) return;
+    if (stageRetryBlocked || (typeof render === "object" && (render.cleanup
+      ? !hasClean || !groups.some(g => g.lane === render.lane && g.label === render.label)
+      : !renders.some(g => g.canRetry && g.lane === render.lane && g.overlayLabel === render.label)))) {
+      setRender(null);
+      setRenderError("Thông tin tác vụ đã thay đổi. Hãy kiểm tra lại các kênh.");
+      return;
+    }
     setActionLoading(true);
     setRenderError("");
     setRenderNotice("");
@@ -169,9 +212,10 @@ function JobDetailPage() {
     try {
       if (render === "clean") await retryJobStage(jobId, "clean_chunk");
       else if (render === "audio") await retryJobStage(jobId, "separate_audio");
-      else await retryJobStage(jobId, "overlay_chunk", render.lane);
+      else await retryJobStage(jobId, render.cleanup ? "clean_chunk" : "overlay_chunk", render.lane);
       if (id !== request.current) return;
-      setRenderNotice(render === "audio" ? "Đã xếp hàng tách lại giọng gốc." : render === "clean" ? "Đã xếp hàng làm sạch lại video." : "Đã xếp hàng render lại " + render.label + ".");
+      setRenderNotice(render === "audio" ? "Đã xếp hàng tách lại giọng gốc." : render === "clean" ? "Đã xếp hàng làm sạch lại video."
+        : (render.cleanup ? "Đã xếp hàng làm sạch và render lại " : "Đã xếp hàng render lại ") + render.label + ".");
       await fetchAll();
     } catch (e) {
       if (id === request.current) setRenderError(e instanceof Error ? e.message : "Không thể render lại.");
@@ -258,10 +302,16 @@ function JobDetailPage() {
   /* ── Derive stage list ── */
   const sortedStages = jobStages(job);
   const outputs = jobOutputs(job);
+  const audioTargets = stageTargets({ stage: "separate_audio" }, outputs);
+  const cleanTargets = cleanupTargets(outputs);
+  const groups = cleanupGroups(outputs);
+  const renders = renderGroups(outputs);
+  const cleaning = render === "clean" || (typeof render === "object" && render?.cleanup);
   const hasAudio = sortedStages.some(s => s.name === "separate_audio");
   const hasClean = sortedStages.some(s => s.name === "clean_chunk");
   const busy = actionLoading || loading || job.job_id !== jobId;
   const published = ["uploading", "uploaded"].includes(job.status);
+  const stageRetryBlocked = published || job.status === "cancelled";
 
   /* ── Info rows ── */
   const infoRows: { label: string; value: string | undefined }[] = [
@@ -320,38 +370,61 @@ function JobDetailPage() {
           <p className="text-xs leading-relaxed text-content-muted">
             Chỉ render lại sẽ dùng video sạch, bản dịch và giọng đọc đã lưu. Mọi lần chạy lại đều giữ cấu hình khi tạo tác vụ, kể cả nền tảng, tách giọng, thu phóng, lật hình và tốc độ. Hãy tạo tác vụ mới để áp dụng thay đổi của kênh.
           </p>
+          {job.status === "cancelled" && <p className="text-xs text-content-muted">Video đã hủy. Dùng Retry Job để chạy lại toàn bộ.</p>}
           {published && <p className="text-xs text-amber-600">Video đang đăng hoặc đã đăng nên không thể render lại.</p>}
           {renderError && <p role="alert" className="break-words text-xs text-rose-600">{renderError}</p>}
           {renderNotice && <p role="status" className="text-xs text-emerald-600">{renderNotice}</p>}
           <div className="divide-y divide-border">
-            {outputs.map(output => {
-              const lane = job.lanes?.find(l => l.language === output.lane);
-              const label = output.channel_id || output.lane;
+            {renders.map(({ lane: producer, destinations, overlayLabel, sharedOverlay, canRetry }) => {
+              const lane = job.lanes?.find(l => l.language === producer);
+              const output = destinations[0];
               const audio = audioLabel(job.workflow_mode, output);
               return (
-                <div key={output.lane} className="flex flex-wrap items-center gap-3 py-3">
+                <div key={producer} className="flex flex-wrap items-center gap-3 py-3">
                   <div className="min-w-0 flex-1 basis-48 space-y-1 break-words">
-                    <p className="text-sm font-semibold text-content">{label}</p>
+                    <p className="text-sm font-semibold text-content">
+                      {destinations.length > 1 && "Dùng chung bản xuất · "}
+                      {destinations.map((destination, index) => (
+                        <span key={JSON.stringify([producer, destination.channel_id ?? index])}>
+                          {index > 0 && ", "}{destinationLabel(destination)}
+                        </span>
+                      ))}
+                    </p>
                     <p className="text-xs text-content-muted">
                       {[output.target_language.toUpperCase(), job.workflow_mode === "tts_dubbed" && output.voice_id, audio].filter(Boolean).join(" · ")}
                     </p>
+                    {sharedOverlay && <p className="text-xs text-content-muted">
+                      Các kênh dùng chung lớp hình và phụ đề sẽ cùng được render lại khi chạy lại nhóm này: {overlayLabel}.
+                    </p>}
                   </div>
                   {lane?.state && <Badge status={lane.state} />}
-                  <Button size="sm" variant="primary" disabled={busy || published || !output.lane}
-                    onClick={() => setRender({ lane: output.lane, label })} aria-label={"Render lại " + label}>
-                    <RefreshCw weight="bold" className="h-3.5 w-3.5" /> Chỉ render lại
-                  </Button>
+                  {canRetry && <Button size="sm" variant="primary" disabled={busy || stageRetryBlocked}
+                    onClick={() => setRender({ lane: producer, label: overlayLabel })} aria-label={"Render lại " + overlayLabel}>
+                    <RefreshCw weight="bold" className="h-3.5 w-3.5" /> {sharedOverlay ? "Render lại cả nhóm" : "Chỉ render lại"}
+                  </Button>}
                 </div>
               );
             })}
           </div>
           {hasAudio && <div>
-            <Button size="sm" variant="secondary" disabled={busy || published} onClick={() => setRender("audio")}>
+            <Button size="sm" variant="secondary" disabled={busy || stageRetryBlocked} onClick={() => setRender("audio")}>
               Tách lại giọng gốc và render các kênh dùng nhạc nền
             </Button>
           </div>}
-          {hasClean && <Button size="sm" variant="secondary" disabled={busy || published} onClick={() => setRender("clean")}>
-            Làm sạch lại và render tất cả kênh
+          {hasClean && groups.length > 1 && groups.map(({ lane, destinations, label }) => (
+            <div key={lane} className="flex flex-wrap items-center gap-3 py-2">
+              <p className="min-w-0 flex-1 basis-48 break-words text-sm text-content">
+                {destinations.length > 1 ? "Dùng chung video sạch · " : "Video sạch · "}{label}
+              </p>
+              <Button size="sm" variant="secondary" disabled={busy || stageRetryBlocked}
+                aria-label={"Làm sạch và render lại cho " + label}
+                onClick={() => setRender({ lane, label, cleanup: true })}>
+                Làm sạch và render lại nhóm này
+              </Button>
+            </div>
+          ))}
+          {hasClean && (cleanTargets || !job.outputs?.length) && <Button size="sm" variant="secondary" disabled={busy || stageRetryBlocked} onClick={() => setRender("clean")}>
+            Làm sạch và render lại tất cả các kênh dùng video sạch
           </Button>}
         </Card>
       )}
@@ -395,6 +468,7 @@ function JobDetailPage() {
         <CardTitle>Tiến độ xử lý</CardTitle>
         {hasClean && <p className="text-xs text-content-muted">Video được làm sạch song song với nhận dạng, dịch và tạo giọng đọc.</p>}
         <div className="space-y-1">
+          {sideMessage && <p role="status" className="text-xs">{sideMessage} <Link className="underline" to="/settings">Cài đặt</Link></p>}
           {sortedStages.map((s) => (
             <div
               key={s.name + ":" + (s.progress?.language ?? "")}
@@ -411,6 +485,9 @@ function JobDetailPage() {
                 {s.progress.failed > 0 && " · " + s.progress.failed + " lỗi"}
               </span>}
               <Badge status={s.state} />
+              {isSideStage(s.name) && s.state === "failed" && !stageRetryBlocked && (
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => retrySide(s.name)}>Thử lại</Button>
+              )}
             </div>
           ))}
         </div>
@@ -470,13 +547,23 @@ function JobDetailPage() {
       </Card>
 
       {/* Dialogs */}
+      {side && side.job_id === jobId && <ConfirmDialog
+        open={!stageRetryBlocked}
+        title={stageLabel(side.stage)}
+        description={"Thử lại tác vụ #" + side.task_id + " cho video này?"}
+        confirmLabel="Thử lại" cancelLabel="Đóng" busy={actionLoading}
+        onConfirm={() => retrySide(side.stage, side)} onCancel={() => setSide(undefined)}
+      />}
       <ConfirmDialog
-        open={render !== null}
-        title={render === "audio" ? "Tách lại giọng gốc?" : render === "clean" ? "Làm sạch lại video cho tất cả kênh?" : "Render lại " + (render?.label ?? "") + "?"}
-        description={render === "audio" ? "Máy sẽ tách âm một lần và render lại các kênh đã bật tách giọng khi tạo tác vụ. Bản dịch và giọng đọc đã lưu được giữ lại." : render === "clean"
-          ? "Máy sẽ xóa lại logo và phụ đề theo cấu hình ban đầu rồi thay các bản xuất của mọi kênh. Bản dịch và giọng đọc đã lưu được giữ lại."
-          : "Máy sẽ thay bản xuất của kênh này theo cấu hình lúc tạo tác vụ, giữ nguyên bản dịch và giọng đọc đã lưu. Các kênh khác không thay đổi."}
-        confirmLabel={render === "audio" ? "Tách âm và render" : render === "clean" ? "Làm sạch và render" : "Chỉ render lại"}
+        open={render !== null && !stageRetryBlocked}
+        title={render === "audio" ? "Tách lại giọng gốc?" : cleaning ? "Làm sạch lại video?" : "Render lại video?"}
+        description={(render === "audio"
+          ? "Máy sẽ tách lại giọng gốc và render lại cho " + (audioTargets || "các kênh đã bật tách giọng")
+          : cleaning
+            ? "Máy sẽ làm sạch lại video và thay bản xuất của " + (render === "clean" ? cleanTargets || "các kênh dùng video đã làm sạch" : render?.label)
+            : "Máy sẽ thay bản xuất của " + (typeof render === "object" ? render?.label ?? "" : ""))
+          + ". Cấu hình ban đầu, bản dịch và giọng đọc đã lưu sẽ được giữ nguyên."}
+        confirmLabel={render === "audio" ? "Tách âm và render" : cleaning ? "Làm sạch và render" : "Chỉ render lại"}
         cancelLabel="Đóng"
         onConfirm={handleRender}
         onCancel={() => setRender(null)}

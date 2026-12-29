@@ -135,12 +135,46 @@ pub struct JobEvent {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerAdmission {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stt_profile: Option<SttProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_seq: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reporter_id: Option<Uuid>,
+    pub configured_stages: Vec<PipelineStage>,
+    pub admitted_stages: Vec<PipelineStage>,
+    #[serde(default)]
+    pub reasons: std::collections::BTreeMap<PipelineStage, AdmissionReason>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdmissionReason {
+    GpuBusy,
+    GpuUnavailable,
+    GpuMemory,
+    GpuUtilization,
+    GpuTemperature,
+    GpuLock,
+    GpuInventory,
+    GpuProbe,
+    GpuConfig,
+    RetryBackoff,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WorkerView {
+    #[serde(default)]
+    pub admission: Value,
     pub worker_id: String,
     pub node_id: String,
     pub stages: Vec<String>,
     pub last_seen_ms: i64,
     pub active_leases: i64,
+    #[serde(default)]
+    pub assignments: Vec<Value>,
     #[serde(default)]
     pub current_job_id: Option<String>,
     #[serde(default)]

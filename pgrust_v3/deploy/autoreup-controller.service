@@ -11,6 +11,7 @@ Group=autoreup
 UMask=0007
 WorkingDirectory=/opt/autoreup/pgrust_v3
 EnvironmentFile=/etc/autoreup/controller.env
+EnvironmentFile=-/etc/autoreup/worker-pools.env
 ExecStart=/opt/autoreup/pgrust_v3/bin/control_plane
 Restart=on-failure
 RestartSec=15

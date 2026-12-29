@@ -24,7 +24,55 @@ pub(super) struct ChannelOutput {
     #[serde(default)]
     pub skip_cleanup: bool,
     pub clean_lane: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay_lane: Option<String>,
     pub channel_config: Value,
+}
+
+fn channel_language(langs: &[String], configured: &str, id: &str) -> Result<String, StoreError> {
+    let configured = configured.trim();
+    if configured.is_empty() {
+        return langs
+            .first()
+            .cloned()
+            .ok_or_else(|| StoreError::InvalidInput("missing target language".into()));
+    }
+    langs
+        .iter()
+        .find(|lang| lang.eq_ignore_ascii_case(configured))
+        .cloned()
+        .ok_or_else(|| {
+            StoreError::InvalidInput(format!(
+                "channel {id} language {configured} is absent from target_languages"
+            ))
+        })
+}
+
+/// Snapshot only explicit, typed fields consumed by video_render. Keep defaults
+/// at lease time and never copy arbitrary profile data into task payloads.
+pub(super) fn subtitle_overrides(cfg: &Value) -> Option<Value> {
+    let sub = cfg.get("subtitle")?.as_object()?;
+    let mut style = serde_json::Map::new();
+    for (key, value) in sub {
+        let supported = match key.as_str() {
+            "font_family" => value.as_str().is_some_and(|s| !s.trim().is_empty()),
+            "font_size" | "margin_v" => value.is_u64(),
+            "plain" | "bold" => value.is_boolean(),
+            "outline_width" => value.is_number(),
+            "primary_color" | "font_color" | "outline_color" => value.as_str().is_some_and(|s| {
+                s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+            }),
+            _ => false,
+        };
+        if supported {
+            style.insert(key.clone(), value.clone());
+        }
+    }
+    // The UI writes font_color, but the renderer prefers primary_color.
+    if let Some(color) = style.remove("font_color") {
+        style.entry("primary_color").or_insert(color);
+    }
+    (!style.is_empty()).then_some(Value::Object(style))
 }
 
 pub(super) fn plan_outputs(
@@ -32,24 +80,25 @@ pub(super) fn plan_outputs(
     profiles: &[(String, Value)],
     resolve: impl Fn(&Value) -> Value,
     voice: Option<&str>,
-) -> Vec<ChannelOutput> {
+) -> Result<Vec<ChannelOutput>, StoreError> {
     let mut outputs: Vec<ChannelOutput> = Vec::new();
-    let mut selected: Vec<_> = profiles
-        .iter()
-        .map(|(id, cfg)| {
-            let lang = cfg["language"]
-                .as_str()
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase();
-            let lang = if langs.contains(&lang) {
-                lang
-            } else {
-                langs[0].clone()
-            };
-            (Some(id.clone()), cfg.clone(), lang)
-        })
-        .collect();
+    let mut selected = Vec::new();
+    for (id, cfg) in profiles {
+        let configured = match &cfg["language"] {
+            Value::Null => "",
+            Value::String(lang) => lang.as_str(),
+            _ => {
+                return Err(StoreError::InvalidInput(format!(
+                    "invalid language for channel {id}"
+                )))
+            }
+        };
+        selected.push((
+            Some(id.clone()),
+            cfg.clone(),
+            channel_language(langs, configured, id)?,
+        ));
+    }
     for lang in langs {
         if !selected.iter().any(|(_, _, l)| l == lang) {
             selected.push((None, json!({}), lang.clone()));
@@ -113,6 +162,9 @@ pub(super) fn plan_outputs(
                 channel_config[key] = v.clone();
             }
         }
+        if let Some(style) = subtitle_overrides(&cfg) {
+            channel_config["subtitle"] = style;
+        }
         let separate_vocals = cfg["separate_vocals"].as_bool().unwrap_or(false);
         outputs.push(ChannelOutput {
             lane,
@@ -124,10 +176,65 @@ pub(super) fn plan_outputs(
             shared_separation: separate_vocals,
             skip_cleanup,
             clean_lane,
+            overlay_lane: None,
             channel_config,
         });
     }
-    outputs
+    Ok(outputs)
+}
+
+/// Keep every destination in the intake snapshot. Equivalent destinations share
+/// the first producer within this job, including eligible series episodes.
+pub(super) fn share_render_lanes(outputs: &mut [ChannelOutput], mode: WorkflowMode) {
+    for i in 0..outputs.len() {
+        let (previous, rest) = outputs.split_at_mut(i);
+        let output = &mut rest[0];
+        if let Some(owner) = previous.iter().find(|other| {
+            other.target_language == output.target_language
+                && other.channel_config == output.channel_config
+                && other.clean_lane == output.clean_lane
+                && other.skip_cleanup == output.skip_cleanup
+                && other.shared_separation == output.shared_separation
+                && other.separate_vocals == output.separate_vocals
+                && (mode != WorkflowMode::TtsDubbed || other.tts_lane == output.tts_lane)
+        }) {
+            output.lane.clone_from(&owner.lane);
+        }
+    }
+}
+
+impl ChannelOutput {
+    pub(crate) fn overlay_owner(&self) -> &str {
+        self.overlay_lane.as_deref().unwrap_or(&self.lane)
+    }
+}
+
+/// Intake only, after final sharing. Caption source is job-wide for each language.
+pub(crate) fn share_overlay_lanes(outputs: &mut [ChannelOutput]) {
+    let mut primaries: Vec<(&ChannelOutput, Value)> = Vec::new();
+    for output in outputs {
+        let mut visual = output.channel_config.clone();
+        if let Some(config) = visual.as_object_mut() {
+            config.remove("final_speed");
+        }
+        if let Some((owner, _)) = primaries.iter().find(|(other, config)| {
+            other.target_language == output.target_language
+                && other.clean_lane == output.clean_lane
+                && other.skip_cleanup == output.skip_cleanup
+                && *config == visual
+        }) {
+            output.overlay_lane = (owner.lane != output.lane).then(|| owner.lane.clone());
+        } else {
+            output.overlay_lane = None;
+            primaries.push((output, visual));
+        }
+    }
+}
+
+/// Schedule and count producers in intake order, preserving legacy lane IDs.
+pub(super) fn retain_producers(outputs: &mut Vec<ChannelOutput>) {
+    let mut seen = std::collections::HashSet::new();
+    outputs.retain(|output| seen.insert(output.lane.clone()));
 }
 
 pub(super) struct Graph<'a> {
@@ -476,7 +583,7 @@ pub(super) fn validate_intake(req: &CreateJobRequest) -> Result<(), StoreError> 
                 })))
     {
         return Err(StoreError::InvalidInput(
-            "v1 requires a portable relative MP4 path, 1–128 chunks (0 for automatic media) and 1–8 distinct lanes".into(),
+            "v1 requires a portable relative MP4 path, 1Ã¢â‚¬â€œ128 chunks (0 for automatic media) and 1Ã¢â‚¬â€œ8 distinct lanes".into(),
         ));
     }
     Ok(())
@@ -496,10 +603,19 @@ pub(super) struct Task {
     pub failed: bool,
 }
 
+pub(super) fn metadata_state(tasks: &[Task]) -> &'static str {
+    match tasks.iter().find(|t| t.stage == Metadata) {
+        Some(task) if task.output.is_some() => "done",
+        Some(task) if task.failed => "failed",
+        _ => "pending",
+    }
+}
+
 pub(super) fn thumbnail_state(tasks: &[Task]) -> &'static str {
     match tasks.iter().find(|t| t.stage == Thumbnail) {
         Some(task) if task.output.is_some() => "done",
         Some(task) if task.failed => "failed",
+        None if tasks.iter().any(|t| t.stage == Metadata && t.failed) => "failed",
         _ => "pending",
     }
 }
@@ -544,6 +660,9 @@ impl Graph<'_> {
                 payload["channel_config"] = o.channel_config.clone();
                 payload["clean_lane"] = json!(o.clean_lane);
                 payload["tts_lane"] = json!(o.tts_lane);
+                if stage == FinalConcat {
+                    payload["overlay_lane"] = json!(o.overlay_owner());
+                }
                 payload["separate_vocals"] =
                     json!(o.separate_vocals && self.mode != Some(WorkflowMode::OriginalVocals));
                 if stage == Tts {
@@ -634,8 +753,39 @@ impl Graph<'_> {
         Some(self.window(probe["duration_ms"].as_u64()?, chunk))
     }
 
+    fn thumbnail_language(&self) -> &'static str {
+        const BASES: [&str; 15] = [
+            "en", "vi", "zh", "es", "fr", "de", "it", "pt", "ja", "ko", "th", "id", "ru", "ar",
+            "hi",
+        ];
+        // Snapshot lane names may contain producer suffixes such as --c2.
+        let mut common = None;
+        for lane in self.lanes {
+            let target = if self.outputs.is_empty() {
+                lane.as_str()
+            } else if let Some(output) = self.output(lane) {
+                &output.target_language
+            } else {
+                return "none";
+            };
+            let mut parts = target.trim().split(['-', '_']);
+            let base = parts.next().unwrap_or_default();
+            let Some(language) = BASES.into_iter().find(|s| s.eq_ignore_ascii_case(base)) else {
+                return "none";
+            };
+            if parts.any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric()))
+                || common.is_some_and(|previous| previous != language)
+            {
+                return "none";
+            }
+            common = Some(language);
+        }
+        common.unwrap_or("none")
+    }
+
     fn thumbnail(&self, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
         let mut payload = self.source_payload();
+        payload["thumbnail_language"] = json!(self.thumbnail_language());
         payload["source_artifact_path"] = json!(self.probe(tasks)?.1);
         payload["title"] = json!(self.title);
         if let Some(meta) = tasks
@@ -664,17 +814,17 @@ impl Graph<'_> {
     }
 
     fn metadata(&self, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
-        Some(self.task(
-            Metadata,
-            "",
-            None,
-            json!({
-                "source_artifact_path": self.probe(tasks)?.1,
-                "workflow_mode": self.mode,
-                "source_url": self.source,
-                "title": self.title,
-            }),
-        ))
+        let (duration_ms, path) = self.probe(tasks)?;
+        let mut payload = json!({
+            "source_artifact_path": path,
+            "workflow_mode": self.mode,
+            "source_url": self.source,
+            "title": self.title,
+        });
+        if duration_ms > 0 {
+            payload["duration_ms"] = json!(duration_ms);
+        }
+        Some(self.task(Metadata, "", None, payload))
     }
 
     fn watermark(&self, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
@@ -904,7 +1054,8 @@ impl Graph<'_> {
     }
 
     fn final_task(&self, lane: &str, tasks: &[Task]) -> Option<EnqueueTaskRequest> {
-        let inputs = self.ordered(OverlayChunk, lane, tasks, Task::path)?;
+        let overlay = self.output(lane).map_or(lane, ChannelOutput::overlay_owner);
+        let inputs = self.ordered(OverlayChunk, overlay, tasks, Task::path)?;
         let payload = if let Some(mode) = self.mode {
             let (stage, owner) =
                 self.caption_source(self.output(lane).map_or(lane, |o| &o.target_language));
@@ -956,11 +1107,13 @@ impl Graph<'_> {
             )
         {
             let mut next = Vec::new();
+            let mut emitted = std::collections::HashSet::new();
             let mut emit = |candidate: Option<EnqueueTaskRequest>| {
                 if let Some(q) = candidate {
                     if !tasks.iter().any(|t| {
                         t.stage == q.stage && t.lane == q.language && t.chunk == q.chunk_index
-                    }) {
+                    }) && emitted.insert((q.stage, q.language.clone(), q.chunk_index))
+                    {
                         next.push(q);
                     }
                 }
@@ -969,7 +1122,7 @@ impl Graph<'_> {
                 for o in self.outputs {
                     if (stage == SeparateAudio && o.shared_separation)
                         || (stage == Tts && o.tts_lane == lane)
-                        || (stage == OverlayChunk && o.lane == lane)
+                        || (stage == OverlayChunk && o.overlay_owner() == lane)
                     {
                         emit(self.final_task(&o.lane, tasks));
                     }
@@ -1002,9 +1155,10 @@ impl Graph<'_> {
                         {
                             emit(self.tts(&o.lane, i, tasks));
                         }
-                        if (o.skip_cleanup && stage == Stt)
-                            || (stage == Translate && o.target_language == lane)
-                            || (stage == CleanChunk && o.clean_lane == lane)
+                        if o.overlay_lane.is_none()
+                            && ((o.skip_cleanup && stage == Stt)
+                                || (stage == Translate && o.target_language == lane)
+                                || (stage == CleanChunk && o.clean_lane == lane))
                         {
                             emit(self.render(&o.lane, i, tasks));
                         }
@@ -1128,17 +1282,41 @@ impl Graph<'_> {
             if req.stage == SeparateAudio && req.language.is_empty() {
                 return Ok(self.separation(tasks).into_iter().collect());
             }
-            if req.stage == Thumbnail && req.language.is_empty() {
-                if let Some(task) = self.thumbnail(tasks) {
-                    return Ok(vec![task]);
+            if matches!(req.stage, Metadata | Thumbnail) {
+                if self.mode.is_none() || !req.language.is_empty() || req.job_id != self.job {
+                    return Err(StoreError::InvalidInput(
+                        "expected a job-wide side task".into(),
+                    ));
                 }
+                let restart = match req.stage {
+                    Metadata => self.metadata(tasks),
+                    Thumbnail if metadata_state(tasks) == "done" => self.thumbnail(tasks),
+                    _ => None,
+                };
+                return restart.map(|task| vec![task]).ok_or_else(|| {
+                    StoreError::InvalidInput("missing committed side task prerequisites".into())
+                });
             }
-            if req.stage == CleanChunk && req.language.is_empty() && !self.outputs.is_empty() {
+            if req.stage == CleanChunk && !self.outputs.is_empty() {
+                // An empty request selects all groups. A selected output can itself
+                // consume the group whose persisted key is the empty string.
+                let selected = if req.language.is_empty() {
+                    None
+                } else {
+                    let output = self
+                        .output(&req.language)
+                        .filter(|o| !o.skip_cleanup)
+                        .ok_or_else(|| {
+                            StoreError::InvalidInput("expected a cleanup consumer lane".into())
+                        })?;
+                    Some(&output.clean_lane)
+                };
                 let groups: std::collections::BTreeSet<_> = self
                     .outputs
                     .iter()
                     .filter(|o| !o.skip_cleanup)
                     .map(|o| &o.clean_lane)
+                    .filter(|key| selected.is_none_or(|lane| lane == *key))
                     .collect();
                 if let Some(tasks) = groups
                     .into_iter()
@@ -1178,8 +1356,11 @@ impl Graph<'_> {
                         .iter()
                         .any(|t| t.stage == JobInit && t.output.is_some())
                 {
+                    let owner = self
+                        .output(&req.language)
+                        .map_or(req.language.as_str(), ChannelOutput::overlay_owner);
                     if let Some(restart) = (0..self.chunks as i32)
-                        .map(|chunk| self.render(&req.language, chunk, tasks))
+                        .map(|chunk| self.render(owner, chunk, tasks))
                         .collect::<Option<Vec<_>>>()
                     {
                         return Ok(restart);
@@ -1209,7 +1390,7 @@ impl Graph<'_> {
         {
             ("ready_local", Some(path))
         } else if tasks.iter().any(|t| {
-            t.stage != Thumbnail
+            !matches!(t.stage, Metadata | Thumbnail)
                 && t.failed
                 && self
                     .output(lane)
@@ -1217,6 +1398,7 @@ impl Graph<'_> {
                         SeparateAudio => o.shared_separation,
                         Watermark => !o.skip_cleanup,
                         CleanChunk => !o.skip_cleanup && t.lane == o.clean_lane,
+                        OverlayChunk => t.lane == o.overlay_owner(),
                         Tts => t.lane == o.tts_lane,
                         Translate => t.lane == o.target_language,
                         _ => t.lane.is_empty() || t.lane == lane,
@@ -1241,20 +1423,31 @@ impl Graph<'_> {
         } else {
             JobStatus::ReadyLocal
         };
+        let owners: std::collections::HashSet<_> = self
+            .lanes
+            .iter()
+            .map(|lane| {
+                self.output(lane)
+                    .map_or(lane.as_str(), ChannelOutput::overlay_owner)
+            })
+            .collect();
+        let mut completed = std::collections::HashSet::new();
         let mut done = vec![0; self.chunks as usize];
         for task in tasks
             .iter()
             .filter(|t| t.stage == OverlayChunk && t.path().is_some())
         {
             if let Some(count) = task.chunk.and_then(|i| done.get_mut(i as usize)) {
-                *count += 1;
+                if owners.contains(task.lane.as_str())
+                    && completed.insert((task.lane.as_str(), task.chunk))
+                {
+                    *count += 1;
+                }
             }
         }
         (
             status,
-            done.iter()
-                .filter(|&&count| count != self.lanes.len())
-                .count() as u32,
+            done.iter().filter(|&&count| count != owners.len()).count() as u32,
         )
     }
 }
@@ -1286,6 +1479,278 @@ mod tests {
     }
 
     #[test]
+    fn overlay_snapshot_preserves_legacy_lanes_and_exact_visual_settings() {
+        let mut profiles = (0..10)
+            .map(|i| (i.to_string(), json!({"voice_id":i.to_string()})))
+            .collect::<Vec<_>>();
+        profiles[3].1["subtitle"] = json!({"bold":true});
+        let mut outputs =
+            plan_outputs(&["vi".into(), "en".into()], &profiles, Clone::clone, None).unwrap();
+        outputs[2].channel_config["final_speed"] = json!(1.2);
+        assert_eq!(outputs[3].channel_config["subtitle"], json!({"bold":true}));
+        outputs[4].channel_config["zoom"] = json!(1.2);
+        outputs[5].channel_config["platform"] = json!("web");
+        outputs[6].clean_lane = "other".into();
+        outputs[7].skip_cleanup = true;
+        outputs[8].channel_config["flip"] = json!(false);
+        outputs[9].voice_id = outputs[1].voice_id.clone();
+        outputs[9].tts_lane = outputs[1].tts_lane.clone();
+        share_render_lanes(&mut outputs, WorkflowMode::TtsDubbed);
+        assert_eq!(outputs[9].lane, outputs[1].lane);
+        let old = json!(outputs);
+        assert!(old[1].get("overlay_lane").is_none());
+        let legacy: Vec<ChannelOutput> = serde_json::from_value(old).unwrap();
+        assert_eq!(legacy[1].overlay_owner(), "vi--c2");
+        share_overlay_lanes(&mut outputs);
+        assert_eq!(outputs[9].overlay_owner(), "vi");
+        let mut restored: Vec<ChannelOutput> = serde_json::from_value(json!(outputs)).unwrap();
+        retain_producers(&mut restored);
+        assert_eq!(restored.len(), 10);
+        assert_eq!(restored[1].overlay_owner(), "vi");
+        assert_eq!(restored[2].overlay_owner(), "vi");
+        assert!(restored[3..].iter().all(|o| o.overlay_lane.is_none()));
+    }
+
+    #[test]
+    fn overlay_fanout_joins_each_voice_and_separation_independently() {
+        let profiles = [
+            ("a".into(), json!({"inpaint_engine":"skip","voice_id":"a"})),
+            ("b".into(), json!({"inpaint_engine":"skip","voice_id":"b"})),
+            (
+                "c".into(),
+                json!({"inpaint_engine":"skip","voice_id":"a","final_speed":1.2}),
+            ),
+            (
+                "d".into(),
+                json!({"inpaint_engine":"skip","voice_id":"b","separate_vocals":true}),
+            ),
+        ];
+        let mut outputs = plan_outputs(&["vi".into()], &profiles, Clone::clone, None).unwrap();
+        share_render_lanes(&mut outputs, WorkflowMode::TtsDubbed);
+        share_overlay_lanes(&mut outputs);
+        retain_producers(&mut outputs);
+        let lanes: Vec<_> = outputs.iter().map(|o| o.lane.clone()).collect();
+        let graph = Graph {
+            job: "j",
+            source: "video.mp4",
+            title: "t",
+            source_language: "zh",
+            chunks: 2,
+            auto_chunks: false,
+            lanes: &lanes,
+            outputs: &outputs,
+            mode: Some(WorkflowMode::TtsDubbed),
+            voice_id: None,
+            intro_trim_seconds: 0.0,
+        };
+        let done = |stage, lane: &str, chunk, output| Task {
+            stage,
+            lane: lane.into(),
+            chunk,
+            output: Some(output),
+            failed: false,
+        };
+        for overlay_first in [true, false] {
+            let mut tasks = vec![done(
+                JobInit,
+                "",
+                None,
+                json!({"kind":"source_probed","path":"video.mp4","duration_ms":2000,"size_bytes":42}),
+            )];
+            for i in [1, 0] {
+                tasks.push(done(Translate, "vi", Some(i), json!({"segments":[]})));
+                let next = graph.successors(Translate, "vi", Some(i), &tasks);
+                assert_eq!(
+                    next.iter().map(|q| q.stage).collect::<Vec<_>>(),
+                    [Tts, OverlayChunk, Tts]
+                );
+            }
+            let req = RollbackRequest {
+                idempotency_key: "k".into(),
+                job_id: "j".into(),
+                stage: OverlayChunk,
+                language: lanes[1].clone(),
+                known_languages: lanes.clone(),
+                chunk_index: None,
+                segment_index: None,
+                reason: "retry".into(),
+            };
+            let restart = graph.rollback(&req, &tasks).unwrap();
+            assert_eq!(restart.len(), 2);
+            assert!(restart.iter().all(|q| q.language == "vi"));
+            tasks.push(Task {
+                stage: OverlayChunk,
+                lane: "vi".into(),
+                chunk: Some(1),
+                failed: true,
+                output: None,
+            });
+            assert_eq!(graph.progress(&tasks), (JobStatus::Failed, 2));
+            tasks.pop();
+            let stages = if overlay_first {
+                [OverlayChunk, Tts]
+            } else {
+                [Tts, OverlayChunk]
+            };
+            let mut finals = Vec::new();
+            for stage in stages {
+                for lane in &lanes[..if stage == Tts { 2 } else { 1 }] {
+                    for i in [1, 0] {
+                        tasks.push(done(
+                            stage,
+                            lane,
+                            Some(i),
+                            json!({"path":format!("{lane}/{i}")}),
+                        ));
+                        finals.extend(graph.successors(stage, lane, Some(i), &tasks));
+                    }
+                }
+            }
+            assert_eq!(graph.progress(&tasks), (JobStatus::Running, 0));
+            assert_eq!(finals.len(), 3);
+            tasks.push(done(SeparateAudio, "", None, json!({"path":"music"})));
+            finals.extend(graph.successors(SeparateAudio, "", None, &tasks));
+            assert_eq!(finals.len(), 4);
+            assert_eq!(finals[3].payload["accompaniment_artifact_path"], "music");
+            for o in &outputs {
+                let q = finals.iter().find(|q| q.language == o.lane).unwrap();
+                assert_eq!(q.stage, FinalConcat);
+                assert_eq!(q.payload["overlay_lane"], "vi");
+                assert_eq!(q.payload["inputs"], json!(["vi/0", "vi/1"]));
+                assert_eq!(
+                    q.payload["dubbed_audio"][0]["path"],
+                    format!("{}/0", o.tts_lane)
+                );
+                assert_eq!(q.payload["channel_config"], o.channel_config);
+            }
+        }
+    }
+
+    #[test]
+    fn reuse_dubbed_join_is_order_independent_and_replay_safe() {
+        let lanes = vec!["vi".to_owned()];
+        let cfg = json!({"language":"vi","voice_id":"v","inpaint_engine":"skip"});
+        let profiles = [("a".into(), cfg.clone()), ("b".into(), cfg)];
+        let mut outputs = plan_outputs(&lanes, &profiles, Clone::clone, None).unwrap();
+        share_render_lanes(&mut outputs, WorkflowMode::TtsDubbed);
+        retain_producers(&mut outputs);
+        let graph = Graph {
+            job: "j",
+            source: "video.mp4",
+            title: "title",
+            source_language: "zh",
+            chunks: 1,
+            auto_chunks: false,
+            lanes: &lanes,
+            outputs: &outputs,
+            mode: Some(WorkflowMode::TtsDubbed),
+            voice_id: None,
+            intro_trim_seconds: 0.0,
+        };
+        let done = |stage, lane: &str, chunk, output| Task {
+            stage,
+            lane: lane.into(),
+            chunk,
+            output: Some(output),
+            failed: false,
+        };
+        for (first, last) in [(Tts, OverlayChunk), (OverlayChunk, Tts)] {
+            let mut tasks = vec![
+                done(
+                    JobInit,
+                    "",
+                    None,
+                    json!({"kind":"source_probed","path":"video.mp4","duration_ms":1000,"size_bytes":42}),
+                ),
+                done(Stt, "", Some(0), json!({"segments":[]})),
+            ];
+            assert_eq!(graph.successors(Stt, "", Some(0), &tasks).len(), 1);
+            tasks.push(done(Translate, "vi", Some(0), json!({"segments":[]})));
+            let next = graph.successors(Translate, "vi", Some(0), &tasks);
+            assert_eq!(
+                next.iter().map(|q| q.stage).collect::<Vec<_>>(),
+                [Tts, OverlayChunk]
+            );
+            tasks.push(done(first, "vi", Some(0), json!({"path":"first"})));
+            assert!(graph.successors(first, "vi", Some(0), &tasks).is_empty());
+            tasks.push(done(last, "vi", Some(0), json!({"path":"last"})));
+            let finals = graph.successors(last, "vi", Some(0), &tasks);
+            assert_eq!(finals.len(), 1);
+            assert_eq!(finals[0].stage, FinalConcat);
+            tasks.push(done(FinalConcat, "vi", None, json!({"path":"final"})));
+            assert!(graph.successors(last, "vi", Some(0), &tasks).is_empty());
+            assert_eq!(graph.progress(&tasks), (JobStatus::ReadyLocal, 0));
+        }
+    }
+
+    #[test]
+    fn reuse_snapshot_retains_destinations_and_distinct_producers() {
+        let profiles = vec![
+            ("a".into(), json!({"language":"vi","voice_id":"a"})),
+            ("b".into(), json!({"language":"vi","voice_id":"b"})),
+            ("c".into(), json!({"language":"vi","voice_id":"a"})),
+            (
+                "d".into(),
+                json!({"language":"vi","voice_id":"a","zoom":1.2}),
+            ),
+            (
+                "e".into(),
+                json!({"language":"vi","voice_id":"a","separate_vocals":true}),
+            ),
+            ("f".into(), json!({"language":"en","voice_id":"a"})),
+        ];
+        let mut outputs =
+            plan_outputs(&["vi".into(), "en".into()], &profiles, Clone::clone, None).unwrap();
+        let mut legacy = outputs.clone();
+        retain_producers(&mut legacy);
+        assert_eq!(legacy.len(), 6);
+        share_render_lanes(&mut legacy, WorkflowMode::SubtitleTranslated);
+        assert_eq!(legacy[1].lane, "vi");
+        share_render_lanes(&mut outputs, WorkflowMode::TtsDubbed);
+        assert_eq!(outputs[2].lane, "vi");
+        assert_eq!(outputs[2].channel_id.as_deref(), Some("c"));
+        let mut restored: Vec<ChannelOutput> = serde_json::from_value(json!(outputs)).unwrap();
+        retain_producers(&mut restored);
+        assert_eq!(
+            restored.iter().map(|o| o.lane.as_str()).collect::<Vec<_>>(),
+            ["vi", "vi--c2", "vi--c4", "vi--c5", "en"]
+        );
+        assert_eq!(restored[2].tts_lane, "vi");
+        assert_eq!(restored[3].tts_lane, "vi");
+        assert_eq!(restored[4].tts_lane, "en");
+    }
+
+    #[test]
+    fn channel_language_conflicts_fail_before_sharing() {
+        for language in [json!(" EN "), json!(42)] {
+            let profiles = [
+                ("a".into(), json!({})),
+                ("b".into(), json!({"language":language})),
+            ];
+            let error = plan_outputs(&["vi".into()], &profiles, Clone::clone, None).unwrap_err();
+            assert!(matches!(error, StoreError::InvalidInput(msg) if msg.contains("channel b")));
+        }
+    }
+
+    #[test]
+    fn only_unspecified_channels_inherit_the_first_language() {
+        let profiles = [
+            ("a".into(), json!({})),
+            ("b".into(), json!({"language":"  "})),
+            ("c".into(), json!({"language":null})),
+            ("d".into(), json!({"language":" EN "})),
+        ];
+        let mut outputs =
+            plan_outputs(&["vi".into(), "en".into()], &profiles, Clone::clone, None).unwrap();
+        share_render_lanes(&mut outputs, WorkflowMode::TtsDubbed);
+        assert!(outputs[..3]
+            .iter()
+            .all(|o| o.lane == "vi" && o.tts_lane == "vi"));
+        assert_eq!(outputs[3].lane, "en");
+        assert_eq!(outputs[3].tts_lane, "en");
+    }
+
+    #[test]
     fn output_groups_keep_explicit_language_keys_and_do_not_capture_private_settings() {
         let langs = vec!["vi".to_string(), "vi--c2".to_string()];
         let profiles = vec![
@@ -1295,7 +1760,7 @@ mod tests {
             ),
             ("b".into(), json!({"language":"vi","zoom":1.3})),
         ];
-        let outputs = plan_outputs(&langs, &profiles, Clone::clone, None);
+        let outputs = plan_outputs(&langs, &profiles, Clone::clone, None).unwrap();
         assert_eq!(outputs[1].lane, "vi--c3");
         assert_eq!(outputs[2].lane, "vi--c2");
         assert_eq!(outputs[1].tts_lane, "vi");
@@ -1305,7 +1770,7 @@ mod tests {
             json!({"zoom":1.1,"inpaint_engine":"auto"})
         );
         assert_eq!(
-            plan_outputs(&langs[..1], &[], Clone::clone, None)[0].lane,
+            plan_outputs(&langs[..1], &[], Clone::clone, None).unwrap()[0].lane,
             "vi"
         );
     }
@@ -1329,7 +1794,7 @@ mod tests {
             &profiles,
             |cfg| json!({"remove_sub":cfg["remove_sub"].as_bool().unwrap_or(true),"remove_watermark":cfg["remove_watermark"].as_bool().unwrap_or(true)}),
             None,
-        );
+        ).unwrap();
         assert_eq!(outputs[1].clean_lane, outputs[2].clean_lane);
         let lanes: Vec<_> = outputs.iter().map(|o| o.lane.clone()).collect();
         let graph = Graph {
@@ -1381,7 +1846,22 @@ mod tests {
         let direct = next.iter().find(|t| t.stage == OverlayChunk).unwrap();
         assert_eq!(direct.language, "vi");
         assert!(direct.payload.get("clean_artifact_path").is_none());
+        let retry = |lane: &str| RollbackRequest {
+            idempotency_key: "retry".into(),
+            job_id: "j".into(),
+            stage: CleanChunk,
+            language: lane.into(),
+            known_languages: vec![],
+            chunk_index: None,
+            segment_index: None,
+            reason: "test".into(),
+        };
+        assert!(graph.rollback(&retry(&lanes[0]), &tasks).is_err());
+        let restart = graph.rollback(&retry(&lanes[2]), &tasks).unwrap();
+        assert_eq!(restart.len(), 1);
+        assert_eq!(restart[0].language, lanes[1]);
         tasks[1] = task(Watermark, None, None);
+        assert!(graph.rollback(&retry(&lanes[2]), &tasks).is_err());
         assert_eq!(graph.lane_result("vi", &tasks).0, "pending");
         let next = graph.successors(Stt, "", Some(0), &tasks);
         assert_eq!(next.len(), 1);
@@ -1466,6 +1946,148 @@ mod tests {
     }
 
     #[test]
+    fn thumbnail_requires_one_known_base_and_side_failures_preserve_media() {
+        let lanes = ["EN-us".to_string(), "en_GB".to_string()];
+        let profiles = [
+            ("a".into(), json!({"language":"EN-us"})),
+            ("b".into(), json!({"language":"EN-us"})),
+        ];
+        let outputs = plan_outputs(&lanes, &profiles, Clone::clone, None).unwrap();
+        let aliases: Vec<_> = outputs.iter().map(|o| o.lane.clone()).collect();
+        let graph = Graph {
+            job: "side_tasks",
+            source: "local.mp4",
+            title: "Local test",
+            source_language: "zh",
+            chunks: 1,
+            auto_chunks: false,
+            lanes: &lanes,
+            outputs: &[],
+            mode: Some(WorkflowMode::SubtitleOnly),
+            voice_id: None,
+            intro_trim_seconds: 0.0,
+        };
+        assert_eq!(graph.thumbnail_language(), "en");
+        for targets in [
+            vec![],
+            vec!["en", "vi"],
+            vec!["en", ""],
+            vec!["xx"],
+            vec!["en--c2"],
+        ] {
+            let targets: Vec<_> = targets.into_iter().map(String::from).collect();
+            let case = Graph {
+                lanes: &targets,
+                ..graph
+            };
+            assert_eq!(case.thumbnail_language(), "none");
+        }
+        let snapshot = Graph {
+            lanes: &aliases,
+            outputs: &outputs,
+            ..graph
+        };
+        assert_eq!(snapshot.thumbnail_language(), "en");
+        let partial = Graph {
+            outputs: &outputs[..1],
+            ..snapshot
+        };
+        assert_eq!(partial.thumbnail_language(), "none");
+        for stage in [Metadata, Thumbnail] {
+            let tasks = [Task {
+                stage,
+                lane: String::new(),
+                chunk: None,
+                output: None,
+                failed: true,
+            }];
+            assert_eq!(thumbnail_state(&tasks), "failed");
+            assert_eq!(snapshot.progress(&tasks).0, JobStatus::Running);
+            for lane in &aliases {
+                assert_eq!(snapshot.lane_result(lane, &tasks).0, "pending");
+            }
+        }
+    }
+
+    #[test]
+    fn side_retries_require_global_ownership_and_preserve_completed_finals() {
+        let lanes = vec!["vi".to_string()];
+        let graph = Graph {
+            job: "j",
+            source: "local.mp4",
+            title: "test",
+            source_language: "zh",
+            chunks: 1,
+            auto_chunks: false,
+            lanes: &lanes,
+            outputs: &[],
+            mode: Some(WorkflowMode::SubtitleOnly),
+            voice_id: None,
+            intro_trim_seconds: 0.0,
+        };
+        let mut req = RollbackRequest {
+            idempotency_key: "retry".into(),
+            job_id: "j".into(),
+            stage: Metadata,
+            language: String::new(),
+            known_languages: lanes.clone(),
+            chunk_index: None,
+            segment_index: None,
+            reason: "retry".into(),
+        };
+        let mut tasks = vec![
+            Task {
+                stage: JobInit,
+                lane: String::new(),
+                chunk: None,
+                output: Some(json!({"kind":"source_probed", "duration_ms":2000,
+                    "path":"source.mp4", "size_bytes":100})),
+                failed: false,
+            },
+            Task {
+                stage: FinalConcat,
+                lane: "vi".into(),
+                chunk: None,
+                output: Some(json!({"path":"final.mp4"})),
+                failed: false,
+            },
+            Task {
+                stage: Metadata,
+                lane: String::new(),
+                chunk: None,
+                output: None,
+                failed: true,
+            },
+        ];
+        assert_eq!(metadata_state(&tasks), "failed");
+        assert_eq!(graph.progress(&tasks).0, JobStatus::ReadyLocal);
+        assert!(graph.rollback(&req, &tasks[1..]).is_err());
+        req.stage = Thumbnail;
+        assert!(graph.rollback(&req, &tasks).is_err());
+        tasks[2].failed = false;
+        assert_eq!(metadata_state(&tasks), "pending");
+        assert!(graph.rollback(&req, &tasks).is_err());
+        tasks[2].output = Some(json!({"kind":"metadata", "duration_ms":2000}));
+        assert_eq!(metadata_state(&tasks), "done");
+        for stage in [Metadata, Thumbnail] {
+            req.stage = stage;
+            let restart = graph.rollback(&req, &tasks).unwrap();
+            assert_eq!(restart.len(), 1);
+            assert_eq!(restart[0].stage, stage);
+            req.language = "vi".into();
+            assert!(graph.rollback(&req, &tasks).is_err());
+            req.language.clear();
+            req.chunk_index = Some(0);
+            assert!(graph.rollback(&req, &tasks).is_err());
+            req.chunk_index = None;
+            req.segment_index = Some(0);
+            assert!(graph.rollback(&req, &tasks).is_err());
+            req.segment_index = None;
+        }
+        assert_eq!(graph.lane_result("vi", &tasks).1, Some("final.mp4"));
+    }
+
+    #[test]
     fn job_init_enqueues_metadata_watermark_and_render_uses_regions() {
         let lanes = vec!["vi".to_string()];
         let graph = Graph {
@@ -1495,7 +2117,9 @@ mod tests {
             failed: false,
         }];
         let next = graph.successors(JobInit, "", None, &tasks);
-        assert!(next.iter().any(|t| t.stage == Metadata));
+        let mut metadata = next.iter().filter(|t| t.stage == Metadata);
+        assert_eq!(metadata.next().unwrap().payload["duration_ms"], 2000);
+        assert!(metadata.next().is_none());
         assert!(next.iter().any(|t| t.stage == Watermark));
         assert!(next.iter().any(|t| t.stage == AudioChunk));
         assert!(!next.iter().any(|t| t.stage == Thumbnail));
@@ -1508,18 +2132,19 @@ mod tests {
                 "kind": "metadata",
                 "duration_ms": 2000,
                 "thumbnail_url": "https://i0.hdslb.com/test.jpg",
-                "source_title": "Nguồn"
+                "source_title": "NguÃ¡Â»â€œn"
             })),
             failed: false,
         });
         let thumb_next = graph.successors(Metadata, "", None, &meta_tasks);
         assert_eq!(thumb_next.len(), 1);
         assert_eq!(thumb_next[0].stage, Thumbnail);
+        assert_eq!(thumb_next[0].payload["thumbnail_language"], "vi");
         assert_eq!(
             thumb_next[0].payload["metadata_thumbnail_url"],
             "https://i0.hdslb.com/test.jpg"
         );
-        assert_eq!(thumb_next[0].payload["metadata_title"], "Nguồn");
+        assert_eq!(thumb_next[0].payload["metadata_title"], "NguÃ¡Â»â€œn");
 
         let mut render_tasks = tasks;
         render_tasks.push(Task {
@@ -1557,7 +2182,7 @@ mod tests {
         let graph = Graph {
             job: "ctx_test",
             source: "local.mp4",
-            title: "Phim thử",
+            title: "Phim thÃ¡Â»Â­",
             source_language: "zh",
             chunks: 2,
             auto_chunks: false,
@@ -1575,9 +2200,9 @@ mod tests {
                 output: Some(json!({
                     "kind": "transcribed",
                     "segments": [
-                        {"start_ms": 0, "end_ms": 1000, "text": "第一"},
-                        {"start_ms": 1000, "end_ms": 2000, "text": "第二"},
-                        {"start_ms": 2000, "end_ms": 3000, "text": "第三"}
+                        {"start_ms": 0, "end_ms": 1000, "text": "Ã§Â¬Â¬Ã¤Â¸â‚¬"},
+                        {"start_ms": 1000, "end_ms": 2000, "text": "Ã§Â¬Â¬Ã¤ÂºÅ’"},
+                        {"start_ms": 2000, "end_ms": 3000, "text": "Ã§Â¬Â¬Ã¤Â¸â€°"}
                     ]
                 })),
                 failed: false,
@@ -1589,7 +2214,7 @@ mod tests {
                 output: Some(json!({
                     "kind": "transcribed",
                     "segments": [
-                        {"start_ms": 3000, "end_ms": 4000, "text": "第四"}
+                        {"start_ms": 3000, "end_ms": 4000, "text": "Ã§Â¬Â¬Ã¥â€ºâ€º"}
                     ]
                 })),
                 failed: false,
@@ -1601,7 +2226,7 @@ mod tests {
                 output: Some(json!({
                     "kind": "translated",
                     "segments": [
-                        {"start_ms": 0, "end_ms": 1000, "text": "Câu một"}
+                        {"start_ms": 0, "end_ms": 1000, "text": "CÃƒÂ¢u mÃ¡Â»â„¢t"}
                     ]
                 })),
                 failed: false,
@@ -1609,10 +2234,10 @@ mod tests {
         ];
         let next = graph.translate("vi", 1, &tasks).unwrap();
         assert_eq!(next.payload["source_language"], "zh");
-        assert_eq!(next.payload["context_title"], "Phim thử");
+        assert_eq!(next.payload["context_title"], "Phim thÃ¡Â»Â­");
         assert_eq!(
             next.payload["context_before"],
-            json!(["Câu một", "第二", "第三"])
+            json!(["CÃƒÂ¢u mÃ¡Â»â„¢t", "Ã§Â¬Â¬Ã¤ÂºÅ’", "Ã§Â¬Â¬Ã¤Â¸â€°"])
         );
         assert_eq!(next.payload["context_after"], json!([]));
     }
@@ -1638,7 +2263,7 @@ mod tests {
                 chunk: Some(0),
                 output: Some(json!({
                     "kind": "translated",
-                    "segments": [{"start_ms": 0, "end_ms": 1000, "text": "Câu một"}]
+                    "segments": [{"start_ms": 0, "end_ms": 1000, "text": "CÃƒÂ¢u mÃ¡Â»â„¢t"}]
                 })),
                 failed: false,
             },
@@ -1648,7 +2273,7 @@ mod tests {
                 chunk: Some(0),
                 output: Some(json!({
                     "kind": "translated",
-                    "segments": [{"start_ms": 0, "end_ms": 1000, "text": "ประโยคหนึ่ง"}]
+                    "segments": [{"start_ms": 0, "end_ms": 1000, "text": "Ã Â¸â€ºÃ Â¸Â£Ã Â¸Â°Ã Â¹â€šÃ Â¸Â¢Ã Â¸â€žÃ Â¸Â«Ã Â¸â„¢Ã Â¸Â¶Ã Â¹Ë†Ã Â¸â€¡"}]
                 })),
                 failed: false,
             },

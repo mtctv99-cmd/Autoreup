@@ -135,6 +135,42 @@ function buildTierSettingsPayload(settings: SettingsEnvelope, tiers: Translation
 }
 
 /* ── SettingsPage ── */
+function WorkerAssignments({ worker }: { worker: WorkerInfo }) {
+  const [page, setPage] = useState(0);
+  const rows = worker.assignments ?? [];
+  const size = 5;
+  const last = Math.ceil(rows.length / size) - 1;
+  const current = Math.min(page, last);
+  const start = current * size;
+  if (!rows.length) {
+    if (worker.active_leases === 0) return null;
+    if (worker.current_job_id || worker.stage) return (
+      <p className="mb-3 break-all text-xs">Job {worker.current_job_id ?? "unknown"} / Stage {worker.stage ?? "unknown"}</p>
+    );
+    return worker.active_leases ? <p className="mb-3 text-xs">Assignment details unavailable</p> : null;
+  }
+  return (
+    <section className="mb-3 text-xs" aria-label="Active assignments">
+      <div className="flex items-center justify-between">
+        <strong>Active tasks ({rows.length})</strong>
+        {last > 0 && <div className="flex items-center gap-2">
+          <button type="button" className="underline disabled:opacity-40" disabled={!current} onClick={() => setPage(current - 1)}>Previous</button>
+          {current + 1} / {last + 1}
+          <button type="button" className="underline disabled:opacity-40" disabled={current === last} onClick={() => setPage(current + 1)}>Next</button>
+        </div>}
+      </div>
+      <ul className="max-h-56 overflow-auto divide-y divide-border">
+        {rows.slice(start, start + size).map((row, index) => (
+          <li key={index} className="break-all py-1">
+            <strong>Stage {row.stage}</strong> / Task {row.task_id}
+            <div>Job {row.job_id}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabKey>("workers");
   const [workers, setWorkers] = useState<WorkerInfo[]>([]);
@@ -448,10 +484,10 @@ function SettingsPage() {
             <p className="mb-4 text-sm text-content">{confirmMsg}</p>
             <div className="flex justify-end gap-3">
               <Button variant="secondary" size="sm" onClick={() => { setConfirmMsg(null); setConfirmAction(null); }}>
-                Cancel
+                Hủy
               </Button>
               <Button variant="danger" size="sm" onClick={() => confirmAction?.()}>
-                Confirm
+                Xác nhận
               </Button>
             </div>
           </div>
@@ -515,19 +551,19 @@ function SettingsPage() {
       {activeTab === "workers" && (
         <div className="space-y-5">
           {!inventoryReady ? (
-            <p role="status" className="text-sm text-amber-600">Worker status unavailable. Retrying automatically.</p>
+            <p role="status" className="text-sm text-amber-600">Chưa có trạng thái worker. Đang thử lại.</p>
           ) : health ? (
             <section className="space-y-3 rounded-card border border-border bg-surface p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-semibold">{health.draining_all ? "Maintenance active" : "Processing enabled"}</h2>
-                  <p className="text-xs text-content-muted">Maintenance pauses new task and upload claims. Work already in progress can finish.</p>
+                  <h2 className="font-semibold">{health.draining_all ? "Toàn hệ thống đang bảo trì" : "Hệ thống đang nhận việc"}</h2>
+                  <p className="text-xs text-content-muted">Bảo trì ngừng nhận tác vụ và lượt tải lên mới trên mọi máy. Việc đang chạy vẫn tiếp tục đến khi xong.</p>
                 </div>
                 <Button size="sm" variant={health.draining_all ? "primary" : "secondary"}
                   onClick={() => health.draining_all
-                    ? confirmThen("Resume task and upload claims?", () => mutateAllWorkers("resume"))
-                    : confirmThen("Pause new task and upload claims for maintenance?", () => mutateAllWorkers("drain"))}>
-                  {health.draining_all ? "Resume processing" : "Enter maintenance"}
+                    ? confirmThen("Cho phép mọi máy nhận lại tác vụ và lượt tải lên mới?", () => mutateAllWorkers("resume"))
+                    : confirmThen("Ngừng nhận tác vụ và lượt tải lên mới trên mọi máy để bảo trì?", () => mutateAllWorkers("drain"))}>
+                  {health.draining_all ? "Tiếp tục trên mọi máy" : "Bảo trì toàn hệ thống"}
                 </Button>
               </div>
               <SchedulerPanel />
@@ -587,6 +623,7 @@ function SettingsPage() {
                         <span className="font-semibold text-content">{health ? w.active_leases ?? "N/A" : w.processed ?? 0}</span>
                       </div>
                     </div>
+                    <WorkerAssignments worker={w} />
                     {!health && <div className="flex flex-wrap gap-1.5 items-center">
                       <Button size="sm" variant="primary" onClick={() => handleSingleWorker(w.name, "start")} disabled={isRunning}>
                         Start

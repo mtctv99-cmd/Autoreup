@@ -34,6 +34,16 @@ pub(super) struct ClaimBody {
     wait_ms: u64,
     #[serde(default)]
     identity: Option<crate::models::WorkerIdentity>,
+    #[serde(default)]
+    admission: Option<crate::models::WorkerAdmission>,
+}
+
+pub(super) async fn worker_register(
+    State(state): State<AppState>,
+    Json(req): Json<ClaimBody>,
+) -> Result<StatusCode, ApiError> {
+    state.store.register_worker(&req.claim, req.identity.as_ref(), req.admission.as_ref()).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn worker_claim(

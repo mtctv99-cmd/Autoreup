@@ -16,6 +16,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
+#[cfg(not(unix))]
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use uuid::Uuid;
@@ -129,7 +130,7 @@ impl ControlPlaneClient {
         })
     }
 
-    async fn post(&self, path: &str, payload: &Value) -> Result<Value, SdkError> {
+    async fn post(&self, path: &str, payload: &impl Serialize) -> Result<Value, SdkError> {
         let url = format!("{}{}", self.base_url, path);
         let mut req = self.http.post(&url).json(payload);
         if let Some(token) = &self.auth_token {
@@ -183,6 +184,50 @@ impl ControlPlaneClient {
 
     pub async fn runtime_config(&self) -> Result<Value, SdkError> {
         self.get("/internal/workers/runtime-config").await
+    }
+
+    /// Advertise capabilities without requesting work or extending a lease.
+    pub async fn register_idle(
+        &self,
+        cfg: &WorkerConfig,
+        identity: Option<&Value>,
+    ) -> Result<(), SdkError> {
+        self.register_admission(cfg, identity, &Value::Null).await
+    }
+
+    /// Allocate sequence numbers at dispatch, including attempts that time out.
+    pub async fn register_sequenced(
+        &self,
+        cfg: &WorkerConfig,
+        identity: Option<&Value>,
+        mut report: Value,
+        sequence: i64,
+        session: uuid::Uuid,
+    ) -> Result<(), SdkError> {
+        report["report_seq"] = serde_json::json!(sequence);
+        if identity.is_none() {
+            report["reporter_id"] = serde_json::json!(session);
+        }
+        self.register_admission(cfg, identity, &report).await
+    }
+
+    /// Pass the full configured worker even when claims use a subset.
+    pub async fn register_admission(
+        &self,
+        cfg: &WorkerConfig,
+        identity: Option<&Value>,
+        admission: &Value,
+    ) -> Result<(), SdkError> {
+        let payload = serde_json::json!({
+            "admission": admission,
+            "identity": identity,
+            "worker_id": cfg.worker_id,
+            "node_id": cfg.node_id,
+            "stages": cfg.stages,
+        });
+        self.post("/internal/workers/register", &payload)
+            .await
+            .map(|_| ())
     }
 
     pub async fn claim(&self, cfg: &WorkerConfig) -> Result<Vec<ClaimedTask>, SdkError> {
@@ -298,15 +343,31 @@ impl ControlPlaneClient {
         error_message: &str,
         gpu_index: Option<u32>,
     ) -> Result<Value, SdkError> {
-        let payload = serde_json::json!({
-            "task_id": task.task_id,
-            "lease_id": task.lease_id,
-            "fencing_token": task.fencing_token,
-            "error_kind": error_kind,
-            "error_code": error_code,
-            "error_message": error_message,
-            "gpu_index": gpu_index,
-        });
+        self.fail_with_retry_after(task, error_kind, error_code, error_message, gpu_index, None)
+            .await
+    }
+
+    /// Forward a rate-limit delay in milliseconds within the scheduler bounds.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn fail_with_retry_after(
+        &self,
+        task: &ClaimedTask,
+        error_kind: &str,
+        error_code: &str,
+        error_message: &str,
+        gpu_index: Option<u32>,
+        retry_after_ms: Option<u64>,
+    ) -> Result<Value, SdkError> {
+        let payload = FailurePayload {
+            task_id: task.task_id,
+            lease_id: task.lease_id,
+            fencing_token: task.fencing_token,
+            error_kind,
+            error_code,
+            error_message,
+            gpu_index,
+            retry_after_ms: rate_limit_delay(error_kind, retry_after_ms),
+        };
         self.post("/internal/workers/fail", &payload).await
     }
 }
@@ -332,15 +393,61 @@ impl Drop for RenewalGuard {
     }
 }
 
-// Parent cancellation can drop the command without polling its timeout branch.
+#[cfg(unix)]
+struct ProcessGroup {
+    id: Option<i32>,
+    out: tokio::process::ChildStdout,
+    err: tokio::process::ChildStderr,
+}
+
+#[cfg(unix)]
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        let Some(id) = self.id else { return };
+        // SAFETY: the unreaped child reserves its private PGID until wait().
+        if unsafe { libc::killpg(id, libc::SIGKILL) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                eprintln!("process group cleanup failed: {error}");
+            }
+            return;
+        }
+        // Signal delivery is asynchronous. Wait for inherited writers to close
+        // before permit reuse, bounding shutdown even for escaped writers.
+        let start = Instant::now();
+        for fd in [self.out.as_raw_fd(), self.err.as_raw_fd()] {
+            let mut pipe = libc::pollfd {
+                fd,
+                events: 0,
+                revents: 0,
+            };
+            loop {
+                let left = Duration::from_secs(1).saturating_sub(start.elapsed());
+                // SAFETY: self owns fd and pipe is one initialized record.
+                let n = unsafe { libc::poll(&mut pipe, 1, left.as_millis() as i32) };
+                if n > 0 && pipe.revents & libc::POLLHUP != 0 {
+                    break;
+                }
+                if n < 0
+                    && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+                    && !left.is_zero()
+                {
+                    continue;
+                }
+                eprintln!("process group pipe closure unconfirmed");
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(not(unix))]
 struct ProcessTree(Option<u32>);
+#[cfg(not(unix))]
 impl Drop for ProcessTree {
     fn drop(&mut self) {
         if let Some(pid) = self.0 {
-            #[cfg(unix)]
-            let _ = std::process::Command::new("kill")
-                .args(["-KILL", "--", &format!("-{pid}")])
-                .status();
             #[cfg(windows)]
             let _ = std::process::Command::new("taskkill.exe")
                 .args(["/PID", &pid.to_string(), "/T", "/F"])
@@ -441,6 +548,151 @@ impl TaskContext {
         if self.is_aborted() {
             return Err(SdkError::DeadlineExceeded);
         }
+        #[cfg(unix)]
+        return self
+            .run_unix_command_guarded(
+                program,
+                args,
+                work_dir,
+                usize::MAX,
+                max_stderr_bytes.max(1024),
+            )
+            .await;
+        #[cfg(not(unix))]
+        self.run_platform_command(program, args, work_dir, max_stderr_bytes)
+            .await
+    }
+
+    /// Run a private Unix process group under the lease through both pipe EOFs.
+    #[cfg(unix)]
+    pub async fn run_unix_command_guarded(
+        &self,
+        program: &str,
+        args: &[&str],
+        work_dir: &Path,
+        stdout_cap: usize,
+        stderr_cap: usize,
+    ) -> Result<(Vec<u8>, String), SdkError> {
+        async fn capture(
+            mut pipe: impl tokio::io::AsyncRead + Unpin,
+            limit: usize,
+        ) -> std::io::Result<Vec<u8>> {
+            use tokio::io::AsyncReadExt;
+            let mut bytes = Vec::new();
+            let mut buf = [0; 8192];
+            loop {
+                let n = pipe.read(&mut buf).await?;
+                if n == 0 {
+                    return Ok(bytes);
+                }
+                bytes.extend_from_slice(&buf[..n.min(limit - bytes.len())]);
+            }
+        }
+
+        self.run_guarded(async {
+            let io = |e: std::io::Error| SdkError::Transport(format!("process {program}: {e}"));
+            let mut command = Command::new(program);
+            command
+                .args(args)
+                .current_dir(work_dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true)
+                .process_group(0);
+            #[cfg(target_os = "linux")]
+            {
+                let parent = std::process::id() as libc::pid_t;
+                // Linux ties this to the spawning thread. Forked descendants
+                // do not inherit it. Check for reparenting during setup too.
+                // SAFETY: only scalar captures and direct syscall wrappers in
+                // the post-fork child. No allocation, locks or unwinding.
+                unsafe {
+                    command.pre_exec(move || {
+                        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        if libc::getppid() != parent {
+                            return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                        }
+                        Ok(())
+                    });
+                }
+            }
+            let mut child = command.spawn().map_err(io)?;
+            let id = child
+                .id()
+                .and_then(|id| i32::try_from(id).ok())
+                .filter(|id| *id > 1)
+                .ok_or_else(|| SdkError::Transport("invalid process group".into()))?;
+            // Declare after child so cancellation signals before Tokio can reap.
+            let mut group = ProcessGroup {
+                id: Some(id),
+                out: child.stdout.take().unwrap(),
+                err: child.stderr.take().unwrap(),
+            };
+            let (stdout, err) = tokio::try_join!(
+                capture(&mut group.out, stdout_cap),
+                capture(&mut group.err, stderr_cap)
+            )
+            .map_err(io)?;
+            // Keep the leader unreaped until group cleanup, even on success.
+            #[cfg(target_os = "linux")]
+            loop {
+                // SAFETY: waitid writes one siginfo, zero PID means pending.
+                let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                let rc = unsafe {
+                    libc::waitid(
+                        libc::P_PID,
+                        id as libc::id_t,
+                        &mut info,
+                        libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                    )
+                };
+                if rc != 0 {
+                    let e = std::io::Error::last_os_error();
+                    if e.raw_os_error() == Some(libc::ECHILD) {
+                        group.id = None;
+                    }
+                    if e.kind() == std::io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    return Err(io(e));
+                }
+                if unsafe { info.si_pid() } == id {
+                    drop(group);
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let status = child.wait().await;
+            #[cfg(not(target_os = "linux"))]
+            if status.is_ok()
+                || status.as_ref().err().and_then(|e| e.raw_os_error()) == Some(libc::ECHILD)
+            {
+                group.id = None;
+            }
+            let status = status.map_err(io)?;
+            let stderr = String::from_utf8_lossy(&err).into_owned();
+            if !status.success() {
+                return Err(SdkError::SubprocessFailed {
+                    code: status.code(),
+                    stderr,
+                });
+            }
+            Ok((stdout, stderr))
+        })
+        .await?
+    }
+
+    #[cfg(not(unix))]
+    async fn run_platform_command(
+        &self,
+        program: &str,
+        args: &[&str],
+        work_dir: &Path,
+        max_stderr_bytes: usize,
+    ) -> Result<(Vec<u8>, String), SdkError> {
         let mut cmd = Command::new(program);
         cmd.args(args)
             .current_dir(work_dir)
@@ -448,10 +700,6 @@ impl TaskContext {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        #[cfg(unix)]
-        {
-            cmd.process_group(0);
-        }
         let mut child = cmd
             .spawn()
             .map_err(|e| SdkError::Transport(format!("spawn {program}: {e}")))?;
@@ -649,6 +897,19 @@ impl TaskContext {
         error_message: &str,
         gpu_index: Option<u32>,
     ) -> Result<Value, SdkError> {
+        self.fail_with_retry_after(error_kind, error_code, error_message, gpu_index, None)
+            .await
+    }
+
+    /// Forward a rate-limit delay in milliseconds within the scheduler bounds.
+    pub async fn fail_with_retry_after(
+        &self,
+        error_kind: &str,
+        error_code: &str,
+        error_message: &str,
+        gpu_index: Option<u32>,
+        retry_after_ms: Option<u64>,
+    ) -> Result<Value, SdkError> {
         if self.is_aborted() {
             return Err(SdkError::DeadlineExceeded);
         }
@@ -660,7 +921,58 @@ impl TaskContext {
             }
         });
         self.client
-            .fail(&self.task, error_kind, error_code, error_message, gpu_index)
+            .fail_with_retry_after(
+                &self.task,
+                error_kind,
+                error_code,
+                error_message,
+                gpu_index,
+                retry_after_ms,
+            )
             .await
+    }
+}
+
+#[derive(Serialize)]
+struct FailurePayload<'a> {
+    task_id: u64,
+    lease_id: Uuid,
+    fencing_token: u64,
+    error_kind: &'a str,
+    error_code: &'a str,
+    error_message: &'a str,
+    gpu_index: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_after_ms: Option<u64>,
+}
+fn rate_limit_delay(kind: &str, delay: Option<u64>) -> Option<u64> {
+    delay
+        .filter(|_| kind == "rate_limit")
+        .map(|ms| ms.clamp(1_000, 300_000))
+}
+#[test]
+fn failure_json_only_includes_bounded_rate_limit_delays() {
+    for (kind, delay, expected) in [
+        ("rate_limit", None, None),
+        ("transient", Some(8000), None),
+        ("rate_limit", Some(8000), Some(8000)),
+        ("rate_limit", Some(0), Some(1000)),
+        ("rate_limit", Some(u64::MAX), Some(300_000)),
+    ] {
+        let body = serde_json::to_value(FailurePayload {
+            task_id: 1,
+            lease_id: Uuid::nil(),
+            fencing_token: 2,
+            error_kind: kind,
+            error_code: "test",
+            error_message: "",
+            gpu_index: None,
+            retry_after_ms: rate_limit_delay(kind, delay),
+        })
+        .unwrap();
+        assert_eq!(
+            body.get("retry_after_ms").cloned(),
+            expected.map(Value::from)
+        );
     }
 }

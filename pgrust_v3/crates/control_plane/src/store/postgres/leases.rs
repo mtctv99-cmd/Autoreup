@@ -53,7 +53,7 @@ fn legacy_default_render_config() -> Value {
         },
         "ai_badge": {
             "enabled": true,
-            "text": "16+ | Ná»™i dung Ä‘Æ°á»£c táº¡o bá»Ÿi AI",
+            "text": "16+ | NÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢i dung ÃƒÆ’Ã¢â‚¬Å¾ÃƒÂ¢Ã¢â€šÂ¬Ã‹Å“ÃƒÆ’Ã¢â‚¬Â Ãƒâ€šÃ‚Â°ÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€šÃ‚Â£c tÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚ÂºÃƒâ€šÃ‚Â¡o bÃƒÆ’Ã‚Â¡Ãƒâ€šÃ‚Â»Ãƒâ€¦Ã‚Â¸i AI",
             "badge_text": "AI",
             "badge_color": "#0066FF",
             "bar_height": 34,
@@ -128,6 +128,12 @@ pub(super) fn resolve_render_config_for_channel(
         }
     }
     if let Some(cfg) = channel_cfg {
+        if let Some(style) = local_graph::subtitle_overrides(cfg) {
+            if !out["subtitle"].is_object() {
+                out["subtitle"] = json!({});
+            }
+            deep_merge_json(&mut out["subtitle"], &style);
+        }
         if let Some(z) = parse_opt_f64(cfg.get("zoom")).filter(|z| (1.0..=3.0).contains(z)) {
             out["zoom"] = json!(z);
         }
@@ -153,7 +159,148 @@ pub(super) fn resolve_render_config_for_channel(
     out
 }
 
+fn final_overlay_lane<'a>(
+    language: &'a str,
+    payload: &'a Value,
+    outputs: &[local_graph::ChannelOutput],
+) -> Result<&'a str, StoreError> {
+    let lane = match payload.get("overlay_lane") {
+        None => language,
+        Some(value) => value.as_str().unwrap_or_default(),
+    };
+    let valid = if outputs.is_empty() {
+        lane == language
+    } else {
+        outputs
+            .iter()
+            .any(|o| o.lane == language && o.overlay_owner() == lane)
+            && outputs
+                .iter()
+                .any(|o| o.lane == lane && o.overlay_lane.is_none())
+    };
+    if lane.trim().is_empty() || !valid {
+        return Err(StoreError::Conflict("invalid final overlay owner".into()));
+    }
+    Ok(lane)
+}
+
 impl PgStore {
+    pub(super) async fn final_overlay_lane_tx<'a>(
+        tx: &mut Transaction<'_, Postgres>,
+        job_id: &str,
+        language: &'a str,
+        payload: &'a Value,
+    ) -> Result<&'a str, StoreError> {
+        let sqlx::types::Json(mut outputs):sqlx::types::Json<Vec<local_graph::ChannelOutput>>=sqlx::query_scalar("SELECT COALESCE(intake_request->'outputs', '[]'::jsonb) FROM jobs WHERE job_id = $1").bind(job_id).fetch_one(&mut **tx).await.map_err(map_err)?;
+        local_graph::retain_producers(&mut outputs);
+        final_overlay_lane(language, payload, &outputs)
+    }
+
+    pub(super) async fn resolve_claim_inputs(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        job_id: &str,
+        stage: PipelineStage,
+        language: &str,
+        has_mode: bool,
+        payload: &mut Value,
+    ) -> Result<(), StoreError> {
+        if self.artifact_root.is_some()
+            && matches!(stage, PipelineStage::Stt | PipelineStage::FinalConcat)
+        {
+            let keys: Vec<String> = if stage == PipelineStage::Stt {
+                vec![serde_json::from_value(payload["audio"]["path"].clone())
+                    .map_err(|_| StoreError::Unavailable("STT input reference missing".into()))?]
+            } else {
+                serde_json::from_value(payload["inputs"].clone())
+                    .map_err(|_| StoreError::Unavailable("final input references missing".into()))?
+            };
+            let input_stage = if stage == PipelineStage::Stt {
+                "audio_chunk"
+            } else {
+                "overlay_chunk"
+            };
+            let input_lane = if stage == PipelineStage::FinalConcat {
+                Self::final_overlay_lane_tx(tx, job_id, language, payload).await?
+            } else {
+                language
+            };
+            payload["input_artifacts"] =
+                json!(Self::artifact_refs(tx, &keys, job_id, input_stage, input_lane).await?);
+            if let Some(audio) = payload["dubbed_audio"].as_array() {
+                let keys = audio
+                    .iter()
+                    .filter_map(|item| item["path"].as_str().map(str::to_owned))
+                    .collect::<Vec<_>>();
+                payload["dubbed_artifacts"] = json!(
+                    Self::artifact_refs(
+                        tx,
+                        &keys,
+                        job_id,
+                        "tts",
+                        payload["tts_lane"].as_str().unwrap_or(language)
+                    )
+                    .await?
+                );
+            }
+        }
+        if self.artifact_root.is_some()
+            && has_mode
+            && matches!(
+                stage,
+                PipelineStage::SeparateAudio
+                    | PipelineStage::AudioChunk
+                    | PipelineStage::Metadata
+                    | PipelineStage::Watermark
+                    | PipelineStage::Thumbnail
+                    | PipelineStage::CleanChunk
+                    | PipelineStage::OverlayChunk
+                    | PipelineStage::FinalConcat
+            )
+        {
+            let key = payload["source_artifact_path"]
+                .as_str()
+                .ok_or_else(|| {
+                    StoreError::Unavailable(
+                        "source artifact missing; roll back from job_init".into(),
+                    )
+                })?
+                .to_owned();
+            payload["source_artifacts"] =
+                json!(Self::artifact_refs(tx, &[key], job_id, "job_init", "").await?);
+        }
+        if self.artifact_root.is_some() && stage == PipelineStage::OverlayChunk {
+            if let Some(key) = payload["clean_artifact_path"].as_str().map(str::to_owned) {
+                payload["clean_artifacts"] = json!(
+                    Self::artifact_refs(
+                        tx,
+                        &[key],
+                        job_id,
+                        "clean_chunk",
+                        payload["clean_lane"].as_str().unwrap_or_default()
+                    )
+                    .await?
+                );
+            }
+        }
+        if self.artifact_root.is_some() && stage == PipelineStage::FinalConcat {
+            if let Some(key) = payload["accompaniment_artifact_path"]
+                .as_str()
+                .map(str::to_owned)
+            {
+                payload["accompaniment_artifacts"] =
+                    json!(Self::artifact_refs(tx, &[key], job_id, "separate_audio", "").await?);
+            }
+        }
+        if self.artifact_root.is_some() && stage == PipelineStage::JobInit {
+            if let Some(key) = payload["source_artifact_path"].as_str().map(str::to_owned) {
+                payload["source_artifacts"] =
+                    json!(Self::artifact_refs(tx, &[key], job_id, "download", "").await?);
+            }
+        }
+        Ok(())
+    }
+
     async fn resolve_render_config_tx(
         tx: &mut Transaction<'_, Postgres>,
         job: &sqlx::postgres::PgRow,
@@ -308,18 +455,10 @@ impl PgStore {
         })
     }
 
-    pub(super) async fn claim_tasks_pg(
-        &self,
-        req: ClaimRequest,
-        identity: Option<&crate::models::WorkerIdentity>,
-    ) -> Result<Vec<ClaimedTask>, StoreError> {
-        self.require_configured_volume()?;
+    pub(super) fn validate_registration(req: &ClaimRequest) -> Result<(), StoreError> {
         if req.stages.is_empty() {
             return Err(StoreError::InvalidInput("stages cannot be empty".into()));
         }
-        let max_tasks = req.max_tasks.clamp(1, 256) as i64;
-        let ttl_secs = req.lease_ttl_secs.clamp(5, 3_600) as i64;
-
         let valid_id = |s: &str| {
             s.len() <= 100
                 && s.bytes()
@@ -334,6 +473,19 @@ impl PgStore {
                 "invalid worker identity or stage list".into(),
             ));
         }
+        Ok(())
+    }
+
+    pub(super) async fn claim_tasks_pg(
+        &self,
+        req: ClaimRequest,
+        identity: Option<&crate::models::WorkerIdentity>,
+    ) -> Result<Vec<ClaimedTask>, StoreError> {
+        self.require_configured_volume()?;
+        Self::validate_registration(&req)?;
+        let max_tasks = req.max_tasks.clamp(1, 256) as i64;
+        let ttl_secs = req.lease_ttl_secs.clamp(5, 3_600) as i64;
+
         let mut stage_names: Vec<_> = req.stages.iter().map(|stage| stage.as_str()).collect();
         if stage_names.iter().any(|s| {
             matches!(
@@ -576,111 +728,15 @@ impl PgStore {
                 .map_err(map_err)?;
                 if job_revision.is_some() {
                     payload["config"] = config;
-                    if self.artifact_root.is_some()
-                        && matches!(stage, PipelineStage::Stt | PipelineStage::FinalConcat)
-                    {
-                        let keys: Vec<String> =
-                            if stage == PipelineStage::Stt {
-                                vec![serde_json::from_value(payload["audio"]["path"].clone())
-                                    .map_err(|_| {
-                                        StoreError::Unavailable(
-                                            "STT input reference missing".into(),
-                                        )
-                                    })?]
-                            } else {
-                                serde_json::from_value(payload["inputs"].clone()).map_err(|_| {
-                                    StoreError::Unavailable("final input references missing".into())
-                                })?
-                            };
-                        let input_stage = if stage == PipelineStage::Stt {
-                            "audio_chunk"
-                        } else {
-                            "overlay_chunk"
-                        };
-                        payload["input_artifacts"] = json!(
-                            Self::artifact_refs(&mut tx, &keys, &job_id, input_stage, &language)
-                                .await?
-                        );
-                        if let Some(audio) = payload["dubbed_audio"].as_array() {
-                            let keys = audio
-                                .iter()
-                                .filter_map(|item| item["path"].as_str().map(str::to_owned))
-                                .collect::<Vec<_>>();
-                            payload["dubbed_artifacts"] = json!(
-                                Self::artifact_refs(
-                                    &mut tx,
-                                    &keys,
-                                    &job_id,
-                                    "tts",
-                                    payload["tts_lane"].as_str().unwrap_or(&language)
-                                )
-                                .await?
-                            );
-                        }
-                    }
-                    if self.artifact_root.is_some()
-                        && mode.is_some()
-                        && matches!(
-                            stage,
-                            PipelineStage::SeparateAudio
-                                | PipelineStage::AudioChunk
-                                | PipelineStage::Metadata
-                                | PipelineStage::Watermark
-                                | PipelineStage::Thumbnail
-                                | PipelineStage::CleanChunk
-                                | PipelineStage::OverlayChunk
-                                | PipelineStage::FinalConcat
-                        )
-                    {
-                        let key = payload["source_artifact_path"]
-                            .as_str()
-                            .ok_or_else(|| {
-                                StoreError::Unavailable(
-                                    "source artifact missing; roll back from job_init".into(),
-                                )
-                            })?
-                            .to_owned();
-                        payload["source_artifacts"] = json!(
-                            Self::artifact_refs(&mut tx, &[key], &job_id, "job_init", "").await?
-                        );
-                    }
-                    if self.artifact_root.is_some() && stage == PipelineStage::OverlayChunk {
-                        if let Some(key) =
-                            payload["clean_artifact_path"].as_str().map(str::to_owned)
-                        {
-                            payload["clean_artifacts"] = json!(
-                                Self::artifact_refs(
-                                    &mut tx,
-                                    &[key],
-                                    &job_id,
-                                    "clean_chunk",
-                                    payload["clean_lane"].as_str().unwrap_or_default()
-                                )
-                                .await?
-                            );
-                        }
-                    }
-                    if self.artifact_root.is_some() && stage == PipelineStage::FinalConcat {
-                        if let Some(key) = payload["accompaniment_artifact_path"]
-                            .as_str()
-                            .map(str::to_owned)
-                        {
-                            payload["accompaniment_artifacts"] = json!(
-                                Self::artifact_refs(&mut tx, &[key], &job_id, "separate_audio", "")
-                                    .await?
-                            );
-                        }
-                    }
-                    if self.artifact_root.is_some() && stage == PipelineStage::JobInit {
-                        if let Some(key) =
-                            payload["source_artifact_path"].as_str().map(str::to_owned)
-                        {
-                            payload["source_artifacts"] = json!(
-                                Self::artifact_refs(&mut tx, &[key], &job_id, "download", "")
-                                    .await?
-                            );
-                        }
-                    }
+                    self.resolve_claim_inputs(
+                        &mut tx,
+                        &job_id,
+                        stage,
+                        &language,
+                        mode.is_some(),
+                        &mut payload,
+                    )
+                    .await?;
                     if let Some(path) = local_graph::output_path(
                         stage,
                         id as u64,
@@ -691,10 +747,18 @@ impl PgStore {
                         payload["output_path"] = Value::String(path);
                     }
                     if stage == PipelineStage::FinalConcat && self.artifact_root.is_some() {
-                        if let Some(series) = self
-                            .series_concat_payload_tx(&mut tx, &job_id, &language)
-                            .await?
-                        {
+                        let series = self
+                            .series_concat_payload_tx(&mut tx, &job_id, &language, lease_id)
+                            .await?;
+                        // Replace the snapshot on every retry, including no-plan claims.
+                        let previous = payload
+                            .as_object_mut()
+                            .and_then(|obj| obj.remove("series_concat"));
+                        if series.is_some() || previous.is_some() {
+                            sqlx::query("UPDATE stage_tasks SET payload=jsonb_set(payload, '{series_concat}', $2) WHERE id=$1")
+                            .bind(id).bind(json!(&series)).execute(&mut *tx).await.map_err(map_err)?;
+                        }
+                        if let Some(series) = series {
                             payload["series_concat"] = series;
                         }
                     }
@@ -837,6 +901,48 @@ impl PgStore {
 }
 
 #[test]
+fn intake_isolates_subtitle_styles_and_leases_inherit_missing_fields() {
+    let defaults = json!({"subtitle":{"plain":false,"font_size":41,"bold":true}});
+    let profiles = [
+        (
+            "a".into(),
+            json!({"subtitle":{"font_color":"#112233","bold":false,"extra":1}}),
+        ),
+        (
+            "b".into(),
+            json!({"subtitle":{"font_color":"#445566","bold":false}}),
+        ),
+        (
+            "c".into(),
+            json!({"subtitle":{"primary_color":"#112233","bold":false}}),
+        ),
+    ];
+    let resolve = |cfg: &Value| {
+        resolve_render_config_for_channel(Some(&defaults), cfg["platform"].as_str(), Some(cfg))
+    };
+    let mut outputs = local_graph::plan_outputs(&["vi".into()], &profiles, resolve, None).unwrap();
+    local_graph::share_render_lanes(&mut outputs, crate::WorkflowMode::TtsDubbed);
+    local_graph::share_overlay_lanes(&mut outputs);
+    let [a, b, c] = outputs.as_slice() else {
+        panic!("expected three destinations")
+    };
+    assert_eq!(a.tts_lane, b.tts_lane);
+    assert_eq!(a.clean_lane, b.clean_lane);
+    assert_ne!(a.lane, b.lane);
+    assert_ne!(a.overlay_owner(), b.overlay_owner());
+    assert_eq!(a.lane, c.lane);
+    assert_eq!(a.overlay_owner(), c.overlay_owner());
+    for (output, color) in [(a, "#112233"), (b, "#445566")] {
+        let rc = resolve(&output.channel_config);
+        assert_eq!(rc["subtitle"]["primary_color"], color);
+        assert_eq!(rc["subtitle"]["plain"], false);
+        assert_eq!(rc["subtitle"]["bold"], false);
+        assert_eq!(rc["subtitle"]["font_size"], 41);
+        assert_eq!(rc["subtitle"]["font_family"], "Arial");
+    }
+}
+
+#[test]
 fn cleanup_defaults_respect_channel_and_user_overrides() {
     assert_eq!(legacy_default_render_config()["remove_sub"], true);
     let user = json!({"remove_sub":false, "inpaint_engine":"auto"});
@@ -845,4 +951,20 @@ fn cleanup_defaults_respect_channel_and_user_overrides() {
     assert_eq!(rc["remove_sub"], false);
     assert_eq!(rc["remove_watermark"], false);
     assert_eq!(rc["inpaint_engine"], "lama");
+}
+
+#[test]
+fn final_overlay_requires_a_direct_snapshot_owner() {
+    let mut outputs: Vec<local_graph::ChannelOutput> = serde_json::from_value(json!([
+        {"lane":"a","target_language":"vi","tts_lane":"a","separate_vocals":false,"clean_lane":"a","channel_config":{}},
+        {"lane":"b","target_language":"vi","tts_lane":"b","separate_vocals":true,"clean_lane":"a","channel_config":{},"overlay_lane":"a"}
+    ])).unwrap();
+    let shared = json!({"overlay_lane":"a"});
+    assert_eq!(final_overlay_lane("a", &json!({}), &outputs).unwrap(), "a");
+    assert_eq!(final_overlay_lane("b", &shared, &outputs).unwrap(), "a");
+    assert!(final_overlay_lane("b", &json!({}), &outputs).is_err());
+    assert!(final_overlay_lane("a", &json!({"overlay_lane":"b"}), &outputs).is_err());
+    assert!(final_overlay_lane("b", &shared, &[]).is_err());
+    outputs[0].overlay_lane = Some("c".into());
+    assert!(final_overlay_lane("b", &shared, &outputs).is_err());
 }

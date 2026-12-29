@@ -18,6 +18,16 @@ use crate::models::{
 pub use memory::InMemoryStore;
 pub use postgres::PgStore;
 
+// The worker SDK may omit retry hints on capacity failures.
+fn capacity_delay_secs(stage: domain::PipelineStage, error_code: &str) -> i32 {
+    match error_code {
+        "tiger_cpu_busy" | "gpu_busy" => 30,
+        "tts_capacity_busy"
+            if matches!(stage, domain::PipelineStage::Tts | domain::PipelineStage::FinalConcat) => 30,
+        _ => 1,
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum StoreError {
     #[error("not found: {0}")]
@@ -46,6 +56,12 @@ pub enum StoreError {
 /// and `PgStore` (PostgreSQL via `sqlx::PgPool`).
 #[async_trait]
 pub trait ControlPlaneStore: Send + Sync {
+    async fn maintenance_review(&self) -> Result<serde_json::Value, StoreError> {
+        Err(StoreError::Unavailable("maintenance requires PostgreSQL".into()))
+    }
+    async fn maintenance_retry(&self, _id: i64, _revision: &str, _delay: i64) -> Result<serde_json::Value, StoreError> {
+        Err(StoreError::Unavailable("maintenance requires PostgreSQL".into()))
+    }
     async fn scheduler_status(&self, _node: &str, _profile: &str) -> Result<serde_json::Value, StoreError> {
         Err(StoreError::Unavailable("scheduler telemetry requires PostgreSQL".into()))
     }
@@ -277,6 +293,15 @@ pub trait ControlPlaneStore: Send + Sync {
 
     async fn compat_tool_summary(&self) -> Result<serde_json::Value, StoreError> {
         Ok(serde_json::json!({}))
+    }
+
+    async fn register_worker(
+        &self,
+        _req: &ClaimRequest,
+        _identity: Option<&crate::models::WorkerIdentity>,
+        _admission: Option<&crate::models::WorkerAdmission>,
+    ) -> Result<(), StoreError> {
+        Err(StoreError::Unavailable("worker registry requires PostgreSQL".into()))
     }
 
     async fn claim_tasks(&self, req: ClaimRequest) -> Result<Vec<ClaimedTask>, StoreError>;

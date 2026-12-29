@@ -114,14 +114,17 @@ impl PgStore {
             .await
             .map_err(map_err)?;
         let cfg = self.backpressure;
-        let rows: Vec<(String, Option<String>, i64)> = sqlx::query_as(sql::ELIGIBLE_COUNTS_SQL)
-            .bind(profile)
+        let query = profile_counts_sql()?;
+        let groups: Vec<EligibleGroup> = sqlx::query_as(&query)
             .bind(active < cfg.max_active_jobs as i64)
             .fetch_all(&self.pool)
             .await
             .map_err(map_err)?;
+        let rows = groups
+            .iter()
+            .filter(|r| r.1.is_none() || r.3.as_deref() == Some(profile));
         let count = |name: &str| {
-            rows.iter()
+            rows.clone()
                 .filter(|r| r.0 == name)
                 .map(|r| r.2 as usize)
                 .sum()
@@ -137,12 +140,12 @@ impl PgStore {
             .unwrap_or(false);
         let throttle = cfg.tts_throttled(snap, was);
         let mut ready = BTreeMap::<String, i64>::new();
-        for (stage, mode, n) in rows {
+        for (stage, mode, n, _, _) in rows {
             if !health.draining_all
                 && !(low_disk && matches!(stage.as_str(), "download" | "job_init"))
-                && cfg.allows_workflow(parse_stage(&stage)?, mode.as_deref(), snap, throttle)
+                && cfg.allows_workflow(parse_stage(stage)?, mode.as_deref(), snap, throttle)
             {
-                *ready.entry(stage).or_default() += n;
+                *ready.entry(stage.clone()).or_default() += *n;
             }
         }
         let mut queues:Vec<_>=health.stage_queues.iter().map(|(stage,q)|json!({"stage":stage,"pending":q.pending,"leased":q.leased,"runnable":ready.get(stage).copied().unwrap_or(0)})).collect();
@@ -155,12 +158,78 @@ impl PgStore {
            WHERE d.state IN ('ready','retry_wait','unknown','submitting')").bind(health.draining_all).fetch_one(&self.pool).await.map_err(map_err)?;
         queues
             .push(json!({"stage":"upload","pending":pending,"leased":leased,"runnable":runnable}));
-        let workers:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('worker_id',w.worker_id,'node_id',w.node_id,'stages',w.stages,'online',w.last_seen_at>now()-interval '90 seconds',
-            'last_seen_ms',(extract(epoch from w.last_seen_at)*1000)::bigint,'leased',(SELECT count(*) FROM stage_leases l WHERE l.worker_id=w.worker_id AND l.node_id=w.node_id AND l.expires_at>now())) FROM worker_registry w ORDER BY w.last_seen_at DESC,w.worker_id").fetch_all(&self.pool).await.map_err(map_err)?;
+        let workers:Vec<Value>=sqlx::query_scalar(sql::SCHEDULER_WORKERS_SQL).fetch_all(&self.pool).await.map_err(map_err)?;
         let nodes:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('node_id',node_id,'online',last_seen_at>now()-interval '90 seconds','last_seen_ms',(extract(epoch from last_seen_at)*1000)::bigint,'total_cpu_millis',total_cpu_millis,'total_ram_mb',total_ram_mb,'free_disk_mb',free_disk_mb,'min_disk_headroom_mb',min_disk_headroom_mb,'gpus',capabilities->'gpus','disk_reported',COALESCE(capabilities->>'disk_reported'='true',false) OR free_disk_mb>0) FROM worker_nodes ORDER BY node_id").fetch_all(&self.pool).await.map_err(map_err)?;
         let slots:Vec<Value>=sqlx::query_scalar("SELECT jsonb_build_object('node_id',node_id,'device_id',device_id,'gpu_index',gpu_index,'slot_kind',slot_kind,'total',count(*),'quarantined',count(*) FILTER(WHERE quarantined),'busy',count(*) FILTER(WHERE lease_id IS NOT NULL AND NOT quarantined)) FROM nvenc_slots GROUP BY node_id,device_id,gpu_index,slot_kind ORDER BY node_id,gpu_index,slot_kind").fetch_all(&self.pool).await.map_err(map_err)?;
         Ok(
-            json!({"stt_profile":profile,"draining":health.draining_all,"low_disk":low_disk,"free_disk_mb":space.0,"min_disk_headroom_mb":space.1,"active_jobs":active,"max_active_jobs":cfg.max_active_jobs,"tts_throttled":throttle,"overlay_full":snap.pending_overlay_chunks>=cfg.max_pending_overlay_chunks,"queues":queues,"workers":workers,"nodes":nodes,"slots":slots,"scale":self.scheduler_scale_pg().await?}),
+            json!({"stt_profile":profile,"profile_backlog":profile_backlog(groups, &workers),"draining":health.draining_all,"low_disk":low_disk,"free_disk_mb":space.0,"min_disk_headroom_mb":space.1,"active_jobs":active,"max_active_jobs":cfg.max_active_jobs,"tts_throttled":throttle,"overlay_full":snap.pending_overlay_chunks>=cfg.max_pending_overlay_chunks,"queues":queues,"workers":workers,"nodes":nodes,"slots":slots,"scale":self.scheduler_scale_pg().await?}),
         )
     }
+}
+
+type EligibleGroup = (String, Option<String>, i64, Option<String>, i64);
+
+// Reuse the claim predicate and scan once for both selected queues and global coverage.
+// Fail closed if the SQL template changes. Missing workflow pins cannot pass the lease check.
+fn profile_counts_sql() -> Result<String, StoreError> {
+    let mismatch = || StoreError::Unavailable("unexpected eligibility query shape".into());
+    let (_, body) = sql::ELIGIBLE_COUNTS_SQL
+        .split_once("FROM stage_tasks t")
+        .ok_or_else(mismatch)?;
+    let body = body
+        .strip_suffix(" GROUP BY t.stage, j.workflow_mode")
+        .ok_or_else(mismatch)?;
+    let (first, last) = body
+        .split_once("(j.workflow_mode IS NULL OR profile.settings->>'stt_profile' = $1)")
+        .ok_or_else(mismatch)?;
+    Ok(format!("SELECT t.stage, j.workflow_mode, count(*),
+        CASE WHEN j.workflow_mode IS NOT NULL THEN profile.settings->>'stt_profile' END,
+        floor(extract(epoch FROM now()-min(t.run_after)))::bigint
+        FROM stage_tasks t{first}(j.workflow_mode IS NULL OR jsonb_typeof(profile.settings->'stt_profile')='string'){last}
+        AND j.status IN ('pending','running','waiting_retry','interrupted','ready_local')
+        GROUP BY t.stage, j.workflow_mode, 4", last=last.replace("$2", "$1")))
+}
+
+fn profile_backlog(groups: Vec<EligibleGroup>, workers: &[Value]) -> Vec<Value> {
+    let mut totals = BTreeMap::new();
+    for (stage, _, n, profile, age) in groups {
+        let row = totals.entry((stage, profile)).or_insert((0_i64, 0_i64));
+        row.0 += n;
+        row.1 = row.1.max(age);
+    }
+    let mut result = Vec::new();
+    for ((stage, profile), (count, oldest)) in totals {
+        let mut online = 0;
+        let mut admitted = 0;
+        let mut unknown = 0;
+        let has_stage = |list: &Value| {
+            list.as_array()
+                .is_some_and(|a| a.iter().any(|s| s.as_str() == Some(stage.as_str())))
+        };
+        for worker in workers {
+            if worker["online"] != true || !has_stage(&worker["stages"]) {
+                continue;
+            }
+            let report = &worker["admission"];
+            let reported = report["stt_profile"].as_str();
+            let fresh =
+                has_stage(&report["configured_stages"]) && report["admitted_stages"].is_array();
+            if !fresh || (profile.is_some() && reported.is_none()) {
+                unknown += 1;
+            }
+            // Legacy jobs match every configured worker, even without profile telemetry.
+            if profile.is_none() || (fresh && profile.as_deref() == reported) {
+                online += 1;
+                if fresh && has_stage(&report["admitted_stages"]) {
+                    admitted += 1;
+                }
+            }
+        }
+        result.push(
+            json!({"stage":stage,"stt_profile":profile,"eligible_count":count,
+            "oldest_due_age_sec":oldest,"matching_online":online,
+            "matching_admitted":admitted,"unknown_profile":unknown}),
+        );
+    }
+    result
 }

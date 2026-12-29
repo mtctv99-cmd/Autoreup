@@ -12,6 +12,7 @@ function check(q?: QualityCheck) {
 
 export function CleanupSummary({ job, outputs }: { job: JobDetailResponse; outputs: JobOutput[] }) {
   const { cleanup_reports: reports = [], stage_attempts: attempts = [], cost_estimate: cost } = job;
+  const showDeferrals = attempts.some(a => a.capacity_deferrals != null);
   const rows = reports.flatMap(r => r.cleanup && r.cleanup.engine !== "reused" ? [{ ...r, cleanup: r.cleanup }] : []);
   const finals = reports.filter(r => r.stage === "final_concat");
   const warnings = rows.filter(r => r.cleanup.qa?.status === "warning").length;
@@ -45,11 +46,11 @@ export function CleanupSummary({ job, outputs }: { job: JobDetailResponse; outpu
         <p>Chỉ tính thời gian suy luận GPU của các đoạn đã lưu ở phiên bản hiện tại. Chi phí AI · {cost.ai_usd == null ? "Chưa có dữ liệu thanh toán" : usd(cost.ai_usd)}</p>
       </div>}
       {attempts.length > 0 && <details>
-        <summary className="cursor-pointer">Lịch sử xử lý · {attempts.reduce((n, a) => n + a.attempts, 0)} lượt chạy · {attempts.reduce((n, a) => n + a.retries, 0)} lượt thử lại</summary>
+        <summary className="cursor-pointer">Lịch sử xử lý · {attempts.reduce((n, a) => n + a.attempts, 0)} lượt chạy · {attempts.reduce((n, a) => n + a.retries, 0)} lượt thử lại{showDeferrals && <> · {attempts.reduce((n, a) => n + (a.capacity_deferrals ?? 0), 0)} lần hoãn do thiếu tài nguyên</>}</summary>
         <p className="mt-2 text-xs text-content-muted">Thời gian cộng dồn các lượt đã kết thúc trên mọi phiên bản, kể cả các lượt chạy song song.</p>
         <div className="overflow-x-auto"><table className={table}>
-          <thead><tr><th>Công đoạn</th><th>Kênh / ngôn ngữ</th><th>Lượt chạy</th><th>Thử lại</th><th>Cộng dồn (ms)</th></tr></thead>
-          <tbody>{attempts.map(a => <tr key={a.stage + ":" + a.language}><td>{stageLabel(a.stage)}</td><td>{stageTargets(a, outputs) || "—"}</td><td>{a.attempts}</td><td>{a.retries}</td><td>{a.finished_wall_ms ?? "—"}</td></tr>)}</tbody>
+          <thead><tr><th>Công đoạn</th><th>Kênh / ngôn ngữ</th><th>Lượt chạy</th><th>Thử lại</th>{showDeferrals && <th>Hoãn do thiếu tài nguyên</th>}<th>Cộng dồn (ms)</th></tr></thead>
+          <tbody>{attempts.map(a => <tr key={a.stage + ":" + a.language}><td>{stageLabel(a.stage)}</td><td>{stageTargets(a, outputs) || "—"}</td><td>{a.attempts}</td><td>{a.retries}</td>{showDeferrals && <td>{a.capacity_deferrals ?? "-"}</td>}<td>{a.finished_wall_ms ?? "—"}</td></tr>)}</tbody>
         </table></div>
       </details>}
     </Card>

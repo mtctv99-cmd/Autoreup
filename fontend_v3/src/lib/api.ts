@@ -2,7 +2,7 @@ import type {
   AuditRecord, BrowserProfile, FacebookPageCandidate, Job, JobDetailResponse,
   LogEntry, PlaylistItem, QueueEntry, QueueStats,
   SettingsHistoryItem, ShortFilmItem, TierTestResult,
-  TranslationTierConfig, UploadProfile, VoiceItem, WorkerInfo, WorkerHealth,
+  TranslationTierConfig, UploadProfile, VoiceItem, WorkerInfo, WorkerHealth, WorkerAdmission,
 } from './types';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
@@ -184,6 +184,10 @@ function getJobDetail(jobId: string): Promise<JobDetailResponse> {
   return v2Request<JobDetailResponse>(`/api/v2/jobs/${jobId}`);
 }
 
+function workerLabel(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
 function normalizeWorkerInfo(raw: any): WorkerInfo {
   const status = raw?.desired_state ?? raw?.status ?? 'stopped';
   const running = typeof raw?.running === 'number'
@@ -200,12 +204,21 @@ function normalizeWorkerInfo(raw: any): WorkerInfo {
     : (status === 'running' ? running : 0);
 
   return {
-    name: raw?.name ?? '',
+    name: raw?.name ?? raw?.worker_id ?? '',
+    current_job_id: workerLabel(raw?.current_job_id) ?? workerLabel(raw?.job_id),
+    stage: workerLabel(raw?.stage) ?? workerLabel(raw?.current_stage),
+    assignments: Array.isArray(raw?.assignments) ? raw.assignments.flatMap((item: any) => {
+      const task_id = Number.isSafeInteger(item?.task_id) ? item.task_id : workerLabel(item?.task_id);
+      const job_id = workerLabel(item?.job_id);
+      const stage = workerLabel(item?.stage);
+      return task_id != null && job_id && stage ? [{ task_id, job_id, stage }] : [];
+    }) : undefined,
     status,
     activity_status: raw?.activity_status ?? (running > 0 ? 'active' : 'idle'),
     running,
     expected,
     heartbeat_age_sec: raw?.heartbeat_age_sec ?? undefined,
+    admission: raw?.admission ?? undefined,
     active_leases: raw?.active_leases ?? undefined,
     queue_size: raw?.queue_size ?? undefined,
     processed: raw?.processed ?? 0,
@@ -366,8 +379,22 @@ async function restartWorker(name: string): Promise<void> {
 }
 
 export interface SchedulerStatus {
+  stt_profile?: string;
+  discovery?: {
+    status: 'fresh' | 'stale' | 'error' | 'stopped' | 'unknown';
+    heartbeat_age_sec: number | null; last_success_at_ms: number | null;
+    scanned: number | null; jobs_created: number | null;
+  };
+  profile_backlog?: Array<{
+    stage: string; stt_profile: string | null; eligible_count: number; oldest_due_age_sec: number;
+    matching_online: number; matching_admitted: number; unknown_profile: number;
+  }>;
+  pool_profile?: string; pool_node_id?: string; autoscale?: boolean;
+  controllable_roles?: string[];
+  pool_bounds?: Record<string, [number, number, number]>;
+  pool_stages?: Record<string, string[]>;
   queues: { stage: string; runnable: number; pending: number; leased: number }[];
-  workers: { worker_id: string; node_id: string; stages: string[]; online: boolean; last_seen_ms: number; leased: number }[];
+  workers: { worker_id: string; node_id: string; stages: string[]; online: boolean; last_seen_ms: number; leased: number; admission?: WorkerAdmission | null }[];
   nodes: { node_id: string; online: boolean; total_cpu_millis: number; total_ram_mb: number; free_disk_mb: number; disk_reported: boolean; min_disk_headroom_mb: number }[];
   slots: { node_id: string; device_id: string; gpu_index: number; slot_kind: string; total: number; busy: number; quarantined: number }[];
   scale: { node_id: string; stage: string; desired: number; revision: number }[];
@@ -859,3 +886,27 @@ export {
   getHunterCovers,
   fetchHunterSheetBlobUrl,
 };
+
+export interface RetryState {
+  job_state?: string; remaining_blockers?: number; blocked_reason?: string | null;
+}
+export interface ReviewTask extends RetryState {
+  task_id: number; job_id: string; stage: string; status: string; retry_count: number;
+  error_class?: string | null; reason?: string; wait_kind?: 'capacity' | 'retry' | null; delay_elapsed?: boolean | null;
+  last_error_code: string | null; run_after: string | null; can_retry: boolean;
+  blocked_reason: string | null; revision: string;
+}
+export interface MaintenanceReview {
+  stages: { stage: string; failed: number; dead_letter: number; retrying: number; capacity_waiting?: number; actionable: number }[];
+  tasks: ReviewTask[];
+}
+export async function getMaintenance() {
+  const result = await v2Request<MaintenanceReview>('/api/v2/maintenance', { cache: 'no-store' }, 8000);
+  if (!Array.isArray(result?.tasks) || !Array.isArray(result.stages)) throw new Error('Maintenance unavailable');
+  return result;
+}
+export function planRetry({ task_id, revision }: ReviewTask, delay_seconds: number) {
+  return v2Request<RetryState & { scheduled: boolean; task_id: number; run_after: string; delay_seconds?: number; requested_delay_seconds?: number }>('/api/v2/maintenance/retry', {
+    method: 'POST', body: JSON.stringify({ task_id, revision, delay_seconds }),
+  });
+}

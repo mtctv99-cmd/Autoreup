@@ -1,77 +1,190 @@
 use domain::{validate_job_transition, PipelineStage};
 use serde_json::Value;
 
-use super::{artifacts, local_graph, map_err, parse_job_status, GraphJob, PgStore};
+use super::{local_graph, map_err, parse_job_status, series_repair::Verified, GraphJob, PgStore};
 use crate::{
     CommitRequest, CommitResponse, CompletionReceipt, EnqueueTaskRequest, FailRequest,
     FailResponse, StoreError, WorkerErrorKind,
 };
 
+fn check_overlay_inputs(
+    chunks: i32,
+    payload: &Value,
+    rows: &[(i64, Option<i32>, Option<String>)],
+) -> Result<(), StoreError> {
+    if chunks <= 0
+        || rows.len() != chunks as usize
+        || payload["inputs"].as_array().map(Vec::len) != Some(rows.len())
+        || rows.iter().enumerate().any(|(i, (_, index, path))| {
+            *index != Some(i as i32)
+                || path.as_deref().is_none_or(str::is_empty)
+                || path.as_deref() != payload["inputs"][i].as_str()
+        })
+    {
+        return Err(StoreError::Conflict(
+            "final overlay dependencies are incomplete or stale".into(),
+        ));
+    }
+    Ok(())
+}
+
 impl PgStore {
+    // Rollback and normal fanout must install the same barrier.
+    pub(super) async fn insert_task_with_dependencies_tx(
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        task: &EnqueueTaskRequest,
+    ) -> Result<u64, StoreError> {
+        let new_id = Self::insert_task_tx(tx, task).await?;
+        if task.stage == PipelineStage::FinalConcat {
+            let (graph, chunks): (bool, i32) =
+                sqlx::query_as("SELECT graph_v1, num_chunks FROM jobs WHERE job_id = $1")
+                    .bind(&task.job_id)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(map_err)?;
+            let lane = if graph {
+                Self::final_overlay_lane_tx(tx, &task.job_id, &task.language, &task.payload).await?
+            } else {
+                task.language.as_str()
+            };
+            let rows: Vec<(i64, Option<i32>, Option<String>)> = sqlx::query_as(
+                "SELECT t.id, t.chunk_index, t.artifacts->>'path' FROM stage_tasks t \
+                     LEFT JOIN stage_revisions r USING (job_id, stage, language) \
+                     WHERE t.job_id = $1 AND t.stage = 'overlay_chunk' AND t.language = $2 \
+                       AND t.status = 'done' AND t.task_revision = COALESCE(r.revision, 0) \
+                     ORDER BY t.chunk_index ASC",
+            )
+            .bind(&task.job_id)
+            .bind(lane)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(map_err)?;
+            if graph {
+                check_overlay_inputs(chunks, &task.payload, &rows)?;
+            }
+            let dep_count = rows.len() as i32;
+            let rev: i64 =
+                sqlx::query_scalar("SELECT task_revision FROM stage_tasks WHERE id = $1")
+                    .bind(new_id as i64)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(map_err)?;
+            sqlx::query(
+                    "UPDATE stage_tasks SET barrier_generation = $1, expected_dependency_count = $2 WHERE id = $3",
+                )
+                .bind(rev)
+                .bind(dep_count)
+                .bind(new_id as i64)
+                .execute(&mut **tx)
+                .await
+                .map_err(map_err)?;
+            for (dep_id, _, _) in rows {
+                sqlx::query(
+                        "INSERT INTO task_dependencies (task_id, depends_on_task_id, barrier_generation, satisfied) \
+                         VALUES ($1, $2, $3, true)",
+                    )
+                    .bind(new_id as i64)
+                    .bind(dep_id)
+                    .bind(rev)
+                    .execute(&mut **tx)
+                    .await
+                    .map_err(map_err)?;
+            }
+        }
+        Ok(new_id)
+    }
+
     pub(super) async fn commit_task_pg(
         &self,
         req: CommitRequest,
     ) -> Result<CommitResponse, StoreError> {
-        let mut tx = self.pool.begin().await.map_err(map_err)?;
-        let job_row = Self::lock_task_job(&mut tx, req.task_id).await?;
-        let payload = serde_json::to_value(&req).expect("serializable completion");
-        if let Some((request, response)) =
-            sqlx::query_as::<_, (Value, sqlx::types::Json<CommitResponse>)>(
-                "SELECT request, response FROM completion_receipts WHERE task_id = $1",
-            )
-            .bind(req.task_id as i64)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(map_err)?
-        {
-            return if request == payload {
-                Ok(response.0)
+        let mut episode = None;
+        let mut archive = None;
+        let mut inspected = false;
+        let (mut tx, info, graph_job, receipt, payload) = loop {
+            let mut tx = self.pool.begin().await.map_err(map_err)?;
+            let job_row = Self::lock_task_job(&mut tx, req.task_id).await?;
+            let payload = serde_json::to_value(&req).expect("serializable completion");
+            if let Some((request, response)) =
+                sqlx::query_as::<_, (Value, sqlx::types::Json<CommitResponse>)>(
+                    "SELECT request, response FROM completion_receipts WHERE task_id = $1",
+                )
+                .bind(req.task_id as i64)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(map_err)?
+            {
+                return if request == payload {
+                    Ok(response.0)
+                } else {
+                    Err(StoreError::Conflict(
+                        "completion does not match receipt".into(),
+                    ))
+                };
+            }
+            let info = Self::verify_lease_tx(&mut tx, req.task_id, req.lease_id, req.fencing_token)
+                .await?;
+
+            self.require_configured_volume()?;
+            let graph_job = info
+                .job_revision
+                .map(|_| GraphJob::from_row(&job_row))
+                .transpose()?;
+            let receipt = if let (Some(job_revision), Some(job)) = (info.job_revision, &graph_job) {
+                local_graph::validate_output(
+                    &req,
+                    info.stage,
+                    info.task_revision as u64,
+                    job.mode,
+                    job.chunks,
+                    &info.payload,
+                )?;
+                Some(CompletionReceipt {
+                    lease_id: req.lease_id,
+                    fencing_token: req.fencing_token,
+                    task_revision: info.task_revision as u64,
+                    job_revision: job_revision as u64,
+                })
             } else {
-                Err(StoreError::Conflict(
-                    "completion does not match receipt".into(),
-                ))
+                None
             };
-        }
-        let info =
-            Self::verify_lease_tx(&mut tx, req.task_id, req.lease_id, req.fencing_token).await?;
 
-        self.require_configured_volume()?;
-        let graph_job = info
-            .job_revision
-            .map(|_| GraphJob::from_row(&job_row))
-            .transpose()?;
-        let receipt = if let (Some(job_revision), Some(job)) = (info.job_revision, &graph_job) {
-            local_graph::validate_output(
-                &req,
-                info.stage,
-                info.task_revision as u64,
-                job.mode,
-                job.chunks,
-                &info.payload,
-            )?;
-            Some(CompletionReceipt {
-                lease_id: req.lease_id,
-                fencing_token: req.fencing_token,
-                task_revision: info.task_revision as u64,
-                job_revision: job_revision as u64,
-            })
-        } else {
-            None
+            if inspected {
+                break (tx, info, graph_job, receipt, payload);
+            }
+            let Some(root) = self.artifact_root.as_deref() else {
+                break (tx, info, graph_job, receipt, payload);
+            };
+            let key = req.artifacts["path"].as_str().filter(|_| receipt.is_some());
+            let full = req.artifacts["full_series_path"].as_str().filter(|k| {
+                !k.is_empty()
+                    && info.stage == PipelineStage::FinalConcat
+                    && info.payload["series_concat"]["output_path"] == *k
+            });
+            if key.is_none() && full.is_none() {
+                break (tx, info, graph_job, receipt, payload);
+            }
+            // Release job and lease locks for media reads, then repeat receipt and lease validation.
+            tx.rollback().await.map_err(map_err)?;
+            if let Some(key) = key {
+                episode = Some(Verified::read(root, key).await?)
+            }
+            if let Some(full) = full {
+                // Only the optional media read may fail without aborting the episode.
+                archive = Verified::read(root, full).await.ok();
+            }
+            inspected = true;
         };
-
         if let (Some(root), Some(key), Some(_)) = (
             &self.artifact_root,
             req.artifacts["path"].as_str(),
             &receipt,
         ) {
-            let root = root.clone();
-            let storage_key = key.to_owned();
-            let (bytes, hash) =
-                tokio::task::spawn_blocking(move || artifacts::inspect(&root, &storage_key))
-                    .await
-                    .map_err(|_| {
-                        StoreError::Unavailable("artifact verification interrupted".into())
-                    })??;
+            let verified = episode
+                .filter(|v| v.unchanged(root, key))
+                .ok_or_else(|| StoreError::Unavailable("artifact changed before commit".into()))?;
+            let bytes = verified.bytes;
+            let hash = verified.hash;
             if req
                 .artifacts
                 .get("size_bytes")
@@ -116,11 +229,40 @@ impl PgStore {
             .await
             .map_err(map_err)?;
 
-        let artifacts = if req.artifacts.is_null() {
+        let mut artifacts = if req.artifacts.is_null() {
             serde_json::json!({})
         } else {
             req.artifacts.clone()
         };
+        if info.stage == PipelineStage::FinalConcat {
+            if let Some(full_path) = artifacts
+                .get("full_series_path")
+                .and_then(Value::as_str)
+                .filter(|path| !path.is_empty())
+            {
+                domain::validate_relative_storage_key(full_path)
+                    .map_err(|err| StoreError::InvalidInput(err.to_string()))?;
+                if !self
+                    .persist_full_series_tx(
+                        &mut tx,
+                        &info.job_id,
+                        &info.language,
+                        req.lease_id,
+                        &info.payload["series_concat"],
+                        full_path,
+                        archive,
+                        info.task_id,
+                    )
+                    .await?
+                {
+                    // Keep the episode and release its dependencies even if the series changed.
+                    if let Some(obj) = artifacts.as_object_mut() {
+                        obj.remove("full_series_path");
+                    }
+                }
+            }
+        }
+
         sqlx::query(
             "UPDATE stage_tasks SET status = 'done', artifacts = $1, updated_at = now() \
              WHERE id = $2",
@@ -130,29 +272,6 @@ impl PgStore {
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
-
-        if info.stage == PipelineStage::FinalConcat {
-            if let Some(full_path) = artifacts
-                .get("full_series_path")
-                .and_then(Value::as_str)
-                .filter(|path| !path.is_empty())
-            {
-                domain::validate_relative_storage_key(full_path)
-                    .map_err(|err| StoreError::InvalidInput(err.to_string()))?;
-                if let Some(root) = self.artifact_root.clone() {
-                    let storage_key = full_path.to_owned();
-                    tokio::task::spawn_blocking(move || artifacts::inspect(&root, &storage_key))
-                        .await
-                        .map_err(|_| {
-                            StoreError::Unavailable(
-                                "series artifact verification interrupted".into(),
-                            )
-                        })??;
-                }
-                Self::persist_full_series_tx(&mut tx, &info.job_id, &info.language, full_path)
-                    .await?;
-            }
-        }
 
         sqlx::query(
             "UPDATE task_dependencies SET satisfied = true \
@@ -249,52 +368,7 @@ impl PgStore {
         };
         let mut enqueued_task_ids = Vec::with_capacity(next.len());
         for task in next {
-            let is_final = task.stage == PipelineStage::FinalConcat;
-            let lane = task.language.clone();
-            let job_id_for_dep = task.job_id.clone();
-            let new_id = Self::insert_task_tx(&mut tx, &task).await?;
-            if is_final {
-                let upstream_ids: Vec<i64> = sqlx::query_scalar(
-                    "SELECT t.id FROM stage_tasks t \
-                     LEFT JOIN stage_revisions r USING (job_id, stage, language) \
-                     WHERE t.job_id = $1 AND t.stage = 'overlay_chunk' AND t.language = $2 \
-                       AND t.status = 'done' AND t.task_revision = COALESCE(r.revision, 0) \
-                     ORDER BY t.chunk_index ASC",
-                )
-                .bind(&job_id_for_dep)
-                .bind(&lane)
-                .fetch_all(&mut *tx)
-                .await
-                .map_err(map_err)?;
-                let dep_count = upstream_ids.len() as i32;
-                let rev: i64 =
-                    sqlx::query_scalar("SELECT task_revision FROM stage_tasks WHERE id = $1")
-                        .bind(new_id as i64)
-                        .fetch_one(&mut *tx)
-                        .await
-                        .map_err(map_err)?;
-                sqlx::query(
-                    "UPDATE stage_tasks SET barrier_generation = $1, expected_dependency_count = $2 WHERE id = $3",
-                )
-                .bind(rev)
-                .bind(dep_count)
-                .bind(new_id as i64)
-                .execute(&mut *tx)
-                .await
-                .map_err(map_err)?;
-                for dep_id in upstream_ids {
-                    sqlx::query(
-                        "INSERT INTO task_dependencies (task_id, depends_on_task_id, barrier_generation, satisfied) \
-                         VALUES ($1, $2, $3, true) ON CONFLICT DO NOTHING",
-                    )
-                    .bind(new_id as i64)
-                    .bind(dep_id)
-                    .bind(rev)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(map_err)?;
-                }
-            }
+            let new_id = Self::insert_task_with_dependencies_tx(&mut tx, &task).await?;
             enqueued_task_ids.push(new_id);
         }
         let response = CommitResponse {
@@ -347,12 +421,13 @@ impl PgStore {
         let (status_str, to_state): (&str, &str) = match req.error_kind {
             WorkerErrorKind::NvencCapacity => {
                 sqlx::query(
-                    "UPDATE stage_tasks SET status = 'pending', run_after = now() + interval '1 second', \
+                    "UPDATE stage_tasks SET status = 'pending', run_after = now() + $4::int * interval '1 second', \
                      last_error_code = $1, last_error_msg = $2, updated_at = now() WHERE id = $3",
                 )
                 .bind(&req.error_code)
                 .bind(&req.error_message)
                 .bind(info.task_id)
+                .bind(crate::store::capacity_delay_secs(info.stage, &req.error_code))
                 .execute(&mut *tx)
                 .await
                 .map_err(map_err)?;
@@ -486,4 +561,20 @@ impl PgStore {
             retry_count,
         })
     }
+}
+
+#[test]
+fn final_requires_complete_ordered_overlay_paths() {
+    let payload = serde_json::json!({"inputs":["a","b"]});
+    let mut rows = [
+        (7, Some(0), Some("a".into())),
+        (9, Some(1), Some("b".into())),
+    ];
+    assert!(check_overlay_inputs(2, &payload, &rows).is_ok());
+    assert!(check_overlay_inputs(3, &payload, &rows).is_err());
+    rows[1].1 = Some(0);
+    assert!(check_overlay_inputs(2, &payload, &rows).is_err());
+    rows[1].1 = Some(1);
+    rows[1].2 = Some("foreign".into());
+    assert!(check_overlay_inputs(2, &payload, &rows).is_err());
 }

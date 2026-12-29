@@ -805,6 +805,7 @@ async fn build_worker_inventory(
         workers.push(json!({
             "worker_id": w.worker_id,
             "name": w.worker_id,
+            "admission": w.admission,
             "node_id": w.node_id,
             "kind": kind,
             "tool": kind,
@@ -812,6 +813,7 @@ async fn build_worker_inventory(
             "last_seen_ms": w.last_seen_ms,
             "heartbeat_age_sec": age_sec,
             "active_leases": w.active_leases,
+            "assignments": w.assignments,
             "current_job_id": w.current_job_id.filter(|_| status == "running"),
             "stage": w.stage.filter(|_| status == "running"),
             "status": status,
@@ -840,9 +842,11 @@ async fn build_worker_inventory(
                     "kind": p.kind,
                     "tool": p.kind,
                     "stages": p.stages,
+                    "admission": {"state":"unknown"},
                     "last_seen_ms": null,
                     "heartbeat_age_sec": null,
                     "active_leases": 0,
+                    "assignments": [],
                     "current_job_id": null,
                     "stage": null,
                     "status": "running",
@@ -866,6 +870,7 @@ async fn build_worker_inventory(
     let provider_probe = probe_json("http://127.0.0.1:18080/health", 600).await;
 
     let discovery_detail = json!({
+        "health": discovery::health::status(),
         "summary": summary.get("discovery").cloned().unwrap_or_else(|| json!({})),
         "items": summary.get("discovery_items").cloned().unwrap_or_else(|| json!({})),
     });
@@ -1458,12 +1463,14 @@ pub(super) async fn ws_status(
                             json!({
                             "worker_id": w.worker_id,
                             "name": w.worker_id,
+                            "admission": w.admission,
                             "status": if age <= 60 { "running" } else { "stale" },
                             "running": usize::from(age <= 60),
                             "expected": 1,
                             "heartbeat_age_sec": age,
                             "last_seen_ms": w.last_seen_ms,
                             "active_leases": w.active_leases,
+                            "assignments": w.assignments,
                             "current_job_id": w.current_job_id.filter(|_| age <= 60),
                             "stage": w.stage.filter(|_| age <= 60),
                         })})

@@ -133,6 +133,25 @@ async fn execute_leased(
 ) -> Result<DeliveryState, PlannerError> {
     let worker_id = &lease.owner_worker_id;
     let mut tx = pool.begin().await?;
+    // Match control_plane admission and rollback order: global gate, job,
+    // delivery, profile lease. Shared locks allow concurrent admissions but
+    // conflict with global drain's exclusive gate and the job drain UPDATE.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(712190001::bigint)")
+        .execute(&mut *tx)
+        .await?;
+    let locked_job: String = sqlx::query_scalar(
+        "SELECT j.job_id FROM jobs j JOIN delivery_items d ON d.job_id=j.job_id
+         WHERE d.delivery_id=$1 FOR SHARE OF j",
+    )
+    .bind(delivery_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    // Read eligibility in a fresh statement after both waits. Hold the gates
+    // through intent commit only. Interrupted uploads can still reconcile.
     let row = sqlx::query(
         "SELECT delivery_id, job_id, destination, profile_id, platform, series_key, \
                 episode_number, final_revision, final_artifact_key, intent_key, state, \
@@ -142,9 +161,10 @@ async fn execute_leased(
             (state IN ('submitting','unknown') OR NOT EXISTS (SELECT 1 FROM control_plane_flags WHERE key='draining_all' AND value='true'::jsonb)) AND \
             EXISTS (SELECT 1 FROM jobs j WHERE j.job_id=delivery_items.job_id AND (delivery_items.state IN ('submitting','unknown') OR NOT j.draining) AND NOT j.is_paused AND j.status NOT IN ('cancelled','failed')) AND \
             EXISTS (SELECT 1 FROM browser_profiles p WHERE p.profile_id=delivery_items.profile_id AND p.platform=delivery_items.platform AND p.profile_type='upload')) AS eligible \
-         FROM delivery_items WHERE delivery_id = $1 FOR UPDATE",
+         FROM delivery_items WHERE delivery_id = $1 AND job_id = $2 FOR UPDATE",
     )
     .bind(delivery_id)
+    .bind(&locked_job)
     .fetch_one(&mut *tx)
     .await?;
 

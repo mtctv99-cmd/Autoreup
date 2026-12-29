@@ -54,6 +54,10 @@ async fn main() {
                 let integrity = pg.artifact_integrity(true).await.expect("startup integrity check");
                 eprintln!("artifact integrity: {integrity}");
                 assert_ne!(integrity["status"], "mount_mismatch", "artifact volume unavailable");
+                if std::env::var("PGRUST_SERIES_ARCHIVE_REPAIR").as_deref() == Ok("1") {
+                    let repair = pg.clone();
+                    tokio::spawn(async move { repair.run_series_archive_repairs().await });
+                }
                 (Arc::new(pg), "postgres")
             }
             _ => panic!("PGRUST_STORE must be postgres or memory"),

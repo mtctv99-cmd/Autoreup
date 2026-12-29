@@ -174,6 +174,7 @@ export interface JobOutput {
   target_language: string;
   shared_separation?: boolean;
   clean_lane?: string;
+  overlay_lane?: string | null;
   tts_lane?: string | null;
   voice_id?: string | null;
   separate_vocals?: boolean;
@@ -218,6 +219,7 @@ export interface QualityCheck {
 }
 
 export interface JobDetailResponse extends Job {
+  thumbnail_state?: string;
   cost_estimate?: {
     status: "partial" | "unpriced";
     cleanup_gpu_infer_ms: number | null;
@@ -225,7 +227,7 @@ export interface JobDetailResponse extends Job {
     cleanup_gpu_usd: number | null;
     ai_usd: number | null;
   };
-  stage_attempts?: { stage: string; language?: string; attempts: number; retries: number; finished_wall_ms: number | null }[];
+  stage_attempts?: { stage: string; language?: string; attempts: number; retries: number; capacity_deferrals?: number; finished_wall_ms: number | null }[];
   lanes?: { language: string; state: string; has_final: boolean }[];
   stage_progress?: StageProgress[];
   cleanup_reports?: {
@@ -264,7 +266,25 @@ export interface WorkerHealth {
   stage_queues: Record<string, { pending: number; leased: number }>;
 }
 
+export interface WorkerAdmission {
+  observed_at_ms?: number | null;
+  state: 'ready' | 'partial' | 'blocked' | 'unknown';
+  configured_stages?: string[];
+  admitted_stages?: string[];
+  reasons?: Record<string, string>;
+}
+
+export interface WorkerAssignment {
+  task_id: number | string;
+  job_id: string;
+  stage: string;
+}
+
 export interface WorkerInfo {
+  assignments?: WorkerAssignment[];
+  current_job_id?: string;
+  stage?: string;
+  admission?: WorkerAdmission | null;
   heartbeat_age_sec?: number;
   active_leases?: number;
   name: string;

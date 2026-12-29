@@ -176,10 +176,21 @@ impl PgStore {
                                  WHEN bool_and(l.translate_state IN ('done','completed')) THEN 'done' \
                                  WHEN bool_or(l.translate_state IN ('failed','dead_letter','error')) THEN 'failed' \
                                  ELSE 'running' END FROM job_language_states l WHERE l.job_id = j.job_id) AS translate_state, \
-                    (SELECT CASE WHEN count(*) = 0 THEN 'pending' \
+                    CASE WHEN jsonb_path_exists(j.intake_request, '$.outputs[*].overlay_lane') THEN \
+                      (SELECT CASE WHEN count(*) = 0 THEN 'pending' \
+                                   WHEN bool_or(t.status IN ('failed','dead_letter')) THEN 'failed' \
+                                   WHEN bool_and(t.status = 'done') AND count(*) = j.num_chunks * \
+                                     (SELECT count(DISTINCT COALESCE(o->>'overlay_lane', o->>'lane')) \
+                                      FROM jsonb_array_elements(j.intake_request->'outputs') o) THEN 'done' \
+                                   WHEN j.status = 'cancelled' THEN 'cancelled' \
+                                   ELSE 'running' END FROM stage_tasks t \
+                       LEFT JOIN stage_revisions r USING (job_id, stage, language) \
+                       WHERE t.job_id = j.job_id AND t.stage = 'overlay_chunk' \
+                         AND t.task_revision = COALESCE(r.revision, 0)) \
+                    ELSE (SELECT CASE WHEN count(*) = 0 THEN 'pending' \
                                  WHEN bool_and(cl.overlay_chunk_state IN ('done','completed')) THEN 'done' \
                                  WHEN bool_or(cl.overlay_chunk_state IN ('failed','dead_letter','error')) THEN 'failed' \
-                                 ELSE 'running' END FROM chunk_language_states cl WHERE cl.job_id = j.job_id) AS overlay_chunk_state, \
+                                 ELSE 'running' END FROM chunk_language_states cl WHERE cl.job_id = j.job_id) END AS overlay_chunk_state, \
                     (SELECT CASE WHEN count(*) = 0 THEN 'pending' \
                                  WHEN bool_and(sl.tts_state IN ('done','completed')) THEN 'done' \
                                  WHEN bool_or(sl.tts_state IN ('failed','dead_letter','error')) THEN 'failed' \
@@ -655,13 +666,15 @@ impl PgStore {
         id: &str,
         patch: &Value,
     ) -> Result<Option<Value>, StoreError> {
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        let old_config = Self::series_config_tx(&mut tx, id).await?;
         let row = sqlx::query(
             "SELECT s.title, s.config, c.enabled, c.drip_interval_secs, c.config AS cursor_config \
              FROM series s JOIN discovery_cursors c ON c.source_id = s.series_key \
              WHERE s.series_key = $1",
         )
         .bind(id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(map_err)?;
         let Some(row) = row else {
@@ -722,7 +735,6 @@ impl PgStore {
                 obj.insert("status".into(), status.clone());
             }
         }
-        let mut tx = self.pool.begin().await.map_err(map_err)?;
         sqlx::query(
             "UPDATE series SET title = $2, config = $3, updated_at = now() WHERE series_key = $1",
         )
@@ -732,6 +744,12 @@ impl PgStore {
         .execute(&mut *tx)
         .await
         .map_err(map_err)?;
+        if old_config.is_some_and(|old| {
+            super::series::parse_excluded_episodes(&old)
+                != super::series::parse_excluded_episodes(&config)
+        }) {
+            Self::clear_series_tx(&mut tx, id).await?;
+        }
         sqlx::query(
             "UPDATE discovery_cursors SET enabled = $2, drip_interval_secs = $3, config = $4, \
              next_scan_at = clock_timestamp(), updated_at = now() WHERE source_id = $1",

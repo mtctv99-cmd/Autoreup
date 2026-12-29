@@ -85,6 +85,12 @@ impl LeaseGuard {
 
 /// Returns stages affected by rolling back `target_stage` (inclusive).
 pub fn downstream_stages_for_rollback(target_stage: PipelineStage) -> Vec<PipelineStage> {
+    // This branch forks at JobInit and never feeds media or publishing.
+    match target_stage {
+        PipelineStage::Metadata => return vec![PipelineStage::Metadata, PipelineStage::Thumbnail],
+        PipelineStage::Thumbnail => return vec![PipelineStage::Thumbnail],
+        _ => {}
+    }
     PIPELINE_STAGES
         .iter()
         .copied()
@@ -110,10 +116,7 @@ pub fn downstream_stages_for_rollback(target_stage: PipelineStage) -> Vec<Pipeli
                         | PipelineStage::Publish
                 )
             } else if *s == PipelineStage::Thumbnail {
-                matches!(
-                    target_stage,
-                    PipelineStage::JobInit | PipelineStage::Thumbnail
-                )
+                target_stage == PipelineStage::JobInit
             } else {
                 s.index() >= target_stage.index()
             }
@@ -175,4 +178,21 @@ impl RevisionTable {
         }
         bumped
     }
+}
+
+#[test]
+fn side_retries_only_bump_global_side_revisions() {
+    use PipelineStage::{Metadata, Thumbnail};
+    let mut table = RevisionTable::default();
+    assert_eq!(
+        table.bump_rollback("j", Metadata, "", &["vi".into()]),
+        vec![
+            (RevisionKey::new("j", Metadata, ""), 1),
+            (RevisionKey::new("j", Thumbnail, ""), 1),
+        ]
+    );
+    assert_eq!(
+        table.bump_rollback("j", Thumbnail, "", &["vi".into()]),
+        vec![(RevisionKey::new("j", Thumbnail, ""), 2)]
+    );
 }

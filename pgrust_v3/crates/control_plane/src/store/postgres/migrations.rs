@@ -4,7 +4,7 @@ use sqlx::PgPool;
 use super::map_err;
 use crate::StoreError;
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 20;
+pub const CURRENT_SCHEMA_VERSION: i32 = 22;
 
 pub struct Migration {
     pub version: i32,
@@ -112,6 +112,16 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 20,
         name: "0020_worker_gpu_inventory.sql",
         sql: include_str!("../../../../../migrations/0020_worker_gpu_inventory.sql"),
+    },
+    Migration {
+        version: 21,
+        name: "0021_worker_admission.sql",
+        sql: include_str!("../../../../../migrations/0021_worker_admission.sql"),
+    },
+    Migration {
+        version: 22,
+        name: "0022_series_archive_repair.sql",
+        sql: include_str!("../../../../../migrations/0022_series_archive_repair.sql"),
     },
 ];
 

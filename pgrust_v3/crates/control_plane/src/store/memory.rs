@@ -833,9 +833,9 @@ impl ControlPlaneStore for InMemoryStore {
 
         let status_str = match req.error_kind {
             WorkerErrorKind::NvencCapacity => {
-                // Do not burn retry_count on NVENC capacity contention.
                 task.status = TaskQueueStatus::Pending;
-                task.run_after_ms = ts_ms + 1_000;
+                let delay = super::capacity_delay_secs(task.stage, &req.error_code);
+                task.run_after_ms = ts_ms + i64::from(delay) * 1_000;
                 "pending"
             }
             WorkerErrorKind::GpuOom => {
@@ -1107,7 +1107,15 @@ impl ControlPlaneStore for InMemoryStore {
             .jobs
             .get(&req.job_id)
             .ok_or_else(|| StoreError::NotFound(format!("job {}", req.job_id)))?;
+        if job.status == JobStatus::Cancelled {
+            return Err(StoreError::Conflict("cannot roll back a cancelled job".into()));
+        }
         let graph_v1 = job.graph_v1;
+        if !graph_v1 && matches!(req.stage, PipelineStage::Metadata | PipelineStage::Thumbnail) {
+            return Err(StoreError::InvalidInput(
+                "side task rollback requires a saved graph".into(),
+            ));
+        }
         let known_languages = if graph_v1 || req.known_languages.is_empty() {
             job.target_languages.clone()
         } else {
@@ -1294,20 +1302,13 @@ fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
             let mut leased = 0;
             let mut done = 0;
             let mut failed = 0;
-            let mut thumbnail_state = "pending";
+            let thumbnail_state = local_graph::thumbnail_state(&state.graph_tasks(&job.job_id));
             let mut live_stages = HashSet::new();
             for t in state
                 .tasks
                 .values()
                 .filter(|t| t.job_id == job.job_id && (!job.graph_v1 || state.is_current(t)))
             {
-                if t.stage == PipelineStage::Thumbnail {
-                    thumbnail_state = match t.status {
-                        TaskQueueStatus::Done => "done",
-                        TaskQueueStatus::Failed | TaskQueueStatus::DeadLetter => "failed",
-                        _ => "pending",
-                    };
-                }
                 match t.status {
                     TaskQueueStatus::Pending => pending += 1,
                     TaskQueueStatus::Leased => {
@@ -1354,4 +1355,146 @@ fn build_progress_views(state: &InnerState) -> Vec<JobProgressView> {
         .collect();
     views.sort_by_key(|v| state.jobs[&v.job_id].enqueue_seq);
     views
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+    use serde_json::{from_value, json};
+
+    #[tokio::test]
+    async fn repeated_tts_capacity_waits_preserve_retry_history() {
+        assert_eq!(
+            super::super::capacity_delay_secs(PipelineStage::JobInit, "tts_capacity_busy"),
+            1
+        );
+        for stage in ["tts", "final_concat"] {
+            let store = InMemoryStore::new();
+            let job = json!({"job_id":"tts-waits", "source_url":"fixtures/input.mp4",
+                         "num_chunks":1, "target_languages":["vi"]});
+            store
+                .create_job(serde_json::from_value(job).unwrap())
+                .await
+                .unwrap();
+            let index = (stage == "tts").then_some(0);
+            let request = json!({"job_id":"tts-waits", "stage":stage, "language":"vi",
+                             "chunk_index":index, "segment_index":index, "payload":{}});
+            let id = store
+                .enqueue_task(serde_json::from_value(request).unwrap())
+                .await
+                .unwrap();
+            for attempt in 1..=8 {
+                let kind = match attempt {
+                    4 => "transient",
+                    8 => "permanent",
+                    _ => "nvenc_capacity",
+                };
+                let claim = json!({"worker_id":"cpu", "stages":[stage]});
+                let task = store
+                    .claim_tasks(from_value(claim).unwrap())
+                    .await
+                    .unwrap()
+                    .remove(0);
+                assert_eq!(task.task_id, id);
+                let body = json!({"task_id":id, "lease_id":task.lease_id,
+                "fencing_token":task.fencing_token, "error_kind":kind,
+                "error_code":"tts_capacity_busy", "error_message":"fixture"});
+                let failures = u32::from(attempt >= 4) + u32::from(attempt == 8);
+                let before = now_ms();
+                let result = store.fail_task(from_value(body).unwrap()).await.unwrap();
+                assert_eq!(result.retry_count, failures);
+                let mut state = store.inner.lock().unwrap();
+                let record = state.tasks.get_mut(&id).unwrap();
+                if kind == "nvenc_capacity" {
+                    assert!((before..=now_ms()).contains(&(record.run_after_ms - 30_000)));
+                }
+                record.run_after_ms = 0;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn capacity_defers_only_the_leased_task_without_charging_a_retry() {
+        for (code, delay_ms) in [
+            ("tiger_cpu_busy", 30_000),
+            ("gpu_busy", 30_000),
+            ("tts_capacity_busy", 30_000),
+            ("NvencBusy", 1_000),
+        ] {
+            let store = InMemoryStore::new();
+            store.create_job(from_value(json!({"job_id":"busy", "source_url":"https://example.com/busy", "num_chunks":2})).unwrap()).await.unwrap();
+            for chunk in 0..2 {
+                store.enqueue_task(from_value(json!({"job_id":"busy", "stage":"tts", "language":"vi", "chunk_index":chunk, "segment_index":0})).unwrap()).await.unwrap();
+            }
+            let claim: ClaimRequest =
+                from_value(json!({"worker_id":"cpu", "stages":["tts"]})).unwrap();
+            let first = store.claim_tasks(claim.clone()).await.unwrap().remove(0);
+            let failure: FailRequest = from_value(json!({
+                "task_id": first.task_id,
+                "lease_id": first.lease_id,
+                "fencing_token": first.fencing_token,
+                "error_kind": "nvenc_capacity",
+                "error_code": code
+            }))
+            .unwrap();
+            let before = now_ms();
+            let result = store.fail_task(failure.clone()).await.unwrap();
+            let after = now_ms();
+            assert_eq!(result.status, "pending");
+            assert_eq!(result.retry_count, 0);
+            assert!(store.fail_task(failure).await.is_err());
+            {
+                let state = store.inner.lock().unwrap();
+                let task = &state.tasks[&first.task_id];
+                assert!(
+                    task.lease_id.is_none()
+                        && task.leased_by.is_none()
+                        && task.lease_expires_at_ms.is_none()
+                );
+                assert!((before..=after).contains(&(task.run_after_ms - delay_ms)));
+                let profile = claim.stt_profile.as_str();
+                assert!(!state.runnable(task, profile, task.run_after_ms - 1));
+                assert!(state.runnable(task, profile, task.run_after_ms));
+            }
+            let next = store.claim_tasks(claim).await.unwrap();
+            assert_eq!(next.len(), 1);
+            assert_ne!(next[0].task_id, first.task_id);
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancelled_job_rejects_rollback_before_enqueue() {
+    let store = InMemoryStore::new();
+    let request = serde_json::from_value(serde_json::json!({
+        "job_id": "stopped", "source_url": "source.mp4", "num_chunks": 1
+    }))
+    .unwrap();
+    store.create_job(request).await.unwrap();
+    store
+        .cancel_job(crate::CancelJobRequest {
+            job_id: "stopped".into(),
+            idempotency_key: "stop".into(),
+            reason: "stop".into(),
+        })
+        .await
+        .unwrap();
+    let retry = RollbackRequest {
+        job_id: "stopped".into(),
+        idempotency_key: "retry".into(),
+        stage: PipelineStage::CleanChunk,
+        language: "vi".into(),
+        known_languages: vec![],
+        chunk_index: None,
+        segment_index: None,
+        reason: "retry".into(),
+    };
+    assert!(matches!(
+        store.rollback_job(retry).await,
+        Err(StoreError::Conflict(message)) if message.contains("cancelled")
+    ));
+    let state = store.inner.lock().unwrap();
+    assert_eq!(state.jobs["stopped"].status, JobStatus::Cancelled);
+    assert!(state.tasks.is_empty());
+    assert!(!state.agent_actions.contains_key("retry"));
 }

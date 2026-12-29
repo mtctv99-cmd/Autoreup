@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use providers::{
-    compute_tts_fit, synthesize_batch_cached_with_ffmpeg, translate_batch_with_repair,
-    validate_translated_segment, OpenAiTranslateClient, RemoteTtsClient, RoleTier, TierConfig,
-    TierRouter, TranslateBatchRequest, TranslateSegmentInput, TtsBatchItem,
+    compute_tts_fit, synthesize_batch_cached_with_ffmpeg_typed, translate_batch_with_repair,
+    validate_translated_segment, OpenAiTranslateClient, ProviderErrorClass, ProviderFailure,
+    RemoteTtsClient, RoleTier, TierConfig, TierRouter, TranslateBatchRequest,
+    TranslateSegmentInput, TranslationError, TtsBatchItem,
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -214,28 +215,53 @@ fn norm_lang(lang: &str) -> String {
         .to_string()
 }
 
-fn voice_lang_allowed(registry_lang: &str, task_lang: &str) -> bool {
-    let reg = registry_lang.trim();
-    let task = task_lang.trim();
-    if reg.is_empty() || reg.eq_ignore_ascii_case("multi") || task.is_empty() {
-        return true;
+fn locale(lang: &str) -> String {
+    lang.trim().to_ascii_lowercase().replace('_', "-")
+}
+
+fn voice_rank(lang: &str, language: &str) -> Option<u8> {
+    let reg = locale(lang);
+    let task = locale(language);
+    if reg.is_empty() || reg == "multi" || task.is_empty() {
+        Some(2)
+    } else if reg == task {
+        Some(0)
+    } else if reg == norm_lang(&task) || task == norm_lang(&reg) {
+        Some(1)
+    } else {
+        None
     }
-    norm_lang(reg) == norm_lang(task)
 }
 
 fn voice_allowed(voice: &str, language: &str, registry: &[RuntimeVoice]) -> bool {
-    if registry.is_empty() {
-        return true;
+    let id = providers::normalize_tts_voice_id(voice);
+    let alias = id.to_ascii_lowercase();
+    if alias == "auto" || alias.is_empty() {
+        return false;
     }
-    let voice = voice.trim();
-    match registry.iter().find(|v| v.voice_id == voice) {
-        Some(entry) => entry.enabled && voice_lang_allowed(&entry.language, language),
-        None => true,
+    if norm_lang(language) != "vi"
+        && (matches!(alias.as_str(), "ngochuyennew" | "piper:ngochuyennew")
+            || locale(&alias)
+                .trim_start_matches("piper:")
+                .starts_with("vi-vn-"))
+    {
+        return false;
     }
+    // Remote wrappers resolve to the same provider ID. Allow unknown custom IDs.
+    registry.iter().all(|v| {
+        providers::normalize_tts_voice_id(&v.voice_id) != id
+            || (v.enabled && voice_rank(&v.language, language).is_some())
+    })
 }
 
 fn lookup_voice_map(map: &HashMap<String, String>, language: &str) -> Option<String> {
     map.get(language.trim())
+        .or_else(|| {
+            map.iter()
+                .filter(|(key, _)| locale(key) == locale(language))
+                .min_by_key(|(key, _)| *key)
+                .map(|(_, value)| value)
+        })
         .map(|v| v.trim())
         .filter(|v| !v.is_empty())
         .map(str::to_string)
@@ -246,70 +272,83 @@ fn select_voice(
     payload_voice: Option<&str>,
     cfg: &MediaWorkerConfig,
     rt: &RuntimeTts,
-) -> String {
-    let mut candidates: Vec<String> = Vec::new();
-    let payload = payload_voice
-        .map(str::trim)
-        .filter(|v| !v.is_empty() && !v.eq_ignore_ascii_case("auto"))
-        .map(str::to_string);
-    let static_map_voice = lookup_voice_map(&cfg.tts_voice_map, language);
-    let runtime_map_voice = lookup_voice_map(&rt.voice_map, language);
-    let static_has_lang = cfg.tts_voice_map.contains_key(language.trim());
-    let runtime_default = if norm_lang(language) == "vi" || !static_has_lang {
+) -> Option<String> {
+    let base = norm_lang(language);
+    let mapped = |map: &HashMap<String, String>| {
+        lookup_voice_map(map, language).or_else(|| lookup_voice_map(map, &base))
+    };
+    let static_voice = mapped(&cfg.tts_voice_map);
+    let runtime_default = if base == "vi" || static_voice.is_none() {
         rt.default_voice.clone()
     } else {
         None
     };
-    let registry_lang_voice = rt
+    let allowed = |id: &str| voice_allowed(id, language, &rt.voices);
+    // A known Vietnamese mapping is not a safe implicit default elsewhere.
+    let implicit = |id: &str| {
+        base == "vi"
+            || !rt
+                .voice_map
+                .iter()
+                .chain(&cfg.tts_voice_map)
+                .any(|(lang, mapped)| {
+                    norm_lang(lang) == "vi"
+                        && providers::normalize_tts_voice_id(mapped)
+                            == providers::normalize_tts_voice_id(id)
+                })
+    };
+    let registry_voice = rt
         .voices
         .iter()
-        .find(|v| v.enabled && voice_lang_allowed(&v.language, language))
-        .map(|v| v.voice_id.clone());
-    let ordered = [
-        payload,
-        runtime_map_voice,
-        runtime_default.clone(),
-        static_map_voice,
-        runtime_default,
-        registry_lang_voice,
-        Some(cfg.tts_voice.clone()),
-    ];
-    for candidate in ordered.into_iter().flatten() {
-        let candidate = candidate.trim();
-        if candidate.is_empty()
-            || candidate.eq_ignore_ascii_case("auto")
-            || candidates.iter().any(|c| c == candidate)
-        {
-            continue;
-        }
-        candidates.push(candidate.to_string());
-    }
-    for candidate in &candidates {
-        if voice_allowed(candidate, language, &rt.voices) {
-            return candidate.clone();
-        }
-    }
-    let cfg_voice = cfg.tts_voice.trim();
-    if !cfg_voice.is_empty()
-        && !cfg_voice.eq_ignore_ascii_case("auto")
-        && voice_allowed(cfg_voice, language, &rt.voices)
-    {
-        return cfg_voice.to_string();
-    }
-    if let Some(entry) = rt
-        .voices
+        .filter(|v| v.enabled && allowed(&v.voice_id))
+        .filter_map(|v| voice_rank(&v.language, language).map(|rank| (rank, &v.voice_id)))
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, id)| id.clone());
+    [
+        payload_voice.map(|v| v.trim().to_string()),
+        mapped(&rt.voice_map),
+        runtime_default.filter(|id| implicit(id)),
+        static_voice,
+        registry_voice,
+        Some(cfg.tts_voice.trim().to_string()).filter(|id| implicit(id)),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|id| allowed(id))
+}
+
+const TRANSLATE_BATCH_SEGMENTS: usize = 12;
+
+// Hash the original prompt batch, never the shrinking subset left on retry.
+fn translate_cache_keys(
+    req: &TranslateBatchRequest,
+    tiers: &[TierConfig],
+) -> HashMap<usize, String> {
+    let models: Vec<_> = tiers
         .iter()
-        .find(|v| voice_lang_allowed(&v.language, language))
-    {
-        return entry.voice_id.clone();
+        .filter(|t| t.enabled)
+        .map(|t| {
+            (
+                &t.tier_id,
+                t.role_tier,
+                t.base_url.trim_end_matches('/'),
+                &t.model_id,
+                t.priority,
+            )
+        })
+        .collect();
+    let mut batch = req.clone();
+    let mut keys = HashMap::new();
+    for segments in req.segments.chunks(TRANSLATE_BATCH_SEGMENTS) {
+        batch.segments = segments.to_vec();
+        let bytes =
+            serde_json::to_vec(&(&batch, &models)).expect("serializable translation request");
+        let key = hex::encode(Sha256::digest(bytes));
+        for segment in segments {
+            keys.insert(segment.index, key.clone());
+        }
     }
-    if let Some(voice) = lookup_voice_map(&rt.voice_map, "vi") {
-        return voice;
-    }
-    if let Some(voice) = lookup_voice_map(&cfg.tts_voice_map, "vi") {
-        return voice;
-    }
-    "piper:ngochuyennew".to_string()
+    keys
 }
 
 fn translate_cache_path(root: &Path, job_id: &str, chunk: i32, lang: &str) -> PathBuf {
@@ -338,7 +377,7 @@ fn load_translate_cache(
     path: &Path,
     inputs: &[TranslateSegmentInput],
     req: &TranslateBatchRequest,
-    model: &str,
+    keys: &HashMap<usize, String>,
 ) -> HashMap<usize, (String, String)> {
     let mut out = HashMap::new();
     let Ok(raw) = fs::read_to_string(path) else {
@@ -347,7 +386,7 @@ fn load_translate_cache(
     let Ok(value) = serde_json::from_str::<Value>(&raw) else {
         return out;
     };
-    if value["version"].as_u64() != Some(2) || value["model"].as_str() != Some(model) {
+    if value["version"].as_u64() != Some(3) {
         return out;
     }
     let by_index: HashMap<usize, &TranslateSegmentInput> =
@@ -360,7 +399,11 @@ fn load_translate_cache(
             let Some(src) = by_index.get(&index) else {
                 continue;
             };
-            if entry["start_ms"].as_u64() != Some(src.start_ms)
+            let Some(key) = keys.get(&index) else {
+                continue;
+            };
+            if entry["key"].as_str() != Some(key.as_str())
+                || entry["start_ms"].as_u64() != Some(src.start_ms)
                 || entry["end_ms"].as_u64() != Some(src.end_ms)
                 || entry["source"].as_str() != Some(src.text.as_str())
             {
@@ -388,7 +431,7 @@ fn load_translate_cache(
 
 fn save_translate_cache(
     path: &Path,
-    model: &str,
+    keys: &HashMap<usize, String>,
     inputs: &[TranslateSegmentInput],
     resolved: &HashMap<usize, (String, String)>,
 ) {
@@ -397,6 +440,7 @@ fn save_translate_cache(
         .filter_map(|src| {
             resolved.get(&src.index).map(|(translated, tier)| {
                 json!({
+                    "key": keys.get(&src.index),
                     "index": src.index,
                     "start_ms": src.start_ms,
                     "end_ms": src.end_ms,
@@ -407,7 +451,7 @@ fn save_translate_cache(
             })
         })
         .collect();
-    let value = json!({ "version": 2, "model": model, "entries": entries });
+    let value = json!({ "version": 3, "entries": entries });
     if let Some(parent) = path.parent() {
         if fs::create_dir_all(parent).is_err() {
             return;
@@ -418,6 +462,249 @@ fn save_translate_cache(
         if fs::write(&tmp, bytes).is_ok() {
             let _ = fs::rename(&tmp, path);
         }
+    }
+}
+
+// Mono 16 kHz PCM16 uses 32 bytes/ms. Bound each output independently of
+// provider limits while allowing over two hours per chunk at any offset.
+const MAX_PCM_BYTES: usize = 256 * 1024 * 1024;
+const PCM_BYTES_PER_MS: usize = 32;
+
+fn pcm_interval_bytes(lo: u64, hi: u64) -> Result<usize, WorkerExecError> {
+    hi.checked_sub(lo)
+        .and_then(|ms| usize::try_from(ms).ok())
+        .and_then(|ms| ms.checked_mul(PCM_BYTES_PER_MS))
+        .filter(|&bytes| bytes > 0 && bytes <= MAX_PCM_BYTES)
+        .ok_or_else(|| WorkerExecError::Permanent {
+            code: "bad_interval",
+            msg: "audio interval must be positive and fit within 256 MiB of PCM".into(),
+        })
+}
+
+fn validate_tts_cues(lo: u64, hi: u64, segs: &[Segment]) -> Result<(), WorkerExecError> {
+    let mut cursor = lo;
+    for (idx, seg) in segs.iter().enumerate() {
+        if seg.start_ms < cursor || seg.end_ms > hi || seg.end_ms <= seg.start_ms {
+            return Err(WorkerExecError::Permanent {
+                code: "bad_tts_timeline",
+                msg: format!("cue {idx} timeline invalid"),
+            });
+        }
+        cursor = seg.end_ms;
+    }
+    Ok(())
+}
+
+#[test]
+fn pcm_interval_bounds() {
+    let limit = (MAX_PCM_BYTES / PCM_BYTES_PER_MS) as u64;
+    assert_eq!(pcm_interval_bytes(0, limit).unwrap(), MAX_PCM_BYTES);
+    assert_eq!(pcm_interval_bytes(u64::MAX - 1, u64::MAX).unwrap(), 32);
+    for (lo, hi) in [(1, 1), (2, 1), (0, limit + 1), (0, u64::MAX)] {
+        let err = pcm_interval_bytes(lo, hi).unwrap_err();
+        assert_eq!(err.kind_str(), "permanent");
+        assert_eq!(err.code_str(), "bad_interval");
+    }
+}
+
+#[test]
+fn pcm_cue_bounds() {
+    let cue = |start_ms, end_ms| Segment {
+        start_ms,
+        end_ms,
+        text: String::new(),
+    };
+    assert!(validate_tts_cues(1, 10, &[cue(1, 4), cue(4, 10)]).is_ok());
+    for bad in [
+        cue(3, 5),
+        cue(5, 5),
+        cue(6, 5),
+        cue(5, 11),
+        cue(u64::MAX - 1, u64::MAX),
+    ] {
+        let err = validate_tts_cues(1, 10, &[cue(1, 4), bad]).unwrap_err();
+        assert_eq!(err.code_str(), "bad_tts_timeline");
+    }
+}
+
+fn translation_failure(error: &TranslationError) -> WorkerExecError {
+    let permanent = match error {
+        TranslationError::InvalidInput(_) => true,
+        TranslationError::Exhausted { attempts, .. } => {
+            !attempts.is_empty()
+                && attempts.iter().all(|a| {
+                    matches!(
+                        a.error_class,
+                        Some(
+                            ProviderErrorClass::Authentication | ProviderErrorClass::Configuration
+                        )
+                    )
+                })
+        }
+    };
+    if permanent {
+        WorkerExecError::Permanent {
+            code: "translate_failed",
+            msg: error.to_string(),
+        }
+    } else if error.is_quota() {
+        WorkerExecError::RateLimit {
+            code: "translate_rate_limited",
+            msg: error.to_string(),
+            retry_after_ms: error.retry_after_ms(),
+        }
+    } else {
+        WorkerExecError::Transient {
+            code: "translate_failed",
+            msg: error.to_string(),
+        }
+    }
+}
+
+fn stt_http_failure(status: u16, quota: Option<ProviderFailure>) -> WorkerExecError {
+    if let Some(err) = quota {
+        return WorkerExecError::RateLimit {
+            code: "stt_rate_limited",
+            retry_after_ms: err.retry_after_ms,
+            msg: format!("STT HTTP {status}"),
+        };
+    }
+    if matches!(status, 400 | 401 | 403 | 404 | 405 | 413 | 415 | 422) {
+        return WorkerExecError::Permanent {
+            code: "stt_http_status",
+            msg: format!("STT HTTP {status}"),
+        };
+    }
+    WorkerExecError::Transient {
+        code: "stt_http_status",
+        msg: format!("STT HTTP {status}"),
+    }
+}
+
+#[test]
+fn stt_preserves_quota_delay_and_unhinted_unavailability() {
+    for (status, retry_after_ms) in [(402, None), (429, Some(120_000)), (503, Some(10_125))] {
+        let quota = ProviderFailure {
+            class: ProviderErrorClass::Quota,
+            message: "private provider detail".into(),
+            retry_after_ms,
+        };
+        let err = stt_http_failure(status, Some(quota));
+        assert!(matches!(
+            &err, WorkerExecError::RateLimit { msg, .. } if msg == &format!("STT HTTP {status}")
+        ));
+        assert_eq!(err.retry_after_ms(), retry_after_ms);
+    }
+    for status in [400, 401, 403, 404, 405, 413, 415, 422] {
+        assert_eq!(stt_http_failure(status, None).kind_str(), "permanent");
+    }
+    for status in [408, 425, 500, 502, 503, 504] {
+        assert_eq!(stt_http_failure(status, None).kind_str(), "transient");
+    }
+}
+
+// Persist only safe diagnostics.
+fn tts_failure(error: ProviderFailure) -> WorkerExecError {
+    let permanent = |msg: &str| WorkerExecError::Permanent {
+        code: "tts_failed",
+        msg: msg.into(),
+    };
+    match error.class {
+        ProviderErrorClass::TtsCapacityBusy => WorkerExecError::TtsCapacityBusy,
+        ProviderErrorClass::Quota => WorkerExecError::RateLimit {
+            code: "tts_rate_limited",
+            msg: "TTS quota or rate limit reached".into(),
+            retry_after_ms: error.retry_after_ms,
+        },
+        ProviderErrorClass::Authentication => {
+            permanent("Check TTS credentials and provider access.")
+        }
+        ProviderErrorClass::Configuration => {
+            permanent("Check TTS endpoint, voice, input and cache directory permissions.")
+        }
+        ProviderErrorClass::InvalidResponse => {
+            permanent("Invalid TTS audio. Check provider output and decoder.")
+        }
+        ProviderErrorClass::Transient => WorkerExecError::Transient {
+            code: "tts_failed",
+            msg: "TTS request or audio processing failed".into(),
+        },
+    }
+}
+
+#[test]
+fn only_typed_slot_contention_defers_tts() {
+    let failure = |class| tts_failure((class, String::from("Shared TTS slot timed out")).into());
+    let busy = failure(ProviderErrorClass::TtsCapacityBusy);
+    assert_eq!(busy.kind_str(), "nvenc_capacity");
+    assert_eq!(busy.code_str(), "tts_capacity_busy");
+    assert_eq!(busy.retry_after_ms(), None);
+    assert_eq!(failure(ProviderErrorClass::Transient).kind_str(), "transient");
+}
+
+#[test]
+fn tts_retry_policy_redacts_details() {
+    use ProviderErrorClass::*;
+    for (class, delay, kind) in [
+        (InvalidResponse, None, "permanent"),
+        (Authentication, None, "permanent"),
+        (Configuration, None, "permanent"),
+        (Quota, None, "rate_limit"),
+        (Quota, Some(19_000), "rate_limit"),
+        (Transient, None, "transient"),
+    ] {
+        let err = tts_failure(ProviderFailure {
+            class,
+            message: "private quota HTTP 429".into(),
+            retry_after_ms: delay,
+        });
+        assert_eq!(err.retry_after_ms(), delay);
+        assert_eq!(err.kind_str(), kind);
+        assert_eq!(
+            err.code_str(),
+            if kind == "rate_limit" {
+                "tts_rate_limited"
+            } else {
+                "tts_failed"
+            }
+        );
+        assert!(!err.message().contains("private"));
+    }
+}
+
+#[test]
+fn translation_retry_uses_typed_attempts() {
+    use ProviderErrorClass::*;
+    let invalid = translation_failure(&TranslationError::InvalidInput("empty".into()));
+    assert_eq!(invalid.kind_str(), "permanent");
+    for (classes, delay, kind) in [
+        (&[Quota][..], Some(12_000), "rate_limit"),
+        (&[Quota], None, "rate_limit"),
+        (&[Transient], None, "transient"),
+        (&[Authentication, Configuration], None, "permanent"),
+        (&[Authentication, Transient], None, "transient"),
+        (&[InvalidResponse, Configuration], None, "transient"),
+        (&[Configuration, Quota, Transient], Some(9000), "rate_limit"),
+        (&[], None, "transient"),
+    ] {
+        let attempts = classes
+            .iter()
+            .map(|&class| providers::TierAttempt {
+                tier_id: "tier".into(),
+                role_tier: RoleTier::Balanced,
+                model_id: "model".into(),
+                succeeded: false,
+                error_class: Some(class),
+                retry_after_ms: if class == Quota { delay } else { None },
+                detail: None,
+            })
+            .collect();
+        let err = translation_failure(&TranslationError::Exhausted {
+            remaining: 429,
+            attempts,
+        });
+        assert_eq!(err.kind_str(), kind);
+        assert_eq!(err.retry_after_ms(), delay);
     }
 }
 
@@ -436,12 +723,7 @@ impl MediaWorkerExecutor {
         let src_path = self.verify_artifact(src_key, ctx.task.payload.get("source_artifacts"))?;
         let start_ms = ctx.task.payload["start_ms"].as_u64().unwrap_or(0);
         let end_ms = ctx.task.payload["end_ms"].as_u64().unwrap_or(0);
-        if end_ms <= start_ms {
-            return Err(WorkerExecError::Permanent {
-                code: "bad_interval",
-                msg: "end_ms must exceed start_ms".into(),
-            });
-        }
+        let exact_bytes = pcm_interval_bytes(start_ms, end_ms)?;
         let ffprobe = self.cfg.ffprobe_bin.clone();
         let src_c = src_path.clone();
         let probe = tokio::task::spawn_blocking(move || probe_media_sync(&ffprobe, &src_c))
@@ -479,8 +761,7 @@ impl MediaWorkerExecutor {
             code: "wav_read_failed",
             msg: e.to_string(),
         })?;
-        let pcm = extract_pcm16_data(&raw_wav)?;
-        let exact_bytes = ((end_ms - start_ms) as usize) * 32;
+        let pcm = super::extract_raw_pcm16_data(&raw_wav)?;
         let mut norm_pcm = Vec::with_capacity(exact_bytes);
         if pcm.len() >= exact_bytes {
             norm_pcm.extend_from_slice(&pcm[..exact_bytes]);
@@ -546,28 +827,19 @@ impl MediaWorkerExecutor {
                         .send(),
                 )
                 .await?
-                .map_err(|e| WorkerExecError::Transient {
+                .map_err(|_| WorkerExecError::Transient {
                     code: "stt_http_error",
-                    msg: e.to_string(),
+                    msg: "STT HTTP request failed".into(),
                 })?;
-            if resp.status().as_u16() == 429 {
-                let text = resp.text().await.unwrap_or_default();
-                return Err(WorkerExecError::RateLimit {
-                    code: "stt_rate_limited",
-                    msg: format!("STT HTTP 429: {text}"),
-                });
-            }
             if !resp.status().is_success() {
-                let status = resp.status().as_u16();
-                let text = resp.text().await.unwrap_or_default();
-                return Err(WorkerExecError::Transient {
-                    code: "stt_http_status",
-                    msg: format!("STT HTTP {status}: {text}"),
-                });
+                return Err(stt_http_failure(
+                    resp.status().as_u16(),
+                    providers::http_rate_limit(&resp, "STT "),
+                ));
             }
-            let body: Value = resp.json().await.map_err(|e| WorkerExecError::Transient {
+            let body: Value = resp.json().await.map_err(|_| WorkerExecError::Transient {
                 code: "stt_invalid_json",
-                msg: e.to_string(),
+                msg: "Failed to read STT JSON response".into(),
             })?;
             if body.get("segments").is_some() {
                 let mut segments: Vec<Segment> = serde_json::from_value(body["segments"].clone())
@@ -666,10 +938,6 @@ impl MediaWorkerExecutor {
             }
         })?;
         let tier_cfgs = build_translate_tier_cfgs(&self.cfg, runtime_config.as_ref())?;
-        TierRouter::new(tier_cfgs.clone()).map_err(|e| WorkerExecError::Permanent {
-            code: "translate_tier_invalid",
-            msg: e.to_string(),
-        })?;
         let inputs: Vec<TranslateSegmentInput> = segs
             .iter()
             .enumerate()
@@ -709,25 +977,16 @@ impl MediaWorkerExecutor {
             context_after,
             segments: inputs.clone(),
         };
+        let keys = translate_cache_keys(&base_req, &tier_cfgs);
+        let mut task_router =
+            TierRouter::new(tier_cfgs).map_err(|e| WorkerExecError::Permanent {
+                code: "translate_tier_invalid",
+                msg: e.to_string(),
+            })?;
         let client = OpenAiTranslateClient::new();
-        let classify = |msg: String| {
-            let low = msg.to_ascii_lowercase();
-            if low.contains("429") || low.contains("rate limit") || low.contains("quota") {
-                WorkerExecError::RateLimit {
-                    code: "translate_rate_limited",
-                    msg,
-                }
-            } else {
-                WorkerExecError::Transient {
-                    code: "translate_failed",
-                    msg,
-                }
-            }
-        };
         // Long chunks (e.g. 5-minute / 80+ segments) exceed a single provider call's
         // latency budget; translate in bounded batches and merge by original index.
         // Accepted batches are cached per job/chunk/language so retries only redo missing IDs.
-        const TRANSLATE_BATCH_SEGMENTS: usize = 12;
         const TRANSLATE_BATCH_ATTEMPTS: usize = 3;
         let chunk_index = ctx.task.chunk_index.unwrap_or(0);
         let cache_path = translate_cache_path(
@@ -737,12 +996,7 @@ impl MediaWorkerExecutor {
             &ctx.task.language,
         );
         let mut resolved: HashMap<usize, (String, String)> =
-            load_translate_cache(&cache_path, &inputs, &base_req, &self.cfg.translate_model);
-        let mut task_router =
-            TierRouter::new(tier_cfgs.clone()).map_err(|e| WorkerExecError::Permanent {
-                code: "translate_tier_invalid",
-                msg: e.to_string(),
-            })?;
+            load_translate_cache(&cache_path, &inputs, &base_req, &keys);
         for batch in inputs.chunks(TRANSLATE_BATCH_SEGMENTS) {
             let missing: Vec<TranslateSegmentInput> = batch
                 .iter()
@@ -752,18 +1006,8 @@ impl MediaWorkerExecutor {
             if missing.is_empty() {
                 continue;
             }
-            let mut batch_res = None;
-            let mut last_err = String::new();
-            for attempt in 0..TRANSLATE_BATCH_ATTEMPTS {
-                if attempt > 0 {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    task_router = TierRouter::new(tier_cfgs.clone()).map_err(|e| {
-                        WorkerExecError::Permanent {
-                            code: "translate_tier_invalid",
-                            msg: e.to_string(),
-                        }
-                    })?;
-                }
+            let mut attempt = 0;
+            let res = loop {
                 let mut req = base_req.clone();
                 req.segments = missing.clone();
                 match ctx
@@ -773,18 +1017,35 @@ impl MediaWorkerExecutor {
                     )
                     .await?
                 {
-                    Ok(res) => {
-                        batch_res = Some(res);
-                        break;
+                    Ok(res) => break res,
+                    Err(e) => {
+                        attempt += 1;
+                        let failure = translation_failure(&e);
+                        if !matches!(failure, WorkerExecError::Transient { .. })
+                            || attempt == TRANSLATE_BATCH_ATTEMPTS
+                        {
+                            // Apply prior batches' quotas only when abandoning this router.
+                            let (active, retry_after_ms) = task_router.reschedule_quota();
+                            if active || e.is_quota() {
+                                return Err(WorkerExecError::RateLimit {
+                                    code: "translate_rate_limited",
+                                    msg: e.to_string(),
+                                    retry_after_ms,
+                                });
+                            }
+                            return Err(failure);
+                        }
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        if let TranslationError::Exhausted { attempts, .. } = &e {
+                            task_router.retry_transient_attempts(attempts);
+                        }
                     }
-                    Err(e) => last_err = e.to_string(),
                 }
-            }
-            let res = batch_res.ok_or_else(|| classify(last_err))?;
+            };
             for seg in res.segments {
                 resolved.insert(seg.index, (seg.translated_text, seg.tier_id));
             }
-            save_translate_cache(&cache_path, &self.cfg.translate_model, &inputs, &resolved);
+            save_translate_cache(&cache_path, &keys, &inputs, &resolved);
         }
         let mut out_segs: Vec<Segment> = Vec::with_capacity(inputs.len());
         for input in &inputs {
@@ -815,20 +1076,19 @@ impl MediaWorkerExecutor {
         if tr["kind"].as_str() == Some("no_speech") {
             return Ok(json!({ "kind": "no_speech" }));
         }
-        let segs: Vec<Segment> = serde_json::from_value(tr["segments"].clone()).map_err(|e| {
-            WorkerExecError::Permanent {
-                code: "missing_translated",
-                msg: e.to_string(),
-            }
-        })?;
+        let missing = || WorkerExecError::Permanent {
+            code: "missing_translated",
+            msg: "TTS requires valid translated segments with text".into(),
+        };
+        let segs: Vec<Segment> =
+            serde_json::from_value(tr["segments"].clone()).map_err(|_| missing())?;
+        if segs.iter().all(|seg| seg.text.trim().is_empty()) {
+            return Err(missing());
+        }
         let lo = ctx.task.payload["start_ms"].as_u64().unwrap_or(0);
         let hi = ctx.task.payload["end_ms"].as_u64().unwrap_or(0);
-        if hi <= lo {
-            return Err(WorkerExecError::Permanent {
-                code: "bad_interval",
-                msg: "invalid tts interval".into(),
-            });
-        }
+        let output_bytes = pcm_interval_bytes(lo, hi)?;
+        validate_tts_cues(lo, hi, &segs)?;
         let tts_url = rt_tts
             .base_url
             .clone()
@@ -845,7 +1105,11 @@ impl MediaWorkerExecutor {
             ctx.task.payload["voice_id"].as_str(),
             &self.cfg,
             &rt_tts,
-        );
+        )
+        .ok_or_else(|| WorkerExecError::Permanent {
+            code: "tts_voice_unavailable",
+            msg: format!("no enabled compatible voice for {language}"),
+        })?;
         let secret_env = rt_tts
             .secret_env
             .clone()
@@ -862,9 +1126,9 @@ impl MediaWorkerExecutor {
             enabled: true,
             allow_loopback: self.cfg.allow_loopback_providers,
         };
-        tier.validate().map_err(|e| WorkerExecError::Permanent {
+        tier.validate().map_err(|_| WorkerExecError::Permanent {
             code: "tts_tier_invalid",
-            msg: e.to_string(),
+            msg: "Check TTS endpoint, voice and provider settings".into(),
         })?;
         let items: Vec<TtsBatchItem> = segs
             .iter()
@@ -881,7 +1145,7 @@ impl MediaWorkerExecutor {
         let synths = ctx
             .run_with_heartbeat(
                 Duration::from_secs(5),
-                synthesize_batch_cached_with_ffmpeg(
+                synthesize_batch_cached_with_ffmpeg_typed(
                     &client,
                     &tier,
                     &items,
@@ -890,20 +1154,7 @@ impl MediaWorkerExecutor {
                 ),
             )
             .await?
-            .map_err(|msg| {
-                let low = msg.to_ascii_lowercase();
-                if low.contains("429") || low.contains("rate limit") {
-                    WorkerExecError::RateLimit {
-                        code: "tts_rate_limited",
-                        msg,
-                    }
-                } else {
-                    WorkerExecError::Transient {
-                        code: "tts_failed",
-                        msg,
-                    }
-                }
-            })?;
+            .map_err(tts_failure)?;
         let batch_keys: Vec<String> = synths
             .iter()
             .filter(|s| !s.wav_bytes.is_empty())
@@ -913,23 +1164,9 @@ impl MediaWorkerExecutor {
         drop(cache_guard);
 
         let (rel, final_path, staging) = self.prepare_attempt_output(out_rel)?;
-        let mut assembled_pcm: Vec<u8> = Vec::new();
-        let mut pos_ms = lo;
-
+        let mut assembled_pcm = vec![0u8; output_bytes];
         for (idx, (seg, syn)) in segs.iter().zip(synths.iter()).enumerate() {
-            if seg.start_ms < pos_ms || seg.end_ms > hi || seg.end_ms <= seg.start_ms {
-                return Err(WorkerExecError::Permanent {
-                    code: "bad_tts_timeline",
-                    msg: format!("cue {idx} timeline invalid"),
-                });
-            }
-            let gap_ms = seg.start_ms - pos_ms;
-            assembled_pcm.resize(assembled_pcm.len() + (gap_ms as usize) * 32, 0);
-
-            let window_ms = seg.end_ms - seg.start_ms;
             if syn.wav_bytes.is_empty() {
-                assembled_pcm.resize(assembled_pcm.len() + (window_ms as usize) * 32, 0);
-                pos_ms = seg.end_ms;
                 continue;
             }
 
@@ -941,7 +1178,7 @@ impl MediaWorkerExecutor {
             })?;
 
             let next_start = segs.get(idx + 1).map(|n| n.start_ms).unwrap_or(hi);
-            let available_ms = next_start.saturating_sub(seg.start_ms).max(window_ms);
+            let available_ms = next_start - seg.start_ms;
             let fit = compute_tts_fit(syn.duration_ms, available_ms, self.cfg.tts_fit_policy);
             let atempo = if fit.fits {
                 fit.atempo
@@ -984,14 +1221,13 @@ impl MediaWorkerExecutor {
                 msg: e.to_string(),
             })?;
             let pcm = extract_pcm16_data(&fitted_bytes)?;
-            let max_bytes = (available_ms as usize) * 32;
-            let take = pcm.len().min(max_bytes);
-            assembled_pcm.extend_from_slice(&pcm[..take]);
-            let remainder_to_ms = (32 - (take % 32)) % 32;
-            assembled_pcm.resize(assembled_pcm.len() + remainder_to_ms, 0);
-            pos_ms = seg.start_ms + ((take + remainder_to_ms) as u64 / 32);
+            // Validated offsets fit within the checked output interval.
+            let start = (seg.start_ms - lo) as usize * PCM_BYTES_PER_MS;
+            let end = (next_start - lo) as usize * PCM_BYTES_PER_MS;
+            let slot = &mut assembled_pcm[start..end];
+            let take = pcm.len().min(slot.len());
+            slot[..take].copy_from_slice(&pcm[..take]);
         }
-        assembled_pcm.resize(((hi - lo) as usize) * 32, 0);
         let pending = staging.join("output.wav");
         write_pcm16_wav(&pending, 16_000, 1, &assembled_pcm)?;
         let size_bytes = Self::finalize_file(ctx, &pending, &final_path, &staging)?;
@@ -1050,17 +1286,62 @@ mod translate_cache_tests {
         };
         let mut resolved = HashMap::new();
         resolved.insert(0, ("Xin chào".to_string(), "tier1".to_string()));
-        save_translate_cache(&path, "model-a", &inputs, &resolved);
+        let mut cfg = MediaWorkerConfig::new(PathBuf::from("."), PathBuf::from("."));
+        cfg.translate_url = Some("https://example.invalid".into());
+        let mut tiers = build_translate_tier_cfgs(&cfg, None).unwrap();
+        let keys = translate_cache_keys(&req, &tiers);
+        save_translate_cache(&path, &keys, &inputs, &resolved);
 
-        let loaded = load_translate_cache(&path, &inputs, &req, "model-a");
+        let loaded = load_translate_cache(&path, &inputs, &req, &keys);
         assert_eq!(loaded.get(&0).map(|v| v.0.as_str()), Some("Xin chào"));
-        assert!(load_translate_cache(&path, &inputs, &req, "model-b").is_empty());
+        let mut other = req.clone();
+        other.context_before.push("before".into());
+        assert!(load_translate_cache(
+            &path,
+            &inputs,
+            &other,
+            &translate_cache_keys(&other, &tiers)
+        )
+        .is_empty());
+        for change in 0..6 {
+            let mut changed = req.clone();
+            match change {
+                0 => changed.source_language.push('x'),
+                1 => changed.target_language.push('x'),
+                2 => changed.context_after.push("after".into()),
+                3 => changed.context_title = Some("title".into()),
+                4 => {
+                    changed.glossary.insert("a".into(), "b".into());
+                }
+                _ => changed.tts_normalize = !changed.tts_normalize,
+            }
+            assert_ne!(keys, translate_cache_keys(&changed, &tiers));
+        }
+        let mut longer = req.clone();
+        longer.segments = (0..=TRANSLATE_BATCH_SEGMENTS)
+            .map(|index| TranslateSegmentInput {
+                index,
+                ..inputs[0].clone()
+            })
+            .collect();
+        let original = translate_cache_keys(&longer, &tiers);
+        longer.segments[1].text.push('!');
+        let edited = translate_cache_keys(&longer, &tiers);
+        assert_ne!(original[&0], edited[&0]);
+        assert_eq!(
+            original[&TRANSLATE_BATCH_SEGMENTS],
+            edited[&TRANSLATE_BATCH_SEGMENTS]
+        );
+        tiers[0].timeout_ms += 1;
+        assert_eq!(keys, translate_cache_keys(&req, &tiers));
+        tiers[0].model_id.push('b');
+        assert_ne!(keys, translate_cache_keys(&req, &tiers));
 
         let changed = vec![TranslateSegmentInput {
             text: "再见".into(),
             ..inputs[0].clone()
         }];
-        assert!(load_translate_cache(&path, &changed, &req, "model-a").is_empty());
+        assert!(load_translate_cache(&path, &changed, &req, &keys).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 }
@@ -1178,16 +1459,22 @@ mod runtime_config_tests {
                 {"voice_id": "cfg-voice", "language": "multi", "enabled": true}
             ]
         })));
-        assert_eq!(select_voice("vi", Some(" payload "), &cfg, &rt), "payload");
-        assert_eq!(select_voice("vi", Some("auto"), &cfg, &rt), "rt-vi");
+        assert_eq!(
+            select_voice("vi", Some(" payload "), &cfg, &rt).unwrap(),
+            "payload"
+        );
+        assert_eq!(
+            select_voice("vi", Some("auto"), &cfg, &rt).unwrap(),
+            "rt-vi"
+        );
         // Non-vi language with static map entry suppresses the runtime default for that language.
-        assert_eq!(select_voice("th", None, &cfg, &rt), "cfg-th");
+        assert_eq!(select_voice("th", None, &cfg, &rt).unwrap(), "cfg-th");
 
         let mut cfg_no_map = cfg.clone();
         cfg_no_map.tts_voice_map.clear();
         let rt_default = RuntimeTts::from_value(Some(&json!({"default_voice": "rt-default"})));
         assert_eq!(
-            select_voice("vi", None, &cfg_no_map, &rt_default),
+            select_voice("vi", None, &cfg_no_map, &rt_default).unwrap(),
             "rt-default"
         );
 
@@ -1196,7 +1483,7 @@ mod runtime_config_tests {
             "voices": [{"voice_id": "registry-vi", "language": "vi-VN", "enabled": true}]
         })));
         assert_eq!(
-            select_voice("vi", None, &cfg_no_map, &rt_registry),
+            select_voice("vi", None, &cfg_no_map, &rt_registry).unwrap(),
             "registry-vi"
         );
     }
@@ -1214,7 +1501,7 @@ mod runtime_config_tests {
             ]
         })));
         assert_eq!(
-            select_voice("vi", Some("bad-disabled"), &cfg, &rt),
+            select_voice("vi", Some("bad-disabled"), &cfg, &rt).unwrap(),
             "good-vi"
         );
 
@@ -1224,11 +1511,11 @@ mod runtime_config_tests {
             "voices": [{"voice_id": "other-vi", "language": "vi", "enabled": true}]
         })));
         assert_eq!(
-            select_voice("vi", None, &cfg, &rt_legacy),
+            select_voice("vi", None, &cfg, &rt_legacy).unwrap(),
             "piper:ngochuyennew"
         );
 
-        // All candidates rejected: deterministic registry-language fallback instead of failure.
+        // Disabled voices must never be resurrected by a fallback.
         let mut cfg_disabled = test_cfg();
         cfg_disabled.tts_voice = "disabled-voice".into();
         let rt_disabled = RuntimeTts::from_value(Some(&json!({
@@ -1239,9 +1526,37 @@ mod runtime_config_tests {
                 {"voice_id": "th-only", "language": "th", "enabled": true}
             ]
         })));
+        assert_eq!(select_voice("vi", None, &cfg_disabled, &rt_disabled), None);
+    }
+
+    #[test]
+    fn regional_voice_and_remote_aliases() {
+        let mut cfg = test_cfg();
+        cfg.tts_voice = "vi_VN-ngoc_huyen-medium".into();
+        let rt = RuntimeTts::from_value(Some(&json!({
+            "default_voice": "piper:ngochuyennew",
+            "voices": [
+                {"voice_id":"us", "language":"en-US"},
+                {"voice_id":"any", "language":"multi"},
+                {"voice_id":"generic", "language":"en"},
+                {"voice_id":"off", "language":"en-GB", "enabled":false},
+                {"voice_id":"uk", "language":"en-GB"}
+            ]
+        })));
+        for id in ["us", "remote:1:off", "auto"] {
+            assert_eq!(
+                select_voice("en_GB", Some(id), &cfg, &rt).as_deref(),
+                Some("uk")
+            );
+        }
         assert_eq!(
-            select_voice("vi", None, &cfg_disabled, &rt_disabled),
-            "vi-match"
+            select_voice("en", Some("us"), &cfg, &rt).as_deref(),
+            Some("us")
         );
+        assert_eq!(
+            select_voice("en", Some("remote:1:custom"), &cfg, &rt).as_deref(),
+            Some("remote:1:custom")
+        );
+        assert_eq!(select_voice("th", None, &cfg, &RuntimeTts::default()), None);
     }
 }

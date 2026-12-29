@@ -461,9 +461,11 @@ fn t08_t09_t10_t15_render_three_modes_stream_copy_fallback_and_thumbnail() {
 #[test]
 fn worker_error_kinds_and_ai_cli_defaults() {
     let rl = media::WorkerExecError::RateLimit {
+        retry_after_ms: None,
         code: "stt_rate_limited",
         msg: "429".into(),
     };
+    assert_eq!(rl.retry_after_ms(), None);
     assert_eq!(rl.kind_str(), "rate_limit");
     assert_eq!(rl.code_str(), "stt_rate_limited");
     let oom = media::WorkerExecError::GpuOom {

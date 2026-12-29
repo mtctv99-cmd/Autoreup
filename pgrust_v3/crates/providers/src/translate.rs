@@ -63,6 +63,24 @@ pub enum TranslationError {
     },
 }
 
+impl TranslationError {
+    /// A quota without a valid header still requires scheduler backoff.
+    pub fn is_quota(&self) -> bool {
+        matches!(self, Self::Exhausted { attempts, .. } if attempts.iter().any(|a| a.error_class == Some(ProviderErrorClass::Quota)))
+    }
+
+    pub fn retry_after_ms(&self) -> Option<u64> {
+        let Self::Exhausted { attempts, .. } = self else {
+            return None;
+        };
+        attempts
+            .iter()
+            .filter(|a| a.error_class == Some(ProviderErrorClass::Quota))
+            .filter_map(|a| a.retry_after_ms)
+            .max()
+    }
+}
+
 fn contains_cjk(s: &str) -> bool {
     s.chars().any(|c| {
         ('\u{4E00}'..='\u{9FFF}').contains(&c)
@@ -73,17 +91,16 @@ fn contains_cjk(s: &str) -> bool {
 
 fn target_has_script(target_lang: &str, s: &str) -> bool {
     match target_lang {
-        "vi" | "en" | "id" | "ms" => s.chars().any(|c| {
-            c.is_ascii_alphabetic()
-                || ('\u{00C0}'..='\u{1EF9}').contains(&c)
-        }),
+        "vi" | "en" | "id" | "ms" => s
+            .chars()
+            .any(|c| c.is_ascii_alphabetic() || ('\u{00C0}'..='\u{1EF9}').contains(&c)),
         "th" => s.chars().any(|c| ('\u{0E00}'..='\u{0E7F}').contains(&c)),
         "lo" => s.chars().any(|c| ('\u{0E80}'..='\u{0EFF}').contains(&c)),
         "km" => s.chars().any(|c| ('\u{1780}'..='\u{17FF}').contains(&c)),
         "hi" => s.chars().any(|c| ('\u{0900}'..='\u{097F}').contains(&c)),
-        "ja" => s.chars().any(|c| {
-            ('\u{3040}'..='\u{30FF}').contains(&c) || contains_cjk(s)
-        }),
+        "ja" => s
+            .chars()
+            .any(|c| ('\u{3040}'..='\u{30FF}').contains(&c) || contains_cjk(s)),
         "ko" => s.chars().any(|c| {
             ('\u{AC00}'..='\u{D7AF}').contains(&c) || ('\u{1100}'..='\u{11FF}').contains(&c)
         }),
@@ -344,6 +361,18 @@ impl OpenAiTranslateClient {
         req: &TranslateBatchRequest,
         repair_feedback: Option<&str>,
     ) -> Result<HashMap<usize, String>, (ProviderErrorClass, String)> {
+        self.call_tier_typed(tier, segments, req, repair_feedback)
+            .await
+            .map_err(|e| (e.class, e.message))
+    }
+
+    async fn call_tier_typed(
+        &self,
+        tier: &TierConfig,
+        segments: &[TranslateSegmentInput],
+        req: &TranslateBatchRequest,
+        repair_feedback: Option<&str>,
+    ) -> Result<HashMap<usize, String>, crate::ProviderFailure> {
         let base = tier.base_url.trim_end_matches('/');
         let url = if base.ends_with("/chat/completions") {
             base.to_string()
@@ -421,13 +450,15 @@ impl OpenAiTranslateClient {
             .await
             .map_err(|e| (ProviderErrorClass::Transient, e.to_string()))?;
         let status = resp.status().as_u16();
+        if let Some(error) = crate::ProviderFailure::rate_limit(&resp, "") {
+            return Err(error);
+        }
         let text = resp
             .text()
             .await
             .map_err(|e| (ProviderErrorClass::Transient, e.to_string()))?;
         if status >= 400 {
             let class = match status {
-                402 | 429 => ProviderErrorClass::Quota,
                 401 | 403 => ProviderErrorClass::Authentication,
                 400 | 404 | 422 => ProviderErrorClass::Configuration,
                 _ => ProviderErrorClass::Transient,
@@ -438,7 +469,8 @@ impl OpenAiTranslateClient {
                     "HTTP {status}: {}",
                     text.chars().take(300).collect::<String>()
                 ),
-            ));
+            )
+                .into());
         }
 
         let root: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
@@ -543,7 +575,7 @@ pub async fn translate_batch_with_repair(
                 break;
             }
             match client
-                .call_tier(&tier, &still_missing, req, repair_feedback.as_deref())
+                .call_tier_typed(&tier, &still_missing, req, repair_feedback.as_deref())
                 .await
             {
                 Ok(map) => {
@@ -594,6 +626,7 @@ pub async fn translate_batch_with_repair(
                         } else {
                             Some(ProviderErrorClass::InvalidResponse)
                         },
+                        retry_after_ms: None,
                         detail: if rejections.is_empty() {
                             None
                         } else {
@@ -601,14 +634,19 @@ pub async fn translate_batch_with_repair(
                         },
                     });
                 }
-                Err((class, detail)) => {
-                    router.mark_cooldown(&tier.tier_id, class);
+                Err(crate::ProviderFailure {
+                    class,
+                    message: detail,
+                    retry_after_ms,
+                }) => {
+                    router.mark_failure(&tier.tier_id, class, retry_after_ms);
                     attempts.push(TierAttempt {
                         tier_id: tier.tier_id.clone(),
                         role_tier: tier.role_tier,
                         model_id: tier.model_id.clone(),
                         succeeded: false,
                         error_class: Some(class),
+                        retry_after_ms,
                         detail: Some(router.redact_error(&detail)),
                     });
                 }
@@ -649,6 +687,110 @@ pub async fn translate_batch_with_repair(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn quota_allows_failover_and_reports_longest_hint() {
+        use axum::{http::StatusCode, routing::post, Json, Router};
+        use serde_json::json;
+        let app = Router::new()
+            .route(
+                "/slow/chat/completions",
+                post(|| async { (StatusCode::TOO_MANY_REQUESTS, [("retry-after", "19")]) }),
+            )
+            .route(
+                "/fast/chat/completions",
+                post(|| async { (StatusCode::PAYMENT_REQUIRED, [("retry-after", "3.5")]) }),
+            )
+            .route(
+                "/none/chat/completions",
+                post(|| async { StatusCode::TOO_MANY_REQUESTS }),
+            )
+            .route(
+                "/busy/chat/completions",
+                post(|| async { (StatusCode::SERVICE_UNAVAILABLE, [("retry-after", "17")]) }),
+            )
+            .route(
+                "/offline/chat/completions",
+                post(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+            )
+            .route(
+                "/bad/chat/completions",
+                post(|| async { StatusCode::BAD_GATEWAY }),
+            )
+            .route(
+                "/ok/chat/completions",
+                post(|| async {
+                    let content = json!({"translations":[{"index":0,"translated":"Hello there"}]})
+                        .to_string();
+                    Json(json!({"choices":[{"message":{"content":content}}]}))
+                }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let tier = |id: &str| TierConfig {
+            tier_id: id.into(),
+            role_tier: if id == "slow" {
+                RoleTier::Balanced
+            } else {
+                RoleTier::Economical
+            },
+            base_url: format!("http://{addr}/{id}"),
+            model_id: "mock".into(),
+            secret_env: String::new(),
+            inline_secret: None,
+            timeout_ms: 3000,
+            priority: 1,
+            enabled: true,
+            allow_loopback: true,
+        };
+        let client = OpenAiTranslateClient {
+            http: reqwest::Client::builder().no_proxy().build().unwrap(),
+        };
+        let req = TranslateBatchRequest {
+            source_language: "fr".into(),
+            target_language: "en".into(),
+            requested_tier: RoleTier::Balanced,
+            allow_failover: true,
+            tts_normalize: false,
+            check_negation: false,
+            context_title: None,
+            glossary: BTreeMap::new(),
+            context_before: vec![],
+            context_after: vec![],
+            segments: vec![TranslateSegmentInput {
+                index: 0,
+                start_ms: 0,
+                end_ms: 1000,
+                text: "Bonjour".into(),
+            }],
+        };
+        let mut router = TierRouter::new(vec![tier("slow"), tier("ok")]).unwrap();
+        let out = translate_batch_with_repair(&client, &mut router, &req, 0)
+            .await
+            .unwrap();
+        assert_eq!(out.attempts[0].retry_after_ms, Some(19000));
+        assert_eq!(out.segments[0].tier_id, "ok");
+        for (ids, quota, wait) in [
+            (vec!["slow", "fast", "none", "bad"], true, Some(19000)),
+            (vec!["none"], true, None),
+            (vec!["bad"], false, None),
+            (vec!["busy"], true, Some(17000)),
+            (vec!["offline"], false, None),
+        ] {
+            let mut router = TierRouter::new(ids.into_iter().map(tier).collect()).unwrap();
+            let err = translate_batch_with_repair(&client, &mut router, &req, 2)
+                .await
+                .unwrap_err();
+            if !quota {
+                assert!(matches!(&err, TranslationError::Exhausted { attempts, .. }
+                    if attempts[0].error_class == Some(ProviderErrorClass::Transient)));
+            }
+            assert_eq!(err.is_quota(), quota);
+            assert_eq!(err.retry_after_ms(), wait);
+        }
+        server.abort();
+    }
 
     #[test]
     fn parses_fenced_and_truncated_translation_payloads() {

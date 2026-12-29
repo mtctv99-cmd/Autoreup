@@ -14,12 +14,12 @@ import threading
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from verify_pgrust_recovery import (control_plane, init, media_worker, request, require,
+from verify_pgrust_recovery import (MEDIA_STAGES, TWO_LANE_TASKS, control_plane, init,
+                                    media_worker, request, require,
                                     require_ready, run, server, sql, verify, wait_for)
 from python_worker_sdk.client import ControlPlaneClient, LeaseConflictError
 from python_worker_sdk.models import WorkerConfig
 from python_worker_sdk.runner import WorkerRunner
-from python_worker_sdk.speech_media import SPEECH_STAGES
 
 
 def psql(engine, port):
@@ -85,7 +85,7 @@ def recovered(args, port, api, work, sources, receipt, lost):
     _, replay = request(api[0], "POST", "/internal/workers/commit", receipt["request"], token=api[3])
     require(replay == receipt["response"], "replay response differs after restart")
     sdk = client(api)
-    runner = WorkerRunner(client=sdk, config=WorkerConfig("db-resume", list(SPEECH_STAGES)),
+    runner = WorkerRunner(client=sdk, config=WorkerConfig("db-resume", list(MEDIA_STAGES)),
                           handler=media_worker(work, sources))
 
     def finish():
@@ -94,7 +94,7 @@ def recovered(args, port, api, work, sources, receipt, lost):
         row, = rows
         return row if row["thumbnail_state"] == "done" and row["status"] == "ready_local" else None
 
-    require_ready(wait_for(finish, "job after database crash", 60), 12)
+    require_ready(wait_for(finish, "job after database crash", 60), TWO_LANE_TASKS)
     try:
         sdk.commit(task_id=lost.task_id, lease_id=lost.lease_id, fencing_token=lost.fencing_token)
     except LeaseConflictError:
@@ -109,19 +109,19 @@ def recovered(args, port, api, work, sources, receipt, lost):
 
 
 def soak(api, work, sources):
-    expected = {"db_crash": 12}
+    expected = {"db_crash": TWO_LANE_TASKS}
     expected_finals = 2
     queue = [(f"load_{i:02}", 1 + i % 3, ["vi"] if i % 2 else ["vi", "en"]) for i in range(60)]
     for job, chunks, lanes in queue:
         intake(api, job, chunks, lanes)
-        expected[job] = 2 + 2 * chunks + len(lanes) * (chunks + 1)
+        expected[job] = 4 + 2 * chunks + len(lanes) * (chunks + 1)
         expected_finals += len(lanes)
     stop = threading.Event()
     start = time.monotonic()
     rss_peak = 0
 
     def loop(i):
-        runner = WorkerRunner(client=client(api), config=WorkerConfig(f"soak-{i}", list(SPEECH_STAGES)),
+        runner = WorkerRunner(client=client(api), config=WorkerConfig(f"soak-{i}", list(MEDIA_STAGES)),
                               handler=media_worker(work, sources))
         while not stop.is_set():
             if not runner.run_once():
@@ -152,7 +152,7 @@ def soak(api, work, sources):
         finally:
             stop.set()
     elapsed = time.monotonic() - start
-    print(f"Queue drained: 60 added jobs, {sum(expected.values()) - 12} added tasks, 6 workers, "
+    print(f"Queue drained: 60 added jobs, {sum(expected.values()) - TWO_LANE_TASKS} added tasks, 6 workers, "
           f"{elapsed:.2f}s, sampled postgres RSS sum={rss_peak / 1024:.1f} MiB (shared pages may overlap)", flush=True)
     return expected, expected_finals
 
@@ -170,7 +170,8 @@ def verify_queue(engine, port, work, expected, finals):
     stages = dict(row.split("|") for row in sql(engine, port,
         "SELECT stage, count(*) FROM v_current_artifacts GROUP BY stage").splitlines())
     require(int(stages["final_concat"]) == finals and int(stages["thumbnail"]) == len(expected), "output coverage")
-    require(len(manifest) == total - int(stages["audio_chunk"]) and not verify(work, manifest), "artifact mismatch")
+    inline = 2 * len(expected) + int(stages["audio_chunk"])  # metadata, watermark and one STT per chunk
+    require(len(manifest) == total - inline and not verify(work, manifest), "artifact mismatch")
     outputs = sql(engine, port, "SELECT storage_key FROM v_current_artifacts WHERE stage='final_concat'").splitlines()
     with ThreadPoolExecutor(max_workers=4) as threads:
         list(threads.map(lambda path: run(["ffmpeg", "-v", "error", "-xerror", "-threads", "1", "-i",

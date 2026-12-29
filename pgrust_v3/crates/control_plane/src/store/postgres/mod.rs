@@ -13,6 +13,9 @@ mod reaper;
 mod rollback;
 mod runtime_config;
 mod series;
+mod series_archive_io;
+mod series_repair;
+mod maintenance;
 mod scheduler;
 pub mod sql;
 
@@ -298,6 +301,12 @@ impl PgStore {
 
 #[async_trait]
 impl ControlPlaneStore for PgStore {
+    async fn maintenance_review(&self) -> Result<serde_json::Value, StoreError> {
+        self.maintenance_review_pg().await
+    }
+    async fn maintenance_retry(&self, id: i64, revision: &str, delay: i64) -> Result<serde_json::Value, StoreError> {
+        self.maintenance_retry_pg(id, revision, delay).await
+    }
     async fn scheduler_status(&self, node: &str, profile: &str) -> Result<serde_json::Value, StoreError> {
         self.scheduler_status_pg(node,profile).await
     }
@@ -482,6 +491,84 @@ impl ControlPlaneStore for PgStore {
     async fn list_jobs_progress(&self) -> Result<Vec<JobProgressView>, StoreError> {
         self.list_jobs_progress_pg().await
     }
+    async fn register_worker(
+        &self,
+        req: &ClaimRequest,
+        identity: Option<&crate::models::WorkerIdentity>,
+        admission: Option<&crate::models::WorkerAdmission>,
+    ) -> Result<(), StoreError> {
+        Self::validate_registration(req)?;
+        let snapshot = admission.map(|report| report.snapshot(req)).transpose()?;
+        let mut tx = self.pool.begin().await.map_err(map_err)?;
+        // Passive observations never attest to a reboot or modify resource ownership.
+        let boot = identity.map(|i| i.boot_id);
+        let worker = identity.map(|i| i.worker_boot_id);
+        let session = admission.and_then(|a| a.reporter_id);
+        let seq = admission.and_then(|a| a.report_seq);
+        if session.is_some_and(|v| v.is_nil() || worker.is_some() || seq.is_none())
+            || seq.is_some_and(|v| v <= 0 || worker.or(session).is_none()) {
+            return Err(StoreError::InvalidInput("invalid report sequence or session".into()));
+        }
+        if let Some(id) = identity {
+            Self::validate_inventory(&req.node_id, id)?;
+        }
+        Self::lock_node_boot(&mut tx, &req.node_id, false).await?;
+        let node_boot: Option<uuid::Uuid> = sqlx::query_scalar("SELECT boot_id FROM worker_nodes WHERE node_id=$1 FOR SHARE")
+            .bind(&req.node_id).fetch_optional(&mut *tx).await.map_err(map_err)?.flatten();
+        if node_boot.is_some() && boot.is_none() {
+            return Err(StoreError::Conflict("node requires boot identity".into()));
+        }
+        let stages = req.stages.iter().map(|s| s.as_str()).collect::<Vec<_>>();
+        sqlx::query("INSERT INTO worker_registry(worker_id,node_id,stages,report_boot,report_worker,reporter_id)
+            VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(worker_id) DO NOTHING")
+            .bind(&req.worker_id).bind(&req.node_id).bind(&stages).bind(boot).bind(worker).bind(session)
+            .execute(&mut *tx).await.map_err(map_err)?;
+        let row: Option<(bool,bool,bool,bool)> = sqlx::query_as("SELECT
+            report_boot IS DISTINCT FROM $3 OR report_worker IS DISTINCT FROM $4,
+            last_seen_at > clock_timestamp()-interval '90 seconds',
+            reporter_id IS DISTINCT FROM $5,
+            reporter_id IS NOT NULL AND admission_at IS NOT NULL
+                AND admission_at > clock_timestamp()-interval '90 seconds'
+            FROM worker_registry WHERE worker_id=$1 AND node_id=$2 FOR UPDATE")
+            .bind(&req.worker_id).bind(&req.node_id).bind(boot).bind(worker).bind(session)
+            .fetch_optional(&mut *tx).await.map_err(map_err)?;
+        let (different, recent, session_changed, session_fresh) = row.ok_or_else(|| StoreError::Conflict("worker registered elsewhere".into()))?;
+        let retired: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM retired_boot_ids WHERE node_id=$1
+            AND ((worker_id='' AND boot_id=$2) OR (worker_id=$3 AND boot_id=$4)))")
+            .bind(&req.node_id).bind(boot).bind(&req.worker_id).bind(worker)
+            .fetch_one(&mut *tx).await.map_err(map_err)?;
+        if retired {
+            return Err(StoreError::Conflict("retired node or worker boot".into()));
+        }
+        if different || session_changed {
+            let leased: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM stage_leases WHERE worker_id=$1 AND expires_at>clock_timestamp())")
+                .bind(&req.worker_id).fetch_one(&mut *tx).await.map_err(map_err)?;
+            if (different && recent) || (session_changed && session_fresh) || leased {
+                return Err(StoreError::Throttled("worker observation still active".into()));
+            }
+        }
+        if let (Some(key), Some(sequence)) = (worker.or(session), seq) {
+            let accepted = sqlx::query("INSERT INTO worker_report_sequences(worker_id,reporter_id,report_seq)
+                VALUES($1,$2,$3) ON CONFLICT(worker_id,reporter_id) DO UPDATE SET report_seq=EXCLUDED.report_seq
+                WHERE worker_report_sequences.report_seq < EXCLUDED.report_seq")
+                .bind(&req.worker_id).bind(key).bind(sequence)
+                .execute(&mut *tx).await.map_err(map_err)?.rows_affected();
+            if accepted == 0 {
+                return tx.rollback().await.map_err(map_err);
+            }
+        } else if let Some(key) = worker {
+            let ordered: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM worker_report_sequences WHERE worker_id=$1 AND reporter_id=$2)")
+                .bind(&req.worker_id).bind(key).fetch_one(&mut *tx).await.map_err(map_err)?;
+            if ordered { return tx.rollback().await.map_err(map_err); }
+        }
+        sqlx::query("UPDATE worker_registry SET stages=$2, admission=$3,
+            admission_at=CASE WHEN $3::jsonb IS NOT NULL THEN clock_timestamp() END,
+            last_seen_at=clock_timestamp(),report_boot=$4,report_worker=$5,reporter_id=$6 WHERE worker_id=$1")
+            .bind(&req.worker_id).bind(stages).bind(snapshot).bind(boot).bind(worker).bind(session)
+            .execute(&mut *tx).await.map_err(map_err)?;
+        tx.commit().await.map_err(map_err)
+    }
+
     async fn claim_tasks(&self, req: ClaimRequest) -> Result<Vec<ClaimedTask>, StoreError> {
         self.claim_tasks_pg(req, None).await
     }

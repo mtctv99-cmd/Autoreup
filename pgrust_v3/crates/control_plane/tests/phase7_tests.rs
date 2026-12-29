@@ -111,21 +111,20 @@ async fn t19_v2_api_compat_and_security_guards() {
     let v: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(v["data"]["job_id"], "v2_compat_job");
 
-    // UI AddJobPage remote video payload omits workflow_mode and sends download_type
+    // Explicit languages must not bypass channel validation on the empty memory store.
+    let mut remote = remote_job();
     let (st, raw) = call(
         &app,
         "POST",
         "/api/v2/jobs",
         Some(&operator),
-        Some(json!({
-            "job_id": "v2_ui_remote_job",
-            "source_url": "https://www.bilibili.com/video/BV1xx411c7mD",
-            "download_type": "video",
-            "languages": ["vi", "VI", "en"],
-            "target_channels": ["a554fc34"]
-        })),
+        Some(remote.clone()),
     )
     .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{raw}");
+    assert!(raw.contains("unknown channel: a554fc34"), "{raw}");
+    remote["target_channels"] = json!([]);
+    let (st, raw) = call(&app, "POST", "/api/v2/jobs", Some(&operator), Some(remote)).await;
     assert_eq!(st, StatusCode::CREATED, "{raw}");
     let v: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(v["data"]["job_id"], "v2_ui_remote_job");
@@ -202,19 +201,93 @@ async fn t19_v2_api_compat_and_security_guards() {
     assert!(metrics.contains("pgrust_jobs_by_status"));
 }
 
+async fn test_store(test_name: &str) -> Option<Arc<PgStore>> {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use std::str::FromStr;
+
+    let url = match std::env::var("PGRUST_TEST_DATABASE_URL") {
+        Ok(url) => url,
+        Err(std::env::VarError::NotPresent) => {
+            eprintln!("SKIP {test_name}: PGRUST_TEST_DATABASE_URL is unset");
+            return None;
+        }
+        Err(_) => panic!("PGRUST_TEST_DATABASE_URL must be valid Unicode"),
+    };
+    let options = PgConnectOptions::from_str(&url).expect("valid test DSN");
+    assert!(
+        options.get_host() == "127.0.0.1" && options.get_socket().is_none(),
+        "PG tests require a loopback DSN"
+    );
+    let admin = PgPoolOptions::new()
+        .connect_with(options.clone())
+        .await
+        .expect("connect test postgres");
+    let schema = format!("test_{}", uuid::Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+        .execute(&admin)
+        .await
+        .expect("create test schema");
+    admin.close().await;
+    let pool = PgPoolOptions::new()
+        .connect_with(options.options([("search_path", schema)]))
+        .await
+        .expect("connect test schema");
+    control_plane::store::postgres::migrations::run_migrations(&pool)
+        .await
+        .expect("migrate test schema");
+    Some(Arc::new(PgStore::from_pool(pool)))
+}
+
+fn remote_job() -> Value {
+    json!({
+        "job_id": "v2_ui_remote_job",
+        "source_url": "https://www.bilibili.com/video/BV1xx411c7mD",
+        "download_type": "video",
+        "languages": ["vi", "VI", "en"],
+        "target_channels": ["a554fc34"]
+    })
+}
+
 #[tokio::test]
-async fn t14_pg_sse_cursor_reconnect_streams_only_new_events() {
-    let Ok(url) = std::env::var("PGRUST_TEST_DATABASE_URL") else {
+async fn t19_pg_remote_job_accepts_registered_channel() {
+    let Some(store) = test_store("t19_pg_remote_job_accepts_registered_channel").await else {
         return;
     };
-    let store = Arc::new(PgStore::connect(&url).await.unwrap());
+    sqlx::query("INSERT INTO browser_profiles(profile_id, name, platform, config) VALUES ($1, $1, 'youtube', $2)")
+        .bind("a554fc34")
+        .bind(json!({"language":"vi"}))
+        .execute(store.pool()).await.expect("seed UI channel");
+    let operator = "11".repeat(32);
+    let worker = "22".repeat(32);
+    let app =
+        build_router(AppState::new(store).with_tokens(ApiTokens::new(&operator, &worker).unwrap()));
+    // UI AddJobPage remote video payload omits workflow_mode and sends download_type
+    let (st, raw) = call(
+        &app,
+        "POST",
+        "/api/v2/jobs",
+        Some(&operator),
+        Some(remote_job()),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{raw}");
+    let v: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(v["data"]["job_id"], "v2_ui_remote_job");
+}
+
+#[tokio::test]
+async fn t14_pg_sse_cursor_reconnect_streams_only_new_events() {
+    let Some(store) = test_store("t14_pg_sse_cursor_reconnect_streams_only_new_events").await
+    else {
+        return;
+    };
     let operator = "33".repeat(32);
     let worker = "44".repeat(32);
     let app = build_router(
         AppState::new(store.clone()).with_tokens(ApiTokens::new(&operator, &worker).unwrap()),
     );
     let job_id = format!("sse_{}", std::process::id());
-    let (st, _) = call(
+    let (st, raw) = call(
         &app,
         "POST",
         "/api/v2/jobs",
@@ -229,7 +302,7 @@ async fn t14_pg_sse_cursor_reconnect_streams_only_new_events() {
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(st, StatusCode::CREATED, "SSE job creation failed: {raw}");
 
     let claimed = store
         .claim_tasks(ClaimRequest {
@@ -266,7 +339,7 @@ async fn t14_pg_sse_cursor_reconnect_streams_only_new_events() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert!(sse_resumed.contains(": keepalive"));
+    assert_eq!(sse_resumed.trim(), ": keepalive");
 
     for ep in [
         format!("/api/v2/jobs/{job_id}"),

@@ -64,6 +64,45 @@ async fn seed_job(pool: &sqlx::PgPool, job_id: &str) {
     .unwrap();
 }
 
+// Keep both races inside T11 to avoid racing its own global flag changes.
+async fn assert_drain_wins(
+    pool: &sqlx::PgPool,
+    adapter: &AmbiguousThenConfirmedAdapter,
+    id: i64,
+    mut drain: sqlx::Transaction<'_, sqlx::Postgres>,
+) {
+    // Observe a real waiter before committing so late scheduling cannot mask a race.
+    let acknowledge = async move {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
+                 AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))",
+            )
+            .fetch_one(&mut *drain)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        drain.commit().await.unwrap();
+    };
+    let (state, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(execute_delivery_item(pool, adapter, id, "up1"), acknowledge)
+    })
+    .await
+    .expect("delivery did not serialize with drain");
+    assert_eq!(state.unwrap(), DeliveryState::Ready);
+    assert_eq!(adapter.submits.load(Ordering::SeqCst), 0);
+    let state: String = sqlx::query_scalar("SELECT state FROM delivery_items WHERE delivery_id=$1")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "ready");
+}
+
 #[tokio::test]
 async fn t11_unknown_reconciliation_prevents_duplicate_upload_and_series_unblocks() {
     let Some(pool) = test_pool().await else {
@@ -148,30 +187,31 @@ async fn t11_unknown_reconciliation_prevents_duplicate_upload_and_series_unblock
         execute_delivery_item(&pool, &dry, id, "up1").await.unwrap(),
         DeliveryState::Ready
     );
-    sqlx::query("UPDATE jobs SET draining=true WHERE job_id=$1")
+    let mut drain = pool.begin().await.unwrap();
+    sqlx::query("UPDATE jobs SET draining=true, admission_parked=true WHERE job_id=$1")
         .bind(&j1)
-        .execute(&pool)
+        .execute(&mut *drain)
         .await
         .unwrap();
-    assert_eq!(
-        execute_delivery_item(&pool, adapter.as_ref(), id, "up1")
-            .await
-            .unwrap(),
-        DeliveryState::Ready
-    );
+    assert_drain_wins(&pool, adapter.as_ref(), id, drain).await;
     sqlx::query("UPDATE jobs SET draining=false WHERE job_id=$1")
         .bind(&j1)
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO control_plane_flags(key,value) VALUES ('draining_all','true'::jsonb) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value").execute(&pool).await.unwrap();
-    assert_eq!(
-        execute_delivery_item(&pool, adapter.as_ref(), id, "up1")
-            .await
-            .unwrap(),
-        DeliveryState::Ready
-    );
-    assert_eq!(adapter.submits.load(Ordering::SeqCst), 0);
+    let mut drain = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(712190001::bigint)")
+        .execute(&mut *drain)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO control_plane_flags(key,value) VALUES ('draining_all','true'::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value",
+    )
+    .execute(&mut *drain)
+    .await
+    .unwrap();
+    assert_drain_wins(&pool, adapter.as_ref(), id, drain).await;
     sqlx::query("DELETE FROM control_plane_flags WHERE key='draining_all'")
         .execute(&pool)
         .await
@@ -217,6 +257,10 @@ async fn t11_unknown_reconciliation_prevents_duplicate_upload_and_series_unblock
     assert_eq!(adapter.submits.load(Ordering::SeqCst), 1);
     assert_eq!(adapter.reconciles.load(Ordering::SeqCst), 2);
 
+    sqlx::query("DELETE FROM control_plane_flags WHERE key='draining_all'")
+        .execute(&pool)
+        .await
+        .unwrap();
     let manifest = export_manifest_compat(&ep1);
     assert_eq!(manifest["authoritative"], false);
 }

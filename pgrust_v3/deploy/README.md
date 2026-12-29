@@ -1,14 +1,106 @@
-# AutoReup V2 0.1.42 on Linux x86-64
+# AutoReup V2 0.1.43 on Linux x86-64
 
 Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains six binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
 
+## Offline staging
+
+Extract into a separate empty staging directory outside the active installation. From its pgrust_v3 directory run only these file checks. Leave service units, running processes and databases untouched. Do not source environment files, run provision.sh, launch binaries or connect to any endpoint during staging.
+
+```sh
+(
+  set -eu
+  sh -n deploy/provision.sh
+  set -- migrations/*.sql
+  test "$#" -eq 22
+  for n in $(seq 1 22); do
+    set -- migrations/$(printf '%04d' "$n")_*.sql
+    test "$#" -eq 1 && test -s "$1" || exit 1
+  done
+  test -s migrations/0021_worker_admission.sql
+  test -s migrations/0022_series_archive_repair.sql
+)
+```
+
+## Target database maintenance only
+
+Use a dedicated database and unprivileged service users. Rehearse on an isolated copy first. For upgrades, drain workers, stop all application services and back up the database and artifacts together before changing the schema. Keep the database engine available. Use one migration operator. The controller checks for schema 22 at startup. Provisioning does not migrate the database.
+
+From the verified pgrust_v3 directory choose one client. For PostgreSQL 16 use `client=psql` and ensure pgcrypto is available for 0001. For vendored PgRust 0.4-beta use `client=./vendor/pgrust-0.4-beta-linux-x86_64/bin/psql`. On WSL set `ulimit -s 65536` before starting the PgRust engine. Set TARGET_HOST, TARGET_PORT, TARGET_USER and TARGET_DB explicitly for the approved target. Use a protected password file if needed. Set `mode=upgrade20` for schema 20, `mode=upgrade21` for schema 21 or `mode=clean` only for a newly created empty database. Check the target identity before proceeding.
+
+```sh
+target_sql() {
+  "${client:?}" -X -w -v ON_ERROR_STOP=1 -h "${TARGET_HOST:?}" -p "${TARGET_PORT:?}"     -U "${TARGET_USER:?}" -d "${TARGET_DB:?}" "$@"
+}
+target_sql -c 'SELECT current_database(), current_user, inet_server_addr(), inet_server_port()'
+```
+
+For upgrades, freeze all writers including Discovery and the controller. Use PostgreSQL 18 dump and restore tools for PgRust 0.4-beta. Set BACKUP to a new absolute directory outside ARTIFACT_ROOT on protected storage. Confirm the mount UUID and save the old binaries, configuration and original inputs separately. Set RESTORE_HOST, RESTORE_PORT, RESTORE_USER and RESTORE_DB to an independently verified empty rehearsal database in an isolated cluster. Never point restore at the active database.
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir "${BACKUP:?}"
+  pg_dump -w -h "$TARGET_HOST" -p "$TARGET_PORT" -U "$TARGET_USER" -d "$TARGET_DB" --format=custom -f "$BACKUP/db.dump"
+  cp -a "${ARTIFACT_ROOT:?}" "$BACKUP/artifacts"
+  pg_restore -w -h "${RESTORE_HOST:?}" -p "${RESTORE_PORT:?}" -U "${RESTORE_USER:?}" -d "${RESTORE_DB:?}" --exit-on-error --single-transaction "$BACKUP/db.dump"
+  restored_sql() { "$client" -X -w -v ON_ERROR_STOP=1 -h "$RESTORE_HOST" -p "$RESTORE_PORT" -U "$RESTORE_USER" -d "$RESTORE_DB" -At "$@"; }
+  original=$(target_sql -At -c 'SELECT version FROM v_pgrust_schema_version')
+  test "$(restored_sql -c 'SELECT version FROM v_pgrust_schema_version')" = "$original"
+  count=$(target_sql -At -c 'SELECT count(*) FROM v_current_artifacts')
+  restored_sql -c "SELECT json_build_object('path',storage_key,'size_bytes',size_bytes,'sha256',encode(sha256,'hex')) FROM v_current_artifacts" > "$BACKUP/current.jsonl"
+  if [ "$count" = 0 ]; then
+    test ! -s "$BACKUP/current.jsonl"
+  else
+    python3 scripts/verify_artifact_backup.py --root "$BACKUP/artifacts" --manifest "$BACKUP/current.jsonl" --expect-count "$count"
+  fi
+)
+```
+
+Use the matching source tree for the verifier and python_worker_sdk. Check job, task and receipt counts against the source. Verify other files including series archives separately. Stop on any failure. Rehearse the following steps on the restored copy first, then reconfirm the intended target and mode. Each file commits separately. Schema 20 requires 0021 then 0022. Schema 21 requires only 0022.
+
+```sh
+(
+  set -eu
+  version() { target_sql -At -c 'SELECT version FROM v_pgrust_schema_version'; }
+  case "${mode:?}" in
+    upgrade20)
+      test "$(version)" = 20
+      target_sql -1 -f migrations/0021_worker_admission.sql
+      test "$(version)" = 21
+      target_sql -1 -f migrations/0022_series_archive_repair.sql ;;
+    upgrade21)
+      test "$(version)" = 21
+      target_sql -1 -f migrations/0022_series_archive_repair.sql ;;
+    clean)
+      test "$(target_sql -At -c 'SELECT count(*) FROM information_schema.tables WHERE table_schema = current_schema()')" = 0
+      for n in $(seq 1 22); do
+        target_sql -1 -f migrations/$(printf '%04d' "$n")_*.sql
+      done ;;
+    *) exit 2 ;;
+  esac
+  test "$(version)" = 22
+  target_sql -c 'SELECT current_admission FROM worker_registry_status LIMIT 0'     -c 'SELECT report_seq FROM worker_report_sequences LIMIT 0'
+  target_sql -c 'SELECT due_at FROM series_archive_repairs LIMIT 0'
+  test "$(target_sql -At -c 'SELECT count(*) FROM series_archive_cursor WHERE singleton')" = 1
+)
+```
+
+From verified schema 16 the pending range is 0017 through 0022. Apply each pending file once in order with `target_sql -1 -f` and repeat the final checks. Manual SQL does not populate the Rust migration checksum ledger. On any failure keep application services stopped, inspect the applied state and avoid replaying completed files. To roll back, restore matching binaries, database and artifacts together.
+
 ## Controller
 
-1. Use a separate database and unprivileged service users. On WSL use ulimit -s 65536 for the bundled PgRust 0.4-beta engine. Apply migrations 0001 through 0020 in filename order on a clean DB with psql -X -v ON_ERROR_STOP=1. For upgrade, drain and stop all old workers and services, back up DB and artifacts together and apply only pending migrations. From schema 16 these are 0017, 0018, 0019 and 0020. Restore the previous binaries, matching DB and artifacts together to roll back.
+1. Proceed only after the target database checks pass and the approved release is installed under /opt/autoreup.
 2. Run sh pgrust_v3/deploy/provision.sh controller as root to install units without starting services. Set PGRUST_DATABASE_URL, unique 64-hex operator and worker tokens and the mount UUID in /etc/autoreup/controller.env. Keep these files root-only. Provide the same .pgrust-volume-id UUID marker on the verified shared artifact root, writable by the autoreup group. Mount original sources read-only. See pgrust_v3/docs/runbooks/operations.md for recovery requirements. Set PGRUST_ARTIFACT_VOLUME_ID to a real UUID or remove the entire line for legacy recovery-disabled mode.
 3. Start autoreup-controller and verify /api/v2/system/status. Serve fontend_v3/dist with index.html fallback behind an authenticated HTTPS frontend proxy. Keep metrics, operator endpoints and DB private. Enable one autoreup-discovery service on the controller after configuring the scanner and provider credentials. Leave autoreup-upload off unless testing its dry-run mode. No live publisher is configured.
 
-## Media nodes
+## Single-host specialized-24
+
+Follow [the profile](specialized-24.md) and [Vietnamese operations guide](../docs/worker-operations-vi.md). Use one manager, 24 initial media workers and one separate Discovery service. Keep PGRUST_AUTOSCALE=0 and PGRUST_POOLS unset. Scale manually. The multi-host and autoscaling instructions below apply only to legacy pools. Reserve GPU memory for external TTS and keep PGRUST_TTS_SHARED_MAX_IN_FLIGHT=1 across workers sharing the same local PGRUST_TTS_SHARED_LOCK_DIR. The gate cannot limit other clients.
+
+Schema 22 is mandatory even with archive repair off. Only opt in with PGRUST_SERIES_ARCHIVE_REPAIR=1 on the PostgreSQL controller after verifying the volume, FFmpeg tools, disk space and CPU budget. The background task can copy, probe, concatenate and decode entire short-film series. Stop the controller before backup.
+
+## Media nodes (legacy pools)
 
 Run sh pgrust_v3/deploy/provision.sh worker and fill /etc/autoreup/worker.env. Provide only a worker token and a unique stable PGRUST_NODE_ID. Use the same verified mounts and UID/GID permissions across hosts. For remote nodes configure the private HTTPS proxy from worker-proxy.conf.example, restrict its firewall, and require the volume UUID. Do not copy DB or operator credentials. Use python3 pgrust_v3/deploy/worker_manager.py --check with the worker environment exported as the worker account before starting autoreup-workers. Units assume /opt/autoreup and /srv/autoreup. Install providers outside /home.
 
@@ -55,7 +147,7 @@ Open Ubuntu with `wsl -d Ubuntu` from Windows. Copy the verified Linux archive i
     archive=autoreup-0.1.40-lama-cpu.tar.gz
     (cd "$private" && sha256sum -c "$archive.sha256")
     work=$(mktemp -d)
-    tar -xf autoreup-0.1.42-linux.tar.gz -C "$work"
+    tar -xf autoreup-0.1.43-linux.tar.gz -C "$work"
     mkdir "$work/lama"
     tar -xf "$private/$archive" -C "$work/lama"
     (cd "$work/lama" && sha256sum -c ../pgrust_v3/deploy/lama-cpu.sha256)
@@ -72,8 +164,9 @@ On another authorized host, transfer the private archive and adjacent .sha256 th
 On a systemd host with the database ready, verified mounts, configured service environments and permanent provider paths, run the controller commands on the controller host. Run the final two commands on each configured media host. The environment file stays root-only. The account receives its contents from systemd. For discovery, use only isolated test sources during validation.
 
     sudo systemctl enable --now autoreup-controller
-    sudo systemctl enable --now autoreup-discovery
-    sudo systemd-run --quiet --wait --pipe --collect -p User=autoreup-worker -p Group=autoreup -p EnvironmentFile=/etc/autoreup/worker.env /usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/worker_manager.py --check
+    sudo systemd-run --quiet --wait --pipe --collect -p User=autoreup-worker -p Group=autoreup -p EnvironmentFile=/etc/autoreup/worker.env -p EnvironmentFile=-/etc/autoreup/worker-pools.env /usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/worker_manager.py --check
     sudo systemctl enable --now autoreup-workers
+
+After checking drain state, leases and worker admission, enable Discovery on its designated host with `sudo systemctl enable --now autoreup-discovery`.
 
 Check service logs with journalctl -u autoreup-workers. Restart the manager after any worker.env change. To stop intake during maintenance, drain workers before shutting down the controller.

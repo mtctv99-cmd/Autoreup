@@ -83,13 +83,31 @@ class ManagerTests(unittest.TestCase):
         fleet = m.Fleet(self.env)
         desired = {'abc': ['worker']}
         fleet.reconcile(desired)
+        self.assertEqual(fleet.last_counts['active'], {'unknown': 1})
         fleet.reconcile({})
+        self.assertEqual(fleet.last_counts['draining'], {'unknown': 1})
         fleet.reconcile({})
         fleet.reconcile(desired)
         child.terminate.assert_called_once_with()
         popen.assert_called_once_with(['worker'], env=self.env)
         fleet.stop()
         child.wait.assert_called_once_with()
+
+    @patch.object(m.subprocess, 'Popen')
+    def test_counts_preserve_node_and_role_boundaries(self, popen):
+        popen.return_value.poll.return_value = None
+        fleet = m.Fleet(self.env)
+        desired = dict(m.commands('node-1', {'tts': 2, 'fast-tts': 1},
+                                  {'tts': ['tts'], 'fast-tts': ['tts']}))
+        for name in ('other-node-tts-0', 'tts-0', 'node-1-tts-x', 'node-1-tts-01'):
+            desired[name] = ['worker']
+        fleet.reconcile(desired)
+        expected = {'tts': 2, 'fast-tts': 1, 'unknown': 4}
+        self.assertEqual(fleet.last_counts['desired'], expected)
+        self.assertEqual(fleet.last_counts['active'], expected)
+        fleet.reconcile({'node-1-tts-0': desired['node-1-tts-0']})
+        self.assertEqual(fleet.last_counts['active'], {'tts': 1})
+        self.assertEqual(fleet.last_counts['draining'], dict(expected, tts=1))
 
     @patch.object(m.os, 'sched_getaffinity', create=True, return_value={0, 1})
     @patch.object(m.os, 'getloadavg', create=True, return_value=(0, 0, 0))

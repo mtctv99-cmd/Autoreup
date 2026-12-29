@@ -3,6 +3,7 @@ mod auth;
 mod compat;
 mod discovery;
 mod jobs;
+mod maintenance;
 mod workers;
 mod scheduler;
 
@@ -266,10 +267,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/agent/actions", get(admin::agent_actions))
         .route("/agent/doctor", get(admin::doctor_report))
         .route("/agent/doctor/heal", post(admin::doctor_heal))
+        .route("/api/v2/maintenance", get(maintenance::review))
+        .route("/api/v2/maintenance/retry", post(maintenance::retry))
         .route("/api/v2/doctor", get(admin::doctor_report))
         .route("/api/v2/doctor/heal", post(admin::doctor_heal))
         .route("/internal/reaper/run", post(admin::worker_reap))
         .route("/internal/gc/artifacts", post(admin::gc_artifacts))
+        .route("/internal/workers/register", post(workers::worker_register))
         .route("/internal/workers/claim", post(workers::worker_claim))
         .route(
             "/internal/workers/runtime-config",

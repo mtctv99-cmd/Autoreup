@@ -18,9 +18,10 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from local_demo import control_plane, request, require_ready
+from shadow_specialized.schema import migrations as registered_migrations
 from verify_artifact_backup import verify
 from python_worker_sdk.client import ControlPlaneClient, LeaseConflictError
-from python_worker_sdk.models import WorkerConfig
+from python_worker_sdk.models import CommitResult, WorkerConfig
 from python_worker_sdk.runner import WorkerRunner
 from python_worker_sdk.speech_media import LocalSpeechWorker, SPEECH_STAGES
 
@@ -91,10 +92,26 @@ def server(engine, root, data, *, crash_test=False):
             require(proc.returncode in expected, f"pgrust shutdown exit {proc.returncode}")
 
 
+MEDIA_STAGES = (*SPEECH_STAGES, "metadata", "watermark")
+TWO_LANE_TASKS = 14  # init, metadata, watermark, thumbnail, 2 audio, 2 STT, 4 overlays, 2 finals
+
+
 def media_worker(work, sources):
     def unexpected_stt(_):
         raise RuntimeError("silent fixture should not invoke a model")
-    return LocalSpeechWorker(work, source_root=sources, source_path="silent.mp4", recognize=unexpected_stt)
+    speech = LocalSpeechWorker(work, source_root=sources, source_path="silent.mp4", recognize=unexpected_stt)
+
+    def handle(task, ctx):
+        # Inline side results for the generated, watermark-free local clip.
+        if task.stage == "metadata":
+            duration = task.payload["duration_ms"]
+            require(type(duration) is int and duration > 0, "invalid probe duration")
+            return CommitResult(artifacts={"kind": "metadata", "duration_ms": duration})
+        if task.stage == "watermark":
+            return CommitResult(artifacts={"kind": "watermark_plan", "regions": []})
+        return speech(task, ctx)
+
+    return handle
 
 
 def run_job(api, work, sources, root, job, crash=False):
@@ -104,12 +121,13 @@ def run_job(api, work, sources, root, job, crash=False):
             "num_chunks": 2, "priority_boost": 100}, token=operator)
     client = ControlPlaneClient(f"http://127.0.0.1:{port}", auth_token=token)
     worker = media_worker(work, sources)
-    runner = WorkerRunner(client=client, config=WorkerConfig("replacement", list(SPEECH_STAGES)), handler=worker)
+    runner = WorkerRunner(client=client, config=WorkerConfig("replacement", list(MEDIA_STAGES)), handler=worker)
     lost = None
     if crash:
-        for stage in ("job_init", "audio_chunk", "stt"):
+        for stage, count in (("job_init", 1), ("metadata", 1), ("watermark", 1),
+                             ("audio_chunk", 2), ("stt", 2)):
             prep = WorkerRunner(client=client, config=WorkerConfig("prep", [stage]), handler=worker)
-            for _ in range(1 if stage == "job_init" else 2):
+            for _ in range(count):
                 require(prep.run_once(), f"missing {stage}")
         marker = root / "leased.json"
         pid = os.fork()
@@ -146,7 +164,7 @@ def run_job(api, work, sources, root, job, crash=False):
             return progress
         return None
 
-    require_ready(wait_for(finish, "job ready_local", 60), 12)
+    require_ready(wait_for(finish, "job ready_local", 60), TWO_LANE_TASKS)
     if lost:
         try:
             client.commit(worker_id="killed", **lost)
@@ -176,7 +194,7 @@ def main():
         if key.startswith("PG") or key.lower().endswith("_proxy"):
             del os.environ[key]
     resource.setrlimit(resource.RLIMIT_STACK, (65520 * 1024, resource.getrlimit(resource.RLIMIT_STACK)[1]))
-    migrations = Path(__file__).resolve().parents[1] / "migrations"
+    migrations = registered_migrations(Path(__file__).resolve().parents[1])
     with tempfile.TemporaryDirectory(prefix="autoreup-recovery-", dir="/tmp") as temp:
         root = Path(temp)
         work, sources, restored_work = (root / name for name in ("artifacts", "sources", "restored-artifacts"))
@@ -187,9 +205,11 @@ def main():
         init(args.engine_bin, root / "original")
         with server(args.engine_bin, root, root / "original") as port:
             dsn = f"postgres://postgres@127.0.0.1:{port}/postgres?sslmode=disable"
-            for migration in sorted(migrations.glob("*.sql")):
+            for migration in migrations:
                 run([args.engine_bin / "psql", "-h", "127.0.0.1", "-p", str(port), "-U", "postgres",
                      "-d", "postgres", "-Xq", "-v", "ON_ERROR_STOP=1", "-f", migration], stdout=subprocess.DEVNULL)
+            require(sql(args.engine_bin, port, "SELECT version FROM v_pgrust_schema_version") == str(len(migrations)),
+                    "initial schema differs from controller registry")
             with control_plane(args.control_plane, root, dsn, artifact_root=work) as api:
                 lost = run_job(api, work, sources, root, "crash_lab", crash=True)
             expected = sql(args.engine_bin, port, f"SELECT status || ':' || fencing_token FROM task_attempts "
@@ -212,6 +232,8 @@ def main():
             dsn = f"postgres://postgres@127.0.0.1:{port}/postgres?sslmode=disable"
             run([args.pg_client_bin / "pg_restore", "--exit-on-error", "--single-transaction", "--no-owner",
                  "--no-acl", "-d", dsn, dump], env=env)
+            require(sql(args.engine_bin, port, "SELECT version FROM v_pgrust_schema_version") == str(len(migrations)),
+                    "restored schema differs from controller registry")
             after = snapshot(args.engine_bin, port)
             require(before == after and not verify(restored_work, after[0]), "restore differs from original snapshot")
             print(f"Backup/restore PASS: {len(after[1])} tables match, {len(after[0])} artifact checksums match", flush=True)

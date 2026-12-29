@@ -108,7 +108,7 @@ FOR UPDATE OF t SKIP LOCKED
 macro_rules! live_tasks {
     () => {
         r#"WITH live_tasks AS (
-    SELECT l.worker_id, l.node_id, t.job_id, t.stage
+    SELECT l.worker_id, l.node_id, l.boot_id, l.worker_boot_id, l.task_id, t.job_id, t.stage
     FROM stage_leases l
     JOIN stage_tasks t ON t.id = l.task_id AND t.fencing_token = l.fencing_token
     JOIN jobs j ON j.job_id = t.job_id
@@ -122,10 +122,12 @@ macro_rules! live_tasks {
 }
 
 macro_rules! job_activity {
-    () => {
+    ($hint:literal) => {
         concat!(
             live_tasks!(),
-            r#", job_activity AS (
+            ", job_activity AS ",
+            $hint,
+            r#"(
     SELECT job_id, CASE WHEN min(stage) = max(stage) THEN min(stage) END AS current_stage
     FROM live_tasks GROUP BY job_id
 )
@@ -134,25 +136,57 @@ macro_rules! job_activity {
     };
 }
 
-pub(super) const JOB_ACTIVITY_SQL: &str = job_activity!();
+pub(super) const JOB_ACTIVITY_SQL: &str = job_activity!("");
+
+// Apply the detail cap only after checking ambiguity across the full batch.
+macro_rules! worker_activity {
+    () => {
+        concat!(
+            live_tasks!(),
+            r#", ranked_tasks AS (
+    SELECT l.*, row_number() OVER (PARTITION BY l.worker_id, l.node_id ORDER BY l.task_id) AS rn
+    FROM live_tasks l JOIN worker_registry w USING (worker_id, node_id)
+    WHERE l.boot_id IS NOT DISTINCT FROM w.report_boot
+      AND l.worker_boot_id IS NOT DISTINCT FROM w.report_worker
+      AND NOT EXISTS (SELECT 1 FROM retired_boot_ids b WHERE b.node_id = l.node_id AND
+          ((b.worker_id = '' AND b.boot_id = l.boot_id) OR
+           (b.worker_id = l.worker_id AND b.boot_id = l.worker_boot_id)))
+-- Keep the ordered aggregate separate from registry admission evaluation (pgrust D1371).
+), worker_activity AS MATERIALIZED (
+    SELECT worker_id, node_id,
+           CASE WHEN min(job_id) = max(job_id) AND min(stage) = max(stage) THEN min(job_id) END AS job_id,
+           CASE WHEN min(job_id) = max(job_id) AND min(stage) = max(stage) THEN min(stage) END AS stage,
+           jsonb_agg(jsonb_build_object('task_id', task_id, 'job_id', job_id, 'stage', stage)
+                     ORDER BY task_id) FILTER (WHERE rn <= 64) AS assignments
+    FROM ranked_tasks GROUP BY worker_id, node_id
+)
+"#
+        )
+    };
+}
+
+pub(super) const SCHEDULER_WORKERS_SQL: &str = concat!(
+    worker_activity!(),
+    r#"SELECT jsonb_build_object('worker_id',w.worker_id,'node_id',w.node_id,'stages',w.stages,'admission',w.current_admission,'online',w.last_seen_at>now()-interval '90 seconds'
+            AND NOT EXISTS (SELECT 1 FROM retired_boot_ids b WHERE b.node_id=w.node_id AND
+                ((b.worker_id='' AND b.boot_id=w.report_boot) OR (b.worker_id=w.worker_id AND b.boot_id=w.report_worker))),
+            'last_seen_ms',(extract(epoch from w.last_seen_at)*1000)::bigint,'assignments',COALESCE(a.assignments,'[]'::jsonb),'leased',(SELECT count(*) FROM stage_leases l WHERE l.worker_id=w.worker_id AND l.node_id=w.node_id AND l.expires_at>now())) FROM worker_registry_status w LEFT JOIN worker_activity a USING (worker_id, node_id) ORDER BY w.last_seen_at DESC,w.worker_id"#
+);
 
 pub(super) const LIST_WORKERS_SQL: &str = concat!(
-    live_tasks!(),
+    worker_activity!(),
     r#"SELECT w.worker_id, w.node_id, w.stages, (EXTRACT(EPOCH FROM w.last_seen_at) * 1000)::bigint AS last_seen_ms,
-       (SELECT count(*) FROM stage_leases l WHERE l.worker_id = w.worker_id AND l.expires_at > now()) AS active_leases,
-       a.job_id AS current_job_id, a.stage
-FROM worker_registry w
-LEFT JOIN (
-    SELECT worker_id, node_id, min(job_id) AS job_id, min(stage) AS stage
-    FROM live_tasks GROUP BY worker_id, node_id
-    HAVING min(job_id) = max(job_id) AND min(stage) = max(stage)
-) a USING (worker_id, node_id)
+       (SELECT count(*) FROM stage_leases l WHERE l.worker_id = w.worker_id AND l.node_id = w.node_id AND l.expires_at > now()) AS active_leases,
+       a.job_id AS current_job_id, a.stage, w.current_admission, COALESCE(a.assignments, '[]'::jsonb) AS assignments
+FROM worker_registry_status w
+LEFT JOIN worker_activity a USING (worker_id, node_id)
 ORDER BY w.last_seen_at DESC, w.worker_id LIMIT 200"#
 );
 
 // Aggregate once; the per-job LATERAL view hits pgrust's D1108 at larger row counts.
 pub const LIST_JOB_PROGRESS_SQL: &str = concat!(
-    job_activity!(),
+    // PgRust D2129 when the live-stage aggregate is inlined alongside task counts.
+    job_activity!("MATERIALIZED "),
     r#"
 SELECT j.job_id, j.title, j.status, j.is_paused, j.draining, j.priority_boost,
        j.num_chunks, j.remaining_chunks,

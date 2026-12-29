@@ -6,6 +6,7 @@
 //! operating `aria2`/`bbdown`/`yt-dlp`) and currently has no standalone daemon binary yet.
 
 pub mod cursor;
+pub mod health;
 pub mod repo;
 pub mod source;
 pub mod worker;
