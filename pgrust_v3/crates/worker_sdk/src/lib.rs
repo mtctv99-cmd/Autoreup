@@ -976,3 +976,9 @@ fn failure_json_only_includes_bounded_rate_limit_delays() {
         );
     }
 }
+
+pub mod pool_planner;
+pub mod supervisor;
+
+pub mod native_policy;
+pub mod preflight;

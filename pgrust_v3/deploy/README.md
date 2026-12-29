@@ -1,6 +1,6 @@
-# AutoReup V2 0.1.43 on Linux x86-64
+# AutoReup V2 0.1.44 on Linux x86-64
 
-Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains six binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
+Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains seven binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
 
 ## Offline staging
 
@@ -102,9 +102,9 @@ Schema 22 is mandatory even with archive repair off. Only opt in with PGRUST_SER
 
 ## Media nodes (legacy pools)
 
-Run sh pgrust_v3/deploy/provision.sh worker and fill /etc/autoreup/worker.env. Provide only a worker token and a unique stable PGRUST_NODE_ID. Use the same verified mounts and UID/GID permissions across hosts. For remote nodes configure the private HTTPS proxy from worker-proxy.conf.example, restrict its firewall, and require the volume UUID. Do not copy DB or operator credentials. Use python3 pgrust_v3/deploy/worker_manager.py --check with the worker environment exported as the worker account before starting autoreup-workers. Units assume /opt/autoreup and /srv/autoreup. Install providers outside /home.
+Run sh pgrust_v3/deploy/provision.sh worker and fill /etc/autoreup/worker.env. Provide only a worker token and a unique stable PGRUST_NODE_ID. Use the same verified mounts and UID/GID permissions across hosts. For remote nodes configure the private HTTPS proxy from worker-proxy.conf.example, restrict its firewall, and require the volume UUID. Do not copy DB or operator credentials. Use /opt/autoreup/pgrust_v3/bin/worker_supervisor --check --bin-dir /opt/autoreup/pgrust_v3/bin with the worker environment exported as the worker account before starting autoreup-workers. Units assume /opt/autoreup and /srv/autoreup. Install providers outside /home.
 
-The Python supervisor starts two mixed Rust workers, one cleaning worker and one download worker by default. PGRUST_POOLS maps enabled roles to [minimum, initial, maximum]. Use equal bounds for fixed counts. Available roles are mixed, download, cpu, gpu, render or a specific media stage. Ensure coverage for the entire workflow. Dashboard desired counts only affect configured roles, clamp to local bounds, and prefer node overrides over global settings. Auto clears the fixed count. When PGRUST_AUTOSCALE=0 this returns to the initial count. With PGRUST_AUTOSCALE=1 keep one minimum worker for telemetry. Every 15 seconds the manager checks eligibility. It adds one after 60 seconds of runnable demand with host headroom, removes one after 300 seconds idle and enforces a 60 second cooldown. Maintenance and API outages suspend scaling. SIGTERM requests drain and waits for children. Allow long renders to finish before stopping storage or the controller.
+The native supervisor starts two mixed Rust workers, one cleaning worker and one download worker by default. PGRUST_POOLS maps enabled roles to [minimum, initial, maximum]. Use equal bounds for fixed counts. Available roles are mixed, download, cpu, gpu, render or a specific media stage. Ensure coverage for the entire workflow. Dashboard desired counts only affect configured roles, clamp to local bounds, and prefer node overrides over global settings. Auto clears the fixed count. When PGRUST_AUTOSCALE=0 this returns to the initial count. With PGRUST_AUTOSCALE=1 keep one minimum worker for telemetry. Every 15 seconds the supervisor checks eligibility. It adds one after 60 seconds of runnable demand with host headroom, removes one after 300 seconds idle and enforces a 60 second cooldown. Maintenance and API outages suspend scaling. Drain through the controller before stopping. SIGTERM starts the bounded child shutdown grace. Allow long renders to finish before stopping storage or the controller.
 
 ### Parallel cleaning and optional vocal separation
 
@@ -147,7 +147,7 @@ Open Ubuntu with `wsl -d Ubuntu` from Windows. Copy the verified Linux archive i
     archive=autoreup-0.1.40-lama-cpu.tar.gz
     (cd "$private" && sha256sum -c "$archive.sha256")
     work=$(mktemp -d)
-    tar -xf autoreup-0.1.43-linux.tar.gz -C "$work"
+    tar -xf autoreup-0.1.44-linux.tar.gz -C "$work"
     mkdir "$work/lama"
     tar -xf "$private/$archive" -C "$work/lama"
     (cd "$work/lama" && sha256sum -c ../pgrust_v3/deploy/lama-cpu.sha256)
@@ -164,9 +164,28 @@ On another authorized host, transfer the private archive and adjacent .sha256 th
 On a systemd host with the database ready, verified mounts, configured service environments and permanent provider paths, run the controller commands on the controller host. Run the final two commands on each configured media host. The environment file stays root-only. The account receives its contents from systemd. For discovery, use only isolated test sources during validation.
 
     sudo systemctl enable --now autoreup-controller
-    sudo systemd-run --quiet --wait --pipe --collect -p User=autoreup-worker -p Group=autoreup -p EnvironmentFile=/etc/autoreup/worker.env -p EnvironmentFile=-/etc/autoreup/worker-pools.env /usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/worker_manager.py --check
+    sudo systemd-run --quiet --wait --pipe --collect -p User=autoreup-worker -p Group=autoreup -p EnvironmentFile=/etc/autoreup/worker.env -p EnvironmentFile=-/etc/autoreup/worker-pools.env /opt/autoreup/pgrust_v3/bin/worker_supervisor --check --bin-dir /opt/autoreup/pgrust_v3/bin
     sudo systemctl enable --now autoreup-workers
 
 After checking drain state, leases and worker admission, enable Discovery on its designated host with `sudo systemctl enable --now autoreup-discovery`.
 
-Check service logs with journalctl -u autoreup-workers. Restart the manager after any worker.env change. To stop intake during maintenance, drain workers before shutting down the controller.
+Check service logs with journalctl -u autoreup-workers. Restart the supervisor after any worker.env change. To stop intake during maintenance, drain workers before shutting down the controller.
+
+## Native supervisor packaging and parallel trial
+
+The archive root contains pgrust_v3/bin/worker_supervisor beside download_worker and pgrust_worker. Extract the complete archive into /opt/autoreup for the production unit paths. Keep all seven ELF files executable. The unit loads worker.env then optional worker-pools.env and explicitly selects this bin directory. No Python process manages worker pools. deploy/worker_manager.py remains a reference and rollback implementation. Python is still required by configured AI, fused LaMa, separation, browser and delivery helpers.
+
+Preserve PGRUST_POOL_PROFILE, PGRUST_POOLS, count bounds, autoscale cooldowns, PGRUST_LAMA_DEVICES and separation device settings from the approved configuration. Do not replace a production profile with example values. Preflight validates the effective configuration. Keep root-only environment permissions and permanent provider paths.
+
+Package and independently review before production cutover. For a parallel trial extract into /opt/autoreup-trial. Prepare /etc/autoreup/trial-worker.env and optional trial-worker-pools.env with a unique PGRUST_NODE_ID, isolated test controller/database and artifact/source mounts. Do not let the trial claim production jobs. Configure writable caches under /var/lib/autoreup-worker or approved artifact paths. After trial authorization run on the trial host only.
+
+    sudo systemd-run --unit=autoreup-workers-trial --collect --property=User=autoreup-worker --property=Group=autoreup --property=WorkingDirectory=/opt/autoreup-trial/pgrust_v3 --property=EnvironmentFile=/etc/autoreup/trial-worker.env --property=EnvironmentFile=-/etc/autoreup/trial-worker-pools.env --property=KillMode=mixed --property=TimeoutStopSec=3700 /opt/autoreup-trial/pgrust_v3/bin/worker_supervisor --bin-dir /opt/autoreup-trial/pgrust_v3/bin
+    sudo journalctl -u autoreup-workers-trial
+
+Before starting, use the same properties with --wait --pipe, a separate unit name and append --check to validate without launching children. Observe node/role/slot identities, counts, idle and cooldown behavior, devices, child restarts, drain completion and provider grandchildren. Leave shared TTS services untouched.
+
+Drain through the controller while it is available, wait for active leases/tasks to finish, then run systemctl stop autoreup-workers-trial. Service stop is bounded shutdown and can interrupt media tasks. PGRUST_SUPERVISOR_SHUTDOWN_SECONDS defaults to 30 and is capped at 3600. TimeoutStopSec=3700 allows that maximum plus probe/reap overhead. KillMode=mixed sends TERM to the supervisor first and lets systemd kill remaining cgroup processes at timeout. Verify provider grandchildren exit normally and test forced-stop cleanup before production. Never shorten the unit timeout below grace plus overhead.
+
+For rollback drain and stop the Rust unit, verify its cgroup is empty, then restore the complete prior verified release, unit and protected environment files. Run systemctl daemon-reload and the prior check command before starting its unit. The saved Python unit may invoke deploy/worker_manager.py using the prior release runtime. Never run both managers with the same node ID. Do not roll back schema or shared TTS as part of supervisor rollback.
+
+The reusable packaging entrypoint is scripts/release/package.py with adjacent pinned layout.json. Run --check against a reviewed snapshot first. It requires worker_supervisor as a seventh x86-64 ELF and includes native SDK sources in the source archive. Explicitly review omitted paths and update the allowlist. The release operator synchronizes versions and supplies separately validated binaries, UI and documents. No build or deployment is performed by these integration edits.

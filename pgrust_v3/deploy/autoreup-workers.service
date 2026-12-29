@@ -12,7 +12,8 @@ UMask=0007
 WorkingDirectory=/opt/autoreup/pgrust_v3
 EnvironmentFile=/etc/autoreup/worker.env
 EnvironmentFile=-/etc/autoreup/worker-pools.env
-ExecStart=/usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/worker_manager.py
+ExecStartPre=/opt/autoreup/pgrust_v3/bin/worker_supervisor --check --bin-dir /opt/autoreup/pgrust_v3/bin
+ExecStart=/opt/autoreup/pgrust_v3/bin/worker_supervisor --bin-dir /opt/autoreup/pgrust_v3/bin
 Restart=on-failure
 RestartSec=15
 NoNewPrivileges=yes
@@ -23,7 +24,7 @@ ReadWritePaths=/srv/autoreup/artifacts /var/lib/autoreup-worker
 StateDirectory=autoreup-worker
 StateDirectoryMode=0700
 KillMode=mixed
-TimeoutStopSec=infinity
+TimeoutStopSec=3700
 
 [Install]
 WantedBy=multi-user.target
