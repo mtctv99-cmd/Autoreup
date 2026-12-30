@@ -1,0 +1,5 @@
+{
+  "enabled": false,
+  "port": 8000,
+  "ledger": "/var/lib/autoreup-controller/sever-receipts.sqlite"
+}

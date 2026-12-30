@@ -137,6 +137,33 @@ mod tests {
         assert_eq!(p.plan(&o, 361, true, |_, _| true)["tts"], 1);
     }
     #[test]
+    fn admission_denial_and_low_disk_preserve_bounds_and_reset_demand() {
+        let mut p = planner();
+        let mut o = Observation::default();
+        o.runnable.insert("tts".into(), 10);
+        p.plan(&o, 0, true, |_, _| true);
+        assert_eq!(p.plan(&o, 60, true, |_, _| false)["tts"], 1);
+        o.low_disk = true;
+        assert_eq!(p.plan(&o, 61, true, |_, _| true)["tts"], 1);
+        o.low_disk = false;
+        assert_eq!(p.plan(&o, 120, true, |_, _| true)["tts"], 1);
+        assert_eq!(p.plan(&o, 180, true, |_, _| true)["tts"], 2);
+        assert_eq!(p.plan(&o, 1000, true, |_, _| true)["tts"], 2);
+    }
+    #[test]
+    fn busy_or_offline_worker_resets_scale_down_window() {
+        let mut p = planner();
+        let mut o = Observation::default();
+        o.idle_online.insert("tts".into(), true);
+        p.plan(&o, 0, true, |_, _| true);
+        o.idle_online.insert("tts".into(), false);
+        assert_eq!(p.plan(&o, 299, true, |_, _| true)["tts"], 1);
+        o.idle_online.insert("tts".into(), true);
+        p.plan(&o, 300, true, |_, _| true);
+        assert_eq!(p.plan(&o, 599, true, |_, _| true)["tts"], 1);
+        assert_eq!(p.plan(&o, 600, true, |_, _| true)["tts"], 0);
+    }
+    #[test]
     fn maintenance_resets_demand_and_override_clamps() {
         let mut p = planner();
         let mut o = Observation::default();

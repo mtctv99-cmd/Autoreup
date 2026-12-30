@@ -4,6 +4,7 @@ mod compat;
 mod discovery;
 mod jobs;
 mod maintenance;
+mod publish;
 mod workers;
 mod scheduler;
 
@@ -73,6 +74,8 @@ impl IntoResponse for ApiError {
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
+        .route("/api/v2/deliveries/review", get(publish::review))
+        .route("/api/v2/deliveries/approve", post(publish::approve))
         .route("/jobs", post(jobs::create_job))
         .route("/v1/jobs", post(jobs::intake_local_job))
         .route("/v1/sources/classify", post(discovery::classify))

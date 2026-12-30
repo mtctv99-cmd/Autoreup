@@ -228,6 +228,37 @@ mod tests {
         assert_eq!(stages("clean_chunk", false).unwrap().len(), 2);
         assert_eq!(stages("clean_chunk", true).unwrap().len(), 1);
     }
+    #[test]
+    fn resource_admission_boundaries() {
+        let mut r = Resources {
+            online: true,
+            free_disk_mb: 2049,
+            min_disk_mb: 1024,
+            local_free_bytes: 1073741824,
+            affinity_cores: 4,
+            cpu_millis: 2000,
+            load: 1.69,
+            available_kib: 2048 * 1024,
+            gpu: vec![(2048, 84)],
+        };
+        assert!(admits(&r, 2048, Some(2048)));
+        r.load = 1.7;
+        assert!(!admits(&r, 2048, Some(2048)));
+        r.load = f64::NAN;
+        assert!(!admits(&r, 2048, None));
+        r.load = 0.0;
+        r.available_kib -= 1;
+        assert!(!admits(&r, 2048, None));
+        r.available_kib += 1;
+        r.gpu[0].1 = 85;
+        assert!(!admits(&r, 2048, Some(2048)));
+        assert!(admits(&r, 2048, None));
+        r.local_free_bytes -= 1;
+        assert!(!admits(&r, 2048, None));
+        r.local_free_bytes += 1;
+        r.free_disk_mb = r.min_disk_mb;
+        assert!(!admits(&r, 2048, None));
+    }
 }
 
 /// Resolve the boot UUID before spawning children. Errors never contain environment values.

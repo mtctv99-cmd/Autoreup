@@ -1,4 +1,4 @@
-# AutoReup V2 0.1.44 on Linux x86-64
+# AutoReup V2 0.1.45 on Linux x86-64
 
 Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains seven binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
 
@@ -147,7 +147,7 @@ Open Ubuntu with `wsl -d Ubuntu` from Windows. Copy the verified Linux archive i
     archive=autoreup-0.1.40-lama-cpu.tar.gz
     (cd "$private" && sha256sum -c "$archive.sha256")
     work=$(mktemp -d)
-    tar -xf autoreup-0.1.44-linux.tar.gz -C "$work"
+    tar -xf autoreup-0.1.45-linux.tar.gz -C "$work"
     mkdir "$work/lama"
     tar -xf "$private/$archive" -C "$work/lama"
     (cd "$work/lama" && sha256sum -c ../pgrust_v3/deploy/lama-cpu.sha256)
@@ -189,3 +189,13 @@ Drain through the controller while it is available, wait for active leases/tasks
 For rollback drain and stop the Rust unit, verify its cgroup is empty, then restore the complete prior verified release, unit and protected environment files. Run systemctl daemon-reload and the prior check command before starting its unit. The saved Python unit may invoke deploy/worker_manager.py using the prior release runtime. Never run both managers with the same node ID. Do not roll back schema or shared TTS as part of supervisor rollback.
 
 The reusable packaging entrypoint is scripts/release/package.py with adjacent pinned layout.json. Run --check against a reviewed snapshot first. It requires worker_supervisor as a seventh x86-64 ELF and includes native SDK sources in the source archive. Explicitly review omitted paths and update the allowlist. The release operator synchronizes versions and supplies separately validated binaries, UI and documents. No build or deployment is performed by these integration edits.
+
+## Packaged upload launch
+
+The upload unit now calls deploy/upload_launcher.py. Its default mode is disabled and exits successfully without opening a database or gateway. Provisioning installs upload.env and sever-upload.json only when absent. Existing files are preserved. Python 3.11 or later and the existing legacy gateway and platform consumers are required.
+
+For an isolated deployment, fill controller.env with the isolated database and artifact root. Keep upload.env mode 0600. Set PGRUST_UPLOAD_MODE=dry-run to exercise queue handling without submission. For actual publication, an operator must set PGRUST_UPLOAD_MODE=live, PGRUST_UPLOAD_LIVE_CONFIRM=I_ACCEPT_LIVE_UPLOAD, a protected SEVER_API_KEY and an absolute PGRUST_SEVER_CONFIG whose enabled field is true. Match its loopback port to the legacy gateway. Keep the durable ledger and configuration outside the artifact root. Keep final artifacts immutable. The shipped JSON has enabled=false.
+
+Run /usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/upload_launcher.py --check in the intended service environment before starting autoreup-upload. This validates settings without DB or gateway traffic. The unit runs the same preflight. The live command invokes the packaged upload_worker with the Python bridge as separate arguments, adapter timeout 300 seconds and profile lease TTL 420 seconds. Overrides require TTL at least timeout plus 60 seconds. A unique worker ID is configured in upload.env. No shell parsing is used. After isolated validation and separate production authorization, the operator can start the unit with systemctl start autoreup-upload. This release does not start it or approve historical delivery rows.
+
+Manual approvals and opt-in profile auto publication remain separate database controls described in crates/delivery/SEVER_UPLOAD.md. Leaving the launcher disabled prevents dispatch even when a profile has auto publication enabled. Disabling the launcher for future starts does not terminate an already running worker. Drain and stop that unit before changing active publication policy.

@@ -316,7 +316,7 @@ async fn run() -> Result<(), String> {
             }
         }
     };
-    fleet.shutdown(grace);
+    fleet.shutdown(grace).map_err(|error| error.to_string())?;
     result
 }
 fn admit(e: &Env, v: &Value, r: &str, s: usize, cancelled: &AtomicBool) -> bool {
@@ -529,7 +529,7 @@ mod tests {
         assert!(f.spawn("fake", &mut c).unwrap());
         assert!(!f.spawn("fake", &mut c).unwrap());
         let now = Instant::now();
-        f.shutdown(Duration::from_millis(40));
+        f.shutdown(Duration::from_millis(40)).unwrap();
         assert!(now.elapsed() < Duration::from_secs(3));
     }
     #[tokio::test]
@@ -612,7 +612,7 @@ mod restart_tests {
         assert!(!f.spawn("restart", &mut child()).unwrap());
         std::thread::sleep(Duration::from_millis(1100));
         assert!(f.spawn("restart", &mut child()).unwrap());
-        f.shutdown(Duration::from_millis(50));
+        f.shutdown(Duration::from_millis(50)).unwrap();
     }
     #[tokio::test]
     async fn http_failure_freezes() {

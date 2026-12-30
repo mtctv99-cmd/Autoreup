@@ -75,7 +75,12 @@ async fn main() {
             let timeout = arg_or_env(&args, "--adapter-timeout", "PGRUST_UPLOAD_ADAPTER_TIMEOUT")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(300);
-            Arc::new(CommandUploadAdapter::new(program, Vec::new(), timeout))
+            let adapter_args = args
+                .windows(2)
+                .filter(|w| w[0] == "--adapter-arg")
+                .map(|w| w[1].clone())
+                .collect();
+            Arc::new(CommandUploadAdapter::new(program, adapter_args, timeout))
         }
         None => Arc::new(DryRunUploadAdapter),
     };

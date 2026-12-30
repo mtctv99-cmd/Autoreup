@@ -42,6 +42,8 @@ pub struct DeliveryItemRow {
     pub state: DeliveryState,
     pub external_id: Option<String>,
     pub retry_count: i32,
+    #[serde(default)]
+    pub publish_authorization: Option<serde_json::Value>,
 }
 
 pub(crate) fn parse_delivery_state(raw: &str) -> Result<DeliveryState, PlannerError> {
@@ -75,7 +77,7 @@ pub(crate) fn delivery_state_str(state: DeliveryState) -> &'static str {
     }
 }
 
-async fn previous_episode_confirmed(
+pub(crate) async fn previous_episode_confirmed(
     tx: &mut Transaction<'_, Postgres>,
     destination: &str,
     series_key: &str,
@@ -87,7 +89,7 @@ async fn previous_episode_confirmed(
     let state: Option<String> = sqlx::query_scalar(
         "SELECT state FROM delivery_items \
          WHERE destination = $1 AND series_key = $2 AND episode_number = $3 \
-         ORDER BY delivery_id DESC LIMIT 1",
+         ORDER BY delivery_id DESC LIMIT 1 FOR SHARE",
     )
     .bind(destination)
     .bind(series_key)
@@ -121,6 +123,7 @@ pub async fn plan_delivery_items(
         destinations,
         series,
         false,
+        None,
     )
     .await?;
     tx.commit().await?;
@@ -136,7 +139,7 @@ pub async fn plan_final_for_review(
     revision: i64,
     key: &str,
 ) -> Result<(), PlannerError> {
-    let rows = sqlx::query("SELECT p.profile_id,p.platform,j.series_key,j.episode_number
+    let rows = sqlx::query("SELECT p.profile_id,p.platform,p.config->'publish_metadata' AS publish_metadata,j.series_key,j.episode_number, coalesce(p.config->'auto_publish_enabled'='true'::jsonb,false) AS auto_publish
         FROM jobs j JOIN browser_profiles p ON j.target_channels @> jsonb_build_array(p.profile_id)
         WHERE j.job_id=$1 AND p.profile_type='upload' AND trim(p.profile_id)<>'' AND trim(p.platform)<>''
         AND p.config->'delivery_plan_enabled'='true'::jsonb AND CASE WHEN j.intake_request->'outputs' IS NULL THEN p.config->>'language'=$2
@@ -162,7 +165,42 @@ pub async fn plan_final_for_review(
             (None, None) => None,
             _ => continue,
         };
-        plan_tx(tx, job_id, revision, key, &[dest], series.as_ref(), true).await?;
+        let auto_publish: bool = row.try_get("auto_publish")?;
+        let authorization = if auto_publish {
+            let artifact = sqlx::query("SELECT encode(a.sha256,'hex') AS sha256,j.title FROM artifacts a JOIN stage_tasks t ON t.id=a.task_id JOIN jobs j ON j.job_id=t.job_id WHERE t.job_id=$1 AND t.stage='final_concat' AND t.task_revision=$2 AND a.storage_key=$3")
+                .bind(job_id).bind(revision).bind(key).fetch_optional(&mut **tx).await?;
+            let artifact = artifact.ok_or_else(|| {
+                PlannerError::Invalid("auto publication requires registered final".into())
+            })?;
+            let title: String = artifact.try_get("title")?;
+            if title.trim().is_empty() {
+                return Err(PlannerError::Invalid("publication title required".into()));
+            }
+            let mut snapshot = serde_json::json!({"source":"profile_auto","channel_id":dest.destination,"platform":dest.platform,
+                "final_artifact_key":key,"final_revision":revision,"sha256":artifact.try_get::<String,_>("sha256")?,"title":title});
+            if let Some(metadata) =
+                row.try_get::<Option<serde_json::Value>, _>("publish_metadata")?
+            {
+                let metadata: crate::approval::PublishMetadata =
+                    serde_json::from_value(metadata)
+                        .map_err(|e| PlannerError::Invalid(e.to_string()))?;
+                metadata.apply(&mut snapshot)?;
+            }
+            Some(snapshot)
+        } else {
+            None
+        };
+        plan_tx(
+            tx,
+            job_id,
+            revision,
+            key,
+            &[dest],
+            series.as_ref(),
+            !auto_publish,
+            authorization,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -175,6 +213,7 @@ async fn plan_tx(
     destinations: &[DeliveryDestination],
     series: Option<&SeriesContext>,
     review_only: bool,
+    authorization: Option<serde_json::Value>,
 ) -> Result<Vec<DeliveryItemRow>, PlannerError> {
     let mut out = Vec::with_capacity(destinations.len());
 
@@ -208,7 +247,7 @@ async fn plan_tx(
         };
         let state_str = delivery_state_str(initial_state);
 
-        sqlx::query(
+        let inserted = sqlx::query(
             "INSERT INTO delivery_items \
              (job_id, destination, profile_id, platform, series_key, episode_number, \
               final_revision, final_artifact_key, publication_intent, intent_key, state) \
@@ -227,7 +266,19 @@ async fn plan_tx(
         .bind(&intent_key)
         .bind(state_str)
         .execute(&mut **tx)
-        .await?;
+        .await?
+        .rows_affected()
+            == 1;
+        // Only the newly inserted final can inherit an opt-in profile policy.
+        // Replaying a final commit never authorizes a historical draft or ready item.
+        if inserted {
+            if let Some(mut snapshot) = authorization.clone() {
+                snapshot["intent_key"] = serde_json::json!(intent_key);
+                sqlx::query("INSERT INTO outbox(topic,aggregate_id,dedup_key,payload) VALUES('delivery.authorized',$1,$2,$3) ON CONFLICT(dedup_key) DO NOTHING")
+                    .bind(&intent_key).bind(format!("delivery.authorized:{intent_key}"))
+                    .bind(snapshot).execute(&mut **tx).await?;
+            }
+        }
 
         let row = sqlx::query(
             "SELECT delivery_id, job_id, destination, profile_id, platform, series_key, \
@@ -270,6 +321,7 @@ async fn plan_tx(
             state: parse_delivery_state(row.get("state"))?,
             external_id: row.get("external_id"),
             retry_count: row.get("retry_count"),
+            publish_authorization: None,
         });
     }
 

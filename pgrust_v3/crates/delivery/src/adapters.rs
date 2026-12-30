@@ -49,6 +49,7 @@ impl CommandUploadAdapter {
                 "state": item.state.as_str(),
                 "external_id": item.external_id,
                 "retry_count": item.retry_count,
+                "publish_authorization": item.publish_authorization,
             }
         });
         let mut child = Command::new(&self.program)

@@ -74,7 +74,16 @@ def dispatch(request, config, root, api_key, ledger):
     if action != 'submit':
         return dict(outcome='retry_later', reason='missing receipt, review legacy queue')
 
-    approval = config['approvals'].get(key)
+    # The command worker supplies the durable transaction authorization. Its
+    # stdin is a trusted local process boundary, just like the protected config.
+    # Existing installations may keep explicit config approvals as an override.
+    approval = config.get('approvals', {}).get(key)
+    if approval is None:
+        approval = item.get('publish_authorization')
+        if approval and (approval.get('source') not in ('operator', 'profile_auto') or
+                         approval.get('intent_key') != key or
+                         approval.get('final_revision') != item['final_revision']):
+            raise ValueError('authorization mismatch')
     if not approval:
         return dict(outcome='retryable', reason='intent not approved', retry_after_ms=60000)
     if (approval['channel_id'] != channel or approval['platform'] != platform or
@@ -97,7 +106,30 @@ def dispatch(request, config, root, api_key, ledger):
     matches = [c for c in channels if c.get('id') == channel]
     if len(matches) != 1 or matches[0].get('platform') != platform or matches[0].get('session_ready') is not True:
         return dict(outcome='retryable', reason='channel unavailable', retry_after_ms=60000)
-    fields = dict(channel_id=channel, title=approval['title'], video_path=str(video), publish_mode='schedule')
+    mode = approval.get('publish_mode', 'schedule')
+    if mode not in ('schedule', 'immediately'):
+        raise ValueError('invalid publish mode')
+    fields = dict(channel_id=channel, title=approval['title'], video_path=str(video), publish_mode=mode)
+    for name in ('description', 'caption', 'scheduled_time'):
+        if name in approval:
+            if not isinstance(approval[name], str):
+                raise ValueError('invalid metadata')
+            fields[name] = approval[name]
+    if 'tags' in approval:
+        if not isinstance(approval['tags'], list) or not all(isinstance(t, str) for t in approval['tags']):
+            raise ValueError('invalid tags')
+        fields['tags'] = json.dumps(approval['tags'], ensure_ascii=False)
+    if 'thumbnail_path' in approval:
+        relative_thumbnail = Path(approval['thumbnail_path'])
+        if relative_thumbnail.anchor or '..' in relative_thumbnail.parts:
+            raise ValueError('invalid thumbnail key')
+        thumbnail = (root / relative_thumbnail).resolve(strict=True)
+        if not thumbnail.is_relative_to(root) or not thumbnail.is_file():
+            raise ValueError('invalid thumbnail')
+        with thumbnail.open('rb') as stream:
+            if hashlib.file_digest(stream, 'sha256').hexdigest() != approval['thumbnail_sha256']:
+                raise ValueError('unapproved thumbnail')
+        fields['thumbnail_path'] = str(thumbnail)
     for name in ('series_key', 'episode_number'):
         if item.get(name) is not None:
             fields[name] = item[name]

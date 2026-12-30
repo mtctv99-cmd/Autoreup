@@ -155,7 +155,7 @@ async fn execute_leased(
     let row = sqlx::query(
         "SELECT delivery_id, job_id, destination, profile_id, platform, series_key, \
                 episode_number, final_revision, final_artifact_key, intent_key, state, \
-                external_id, retry_count, \
+                external_id, retry_count, (SELECT o.payload FROM outbox o WHERE o.dedup_key='delivery.authorized:'||delivery_items.intent_key) AS publish_authorization, \
             ((scheduled_at IS NULL OR scheduled_at <= clock_timestamp()) AND \
             (next_retry_at IS NULL OR next_retry_at <= clock_timestamp()) AND \
             (state IN ('submitting','unknown') OR NOT EXISTS (SELECT 1 FROM control_plane_flags WHERE key='draining_all' AND value='true'::jsonb)) AND \
@@ -194,6 +194,7 @@ async fn execute_leased(
         state: current,
         external_id: row.get("external_id"),
         retry_count: row.get("retry_count"),
+        publish_authorization: row.get("publish_authorization"),
     };
 
     if matches!(

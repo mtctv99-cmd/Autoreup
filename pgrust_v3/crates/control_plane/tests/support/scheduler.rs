@@ -21,6 +21,76 @@ async fn fifo_resume_keeps_capacity() {
 }
 
 #[tokio::test]
+async fn older_retry_regains_fifo_position_without_preempting_spare_work() {
+    let store = test_store().await;
+    let app = build_router(AppState::new(store.clone()));
+    exec(
+        &store,
+        "INSERT INTO jobs(job_id,source_url,status) VALUES
+        ('old','one','running'),('spare','two','running'),('later','three','running');
+        INSERT INTO stage_tasks(job_id,stage,scope_type,item_key)
+        SELECT job_id,'translate','chunk',job_id FROM jobs;",
+    )
+    .await;
+    let original: i64 = sqlx::query_scalar("SELECT enqueue_seq FROM jobs WHERE job_id='old'")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    let old = claim(&app, &["translate"], 1).await.remove(0);
+    assert_eq!(old.job_id, "old");
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            "/internal/workers/fail",
+            json!({
+                "task_id":old.task_id,"lease_id":old.lease_id,"fencing_token":old.fencing_token,
+                "error_kind":"transient","error_code":"test_retry"
+            })
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let delayed: bool = sqlx::query_scalar("SELECT status='pending' AND retry_count=1 AND run_after>now() FROM stage_tasks WHERE job_id='old'")
+        .fetch_one(store.pool()).await.unwrap();
+    assert!(delayed);
+    let spare = claim(&app, &["translate"], 1).await.remove(0);
+    assert_eq!(
+        spare.job_id, "spare",
+        "a future retry must leave eligible spare work claimable"
+    );
+    // Advance database eligibility deterministically without sleeping through backoff.
+    exec(
+        &store,
+        "UPDATE stage_tasks SET run_after=now()-interval '1 second' WHERE job_id='old'",
+    )
+    .await;
+    let next = claim(&app, &["translate"], 2).await;
+    assert_eq!(
+        next.iter().map(|t| t.job_id.as_str()).collect::<Vec<_>>(),
+        ["old", "later"]
+    );
+    assert_eq!(next[0].task_id, old.task_id);
+    assert!(next[0].fencing_token > old.fencing_token);
+    let sequence: i64 = sqlx::query_scalar("SELECT enqueue_seq FROM jobs WHERE job_id='old'")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    assert_eq!(sequence, original);
+    let lease: uuid::Uuid =
+        sqlx::query_scalar("SELECT lease_id FROM stage_leases WHERE task_id=$1")
+            .bind(i64::try_from(spare.task_id).unwrap())
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        lease, spare.lease_id,
+        "older eligible retry must preserve already leased work"
+    );
+}
+
+#[tokio::test]
 async fn fifo_refills_past_locked_page_and_busy_short_film() {
     let store = test_store().await;
     let app = build_router(AppState::new(store.clone()));
@@ -246,9 +316,13 @@ async fn hundred_videos_keep_fifo_across_worker_batches() {
     let mut ids = Vec::new();
     while ids.len() < 100 {
         let batch = claim(&app, &["job_init"], 16).await;
-        assert_eq!(batch.len(), (100-ids.len()).min(16));
+        assert_eq!(batch.len(), (100 - ids.len()).min(16));
         assert!(claim(&app, &["job_init"], 1).await.is_empty());
-        ids.extend(batch.into_iter().map(|task| task.job_id.parse::<usize>().unwrap()));
+        ids.extend(
+            batch
+                .into_iter()
+                .map(|task| task.job_id.parse::<usize>().unwrap()),
+        );
         exec(&store, "DELETE FROM stage_leases; UPDATE stage_tasks SET status='completed' WHERE status='leased'; UPDATE jobs SET status='completed' WHERE status='running';").await;
     }
     assert_eq!(ids, (1..=100).collect::<Vec<_>>());

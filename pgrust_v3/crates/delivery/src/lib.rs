@@ -6,6 +6,7 @@
 //! (`DryRunUploadAdapter` only) until the final cutover phase.
 
 pub mod adapters;
+pub mod approval;
 pub mod executor;
 pub mod planner;
 pub mod profile_lease;

@@ -18,6 +18,7 @@ class BridgeTests(unittest.TestCase):
         self.task = 'ext_123456789abc'
         self.status = 'pending'
         self.url = ''
+        self.platform = 'youtube'
         self.channel = 'test'
         self.drop = False
         self.ready = True
@@ -32,14 +33,14 @@ class BridgeTests(unittest.TestCase):
                 if self.headers.get('X-API-Key') != 'mock-only':
                     return self.send_error(403)
                 if self.path == '/api/v2/external/channels':
-                    data = dict(channels=[dict(id='test', platform='youtube', session_ready=fixture.ready)])
+                    data = dict(channels=[dict(id='test', platform=fixture.platform, session_ready=fixture.ready)])
                 elif self.path == '/api/v2/external/upload' and self.command == 'POST':
                     fixture.form = parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
                     if fixture.drop:
                         return
-                    data = dict(task_id=fixture.task, channel_id='test', platform='youtube', status='pending')
+                    data = dict(task_id=fixture.task, channel_id='test', platform=fixture.platform, status='pending')
                 elif self.path == '/api/v2/external/upload/' + fixture.task:
-                    data = dict(task_id=fixture.task, channel_id=fixture.channel, platform='youtube',
+                    data = dict(task_id=fixture.task, channel_id=fixture.channel, platform=fixture.platform,
                                 status=fixture.status, uploaded_video_url=fixture.url)
                 else:
                     return self.send_error(404)
@@ -122,6 +123,52 @@ class BridgeTests(unittest.TestCase):
         self.url = 'https://www.youtube.com/watch?v=abcdefghijk'
         self.assertEqual(self.invoke('reconcile')['external_id'], self.url)
         self.assertEqual(sum(m == 'POST' for m, _ in self.calls), 1)
+
+    def test_all_platforms_worker_authorization_metadata_and_one_post(self):
+        urls = {'youtube':'https://youtu.be/abcdefghijk',
+                'tiktok':'https://www.tiktok.com/@tester/video/123456789',
+                'facebook':'https://www.facebook.com/reel/123456789'}
+        for platform,url in urls.items():
+            with self.subTest(platform=platform):
+                self.task="ext_"+format(list(urls).index(platform)+1,"012x")
+                self.platform=platform
+                self.item['platform']=platform
+                self.item['intent_key']=platform
+                self.item['publish_authorization']=dict(self.approval, platform=platform,
+                    source='operator',intent_key=platform,final_revision=1,
+                    description='Description & metadata',caption='caption',tags=['one','hai'],
+                    publish_mode='immediately')
+                self.config.pop('approvals',None)
+                self.status='pending'
+                self.assertEqual(self.invoke()['outcome'],'ambiguous_unknown')
+                self.assertEqual(self.form['description'],['Description & metadata'])
+                self.assertEqual(json.loads(self.form['tags'][0]),['one','hai'])
+                self.assertEqual(self.form['publish_mode'],['immediately'])
+                self.status='done'
+                self.url=url
+                self.assertEqual(self.invoke('reconcile')['external_id'],url)
+                self.invoke()
+        self.assertEqual(sum(m=='POST' for m,_ in self.calls),3)
+
+    def test_auto_snapshot_and_mismatched_revision(self):
+        self.config['approvals']={}
+        self.item['publish_authorization']=dict(self.approval,source='profile_auto',intent_key='intent',final_revision=2)
+        self.assertEqual(self.invoke()['outcome'],'ambiguous_unknown')
+        self.assertEqual(self.calls,[])
+        self.item['publish_authorization']['final_revision']=1
+        self.assertEqual(self.invoke()['outcome'],'ambiguous_unknown')
+        self.assertEqual(sum(m=='POST' for m,_ in self.calls),1)
+
+    def test_concurrent_submissions_share_unique_reservation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        self.path.write_text(json.dumps(self.config),encoding='utf-8')
+        command=[sys.executable,str(Path(__file__).resolve().parents[1]/'sever_upload.py')]
+        def submit(_):
+            return subprocess.run(command,input=json.dumps(dict(action='submit',item=self.item)),
+                env=self.env,capture_output=True,text=True,check=True,timeout=8)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(submit,range(2)))
+        self.assertEqual(sum(m=='POST' for m,_ in self.calls),1)
 
 
 if __name__ == '__main__':

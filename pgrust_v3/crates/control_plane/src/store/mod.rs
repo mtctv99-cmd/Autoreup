@@ -56,6 +56,14 @@ pub enum StoreError {
 /// and `PgStore` (PostgreSQL via `sqlx::PgPool`).
 #[async_trait]
 pub trait ControlPlaneStore: Send + Sync {
+    async fn delivery_review_action(
+        &self,
+        _approval: Option<delivery::approval::ApproveDelivery>,
+    ) -> Result<serde_json::Value, StoreError> {
+        Err(StoreError::Unavailable(
+            "delivery approval requires PostgreSQL".into(),
+        ))
+    }
     async fn maintenance_review(&self) -> Result<serde_json::Value, StoreError> {
         Err(StoreError::Unavailable("maintenance requires PostgreSQL".into()))
     }

@@ -949,7 +949,10 @@
     "pgrust_v3/vendor/pgrust-0.4-beta-linux-x86_64/bin/share/tsearch_data/unaccent.rules": 420,
     "pgrust_v3/vendor/pgrust-0.4-beta-linux-x86_64/bin/share/tsearch_data/xsyn_sample.rules": 420,
     "pgrust_v3/migrations/0021_worker_admission.sql": 420,
-    "pgrust_v3/migrations/0022_series_archive_repair.sql": 420
+    "pgrust_v3/migrations/0022_series_archive_repair.sql": 420,
+    "pgrust_v3/deploy/upload_launcher.py": 493,
+    "pgrust_v3/deploy/upload.env.example": 420,
+    "pgrust_v3/deploy/sever-upload.json.example": 420
   },
   "vendor": {
     "pgrust_v3/vendor/pgrust-0.4-beta-linux-x86_64/ACKNOWLEDGEMENTS.md": "36380c9e101288574c81c3eda1033158a2cd3ab4484c8a212ee73efce27bf298",
@@ -2121,7 +2124,10 @@
     "pgrust_v3/tests/test_worker_manager.py": 420,
     "pgrust_v3/RELEASE_NOTES.md": 420,
     "pgrust_v3/docs/adr/0001-architecture-boundaries.md": 420,
-    "pgrust_v3/docs/runbooks/shadow-cutover-readiness.md": 420
+    "pgrust_v3/docs/runbooks/shadow-cutover-readiness.md": 420,
+    "pgrust_v3/deploy/upload_launcher.py": 493,
+    "pgrust_v3/deploy/upload.env.example": 420,
+    "pgrust_v3/deploy/sever-upload.json.example": 420
   },
   "extra": [
     "fontend_v3/src/pages/Settings/Maintenance.tsx",
@@ -2181,7 +2187,13 @@
     "pgrust_v3/crates/worker_sdk/src/preflight.rs",
     "pgrust_v3/crates/worker_sdk/src/supervisor.rs",
     "pgrust_v3/scripts/release/package.py",
-    "pgrust_v3/scripts/release/layout.json"
+    "pgrust_v3/scripts/release/layout.json",
+    "pgrust_v3/deploy/test_upload_launcher.py",
+    "pgrust_v3/crates/control_plane/src/http/publish.rs",
+    "pgrust_v3/crates/control_plane/tests/publish_http.rs",
+    "pgrust_v3/crates/control_plane/tests/worker_scale_contract.rs",
+    "pgrust_v3/crates/delivery/src/approval.rs",
+    "pgrust_v3/crates/delivery/tests/publish_contract.rs"
   ],
   "excluded": [
     "pgrust_v3/-039-scheduler-chaos.txt",

@@ -13,6 +13,13 @@ install -d -m 0750 /etc/autoreup
 if [ ! -e "/etc/autoreup/$account.env" ]; then
   install -m 0600 "deploy/$account.env.example" "/etc/autoreup/$account.env"
 fi
+if [ "$account" = controller ]; then
+  for name in upload.env sever-upload.json; do
+    if [ ! -e "/etc/autoreup/$name" ]; then
+      install -o autoreup-controller -g autoreup -m 0600 "deploy/$name.example" "/etc/autoreup/$name"
+    fi
+  done
+fi
 for unit in $units; do
   install -m 0644 "deploy/autoreup-$unit.service" /etc/systemd/system/
 done
