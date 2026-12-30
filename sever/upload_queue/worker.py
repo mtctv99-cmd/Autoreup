@@ -464,11 +464,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
         upload_queue_base: str | Path = "data/upload_queue",
         uploader: UploadCallable = default_upload_manifest,
         scan_interval_seconds: float = 10,
+        external_only: bool = False,
     ) -> None:
         super().__init__()
         self._redis = redis
         self._blackboard = blackboard or BlackboardClient(redis)
         self._base = Path(upload_queue_base)
+        self._external_only = external_only
         self._uploader = uploader
         self._scan_interval_seconds = scan_interval_seconds
         self._active_reservation_tokens: dict[str, str] = {}
@@ -489,12 +491,23 @@ class UploadQueueWorker(WorkerRuntimeBase):
         self._youtube_quota_warned: set[tuple[str, str]] = set()
         self._youtube_channels_cache: tuple[int, datetime] | None = None
 
+    def _youtube_ready(self, manifest: dict[str, Any]) -> bool:
+        if not getattr(self, "_external_only", False):
+            return _youtube_token_ready(manifest)
+        if str(manifest.get("platform") or "").lower() != "youtube":
+            return False
+        from sever.upload_queue.oauth_tokens import upload_token_ready
+
+        profile = str(manifest.get("browser_profile_id") or manifest.get("channel_id") or "").strip()
+        return upload_token_ready(profile, _youtube_channel_ucid(manifest))
+
     async def run(self) -> None:
         self._running = True
         while self._running:
-            drain = await self._drain_requested()
+            drain = False if self._external_only else await self._drain_requested()
             await self.process_once(claim_new=not drain, wait_for_uploads=False)
-            await self._update_drain_ack(drain)
+            if not self._external_only:
+                await self._update_drain_ack(drain)
             await asyncio.sleep(self._scan_interval_seconds)
         if self._active_upload_tasks:
             await asyncio.gather(*(task for _, task in self._active_upload_tasks.values()), return_exceptions=True)
@@ -557,7 +570,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # Compaction writes manifests: leave the whole channel's schedule alone
         # if any pending entry is held, including manual-only pending entries.
         base = getattr(self, "_base", None)
-        if base and base.exists():
+        if base and base.exists() and not getattr(self, "_external_only", False):
             for p_dir in base.glob("*/pending"):
                 if p_dir.is_dir() and not any(path.parent.parent.name == p_dir.parent.name for path in self._active_upload_tasks):
                     try:
@@ -578,7 +591,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
         manifests = []
         for entry_dir in entry_dirs:
             try:
-                manifests.append((entry_dir, self._read_manifest(entry_dir)))
+                manifest = self._read_manifest(entry_dir)
+                if getattr(self, "_external_only", False) and (
+                    manifest.get("job_id") != entry_dir.name or manifest.get("channel_id") != entry_dir.parent.parent.name
+                ):
+                    continue
+                manifests.append((entry_dir, manifest))
             except Exception:
                 logger.warning("upload_queue: failed to read manifest in %s", entry_dir)
                 continue
@@ -619,6 +637,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 continue
 
             if entry_dir.parent.name == "failed":
+                if getattr(self, "_external_only", False) and not self._verified_external_failure(manifest):
+                    if not _manifest_flag_true(manifest, "no_auto_retry"):
+                        self._park_ambiguous_failed_entry(entry_dir, manifest, "unverified external upload outcome")
+                    continue
                 if _manifest_upload_held(manifest, holds, channel_id):
                     continue
                 if str(manifest.get("retry_exhausted") or "").lower() == "true":
@@ -665,7 +687,10 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     "youtube_oauth_missing",
                     "oauth token refresh failed",
                 )
-                if any(marker in last_error for marker in auth_markers) and not _youtube_token_ready(manifest) and not await self._channel_login_ready(channel_id):
+                if (self._external_only and str(manifest.get("platform")).lower() == "youtube"
+                        and not self._youtube_ready(manifest)):
+                    continue
+                if any(marker in last_error for marker in auth_markers) and not self._youtube_ready(manifest) and not await self._channel_login_ready(channel_id):
                     # Auth failures remain failed and visible until operator logs in.
                     continue
 
@@ -769,7 +794,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
                     continue
 
                 if str(manifest.get("platform") or "").lower() == "youtube":
-                    if not _youtube_token_ready(manifest):
+                    if not self._youtube_ready(manifest):
                         # No API credential: uploading is impossible and a retry
                         # loop would only spam failures. Operator connects the
                         # channel with the "+" button, then the entry resumes.
@@ -846,13 +871,15 @@ class UploadQueueWorker(WorkerRuntimeBase):
         # Cleanup old upload logs (>7 days)
         try:
             from sever.upload_queue.base_agent import BaseAgentUploader
-            BaseAgentUploader.cleanup_old_logs(max_age_days=7)
+            if not getattr(self, "_external_only", False):
+                BaseAgentUploader.cleanup_old_logs(max_age_days=7)
         except Exception:
             pass
 
         # Cleanup old done/failed entries
         try:
-            await self._cleanup_old_entries()
+            if not getattr(self, "_external_only", False):
+                await self._cleanup_old_entries()
         except Exception:
             pass
 
@@ -868,6 +895,12 @@ class UploadQueueWorker(WorkerRuntimeBase):
         entry_dirs = []
         for status in ("uploading", "pending", "failed", "done"):
             for entry_dir in self._base.glob(f"*/{status}/*"):
+                if getattr(self, "_external_only", False) and (
+                    not re.fullmatch(r"ext_[a-f0-9]{12}", entry_dir.name)
+                    or any(path.is_symlink() for path in (entry_dir.parent.parent, entry_dir.parent,
+                                                          entry_dir, entry_dir / "manifest.json"))
+                ):
+                    continue
                 if entry_dir.is_dir() and (entry_dir / "manifest.json").is_file():
                     entry_dirs.append(entry_dir)
         return sorted(entry_dirs)
@@ -1388,6 +1421,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 taken.add(str(slot))
         return taken
 
+    @staticmethod
+    def _verified_external_failure(manifest: dict[str, Any]) -> bool:
+        # A move to failed/ alone cannot prove the remote post was rejected.
+        result = manifest.get("upload_result")
+        return bool(
+            manifest.get("status") == "failed" and manifest.get("failed_at")
+            and isinstance(result, dict) and not result.get("no_auto_retry") and not _result_is_success(result)
+            and manifest.get("platform") == "youtube"
+            and result.get("error_code") in ("YOUTUBE_QUOTA_HOLD", "YOUTUBE_OAUTH_MISSING")
+        )
+
     def _recover_failed_entry(
         self,
         entry_dir: Path,
@@ -1565,7 +1609,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
 
         manual_series = False
         job_fields = {}
-        if series_key.startswith("sf-") and manifest.get("job_id"):
+        if not getattr(self, "_external_only", False) and series_key.startswith("sf-") and manifest.get("job_id"):
             job_fields = await self._blackboard.get_job_fields(str(manifest["job_id"]))
             manual_series = job_fields.get("manual_short_film") == "true"
 
@@ -1591,6 +1635,9 @@ class UploadQueueWorker(WorkerRuntimeBase):
                 if not manual_series and other_dir.parent.name == "failed" and _manifest_flag_true(other, "retry_exhausted"):
                     continue
                 return True
+
+        if getattr(self, "_external_only", False):
+            return False  # External jobs have no pipeline or shared series ZSET.
 
         # 2. Check Redis ZSET for earlier series episodes in pipeline.
         # Only enforce pipeline-level series ordering if this is an actual series or short film,
@@ -1866,6 +1913,13 @@ class UploadQueueWorker(WorkerRuntimeBase):
         now_iso = datetime.now(tz=timezone.utc).isoformat()
         was_backing_off = pre_manifest.pop("next_attempt_at", None)
         pre_manifest.pop("profile_busy_count", None)
+        if getattr(self, "_external_only", False):
+            # Invalidate the previous outcome before starting another remote attempt.
+            pre_manifest.pop("upload_result", None)
+            pre_manifest.pop("failed_at", None)
+            pre_manifest["status"] = "uploading"
+            pre_manifest["uploading_started_at"] = now_iso
+            pre_manifest_path.write_text(json.dumps(pre_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
         already_marked = pre_manifest.get("uploading_started_at")
         if already_marked and not was_backing_off:
             now_iso = already_marked
@@ -2001,16 +2055,17 @@ class UploadQueueWorker(WorkerRuntimeBase):
             await self._set_job_upload_state(done_manifest, "done", result)
             await self._mark_channel_login_ok(str(done_manifest.get("channel_id") or ""))
             job_id = str(done_manifest.get("job_id") or "")
-            job_fields = await self._blackboard.get_job_fields(job_id) if job_id else {}
-            # cleanup_paths (thumbnails/temp files) and the done/ queue video
-            # are safe to remove immediately; source/output artifacts are not.
-            await self._cleanup_after_upload(done_manifest, job_fields)
-            if await self._safe_to_cleanup_job(job_id):
-                await self._cleanup_job_artifacts_async(job_id)
-            else:
-                logger.info(
-                    "upload cleanup: job %s kept (other channels/languages still pending)", job_id
-                )
+            if not self._external_only:
+                job_fields = await self._blackboard.get_job_fields(job_id) if job_id else {}
+                # cleanup_paths (thumbnails/temp files) and the done/ queue video
+                # are safe to remove immediately; source/output artifacts are not.
+                await self._cleanup_after_upload(done_manifest, job_fields)
+                if await self._safe_to_cleanup_job(job_id):
+                    await self._cleanup_job_artifacts_async(job_id)
+                else:
+                    logger.info(
+                        "upload cleanup: job %s kept (other channels/languages still pending)", job_id
+                    )
             await track("upload.succeeded", {
                 "job_id": str(manifest.get("job_id") or ""),
                 "platform": str(manifest.get("platform") or ""),
@@ -2110,7 +2165,7 @@ class UploadQueueWorker(WorkerRuntimeBase):
             "oauth token refresh failed",
             "youtube api token belongs to channel",
         )
-        if any(m in err_msg for m in auth_markers) and not _youtube_token_ready(manifest):
+        if any(m in err_msg for m in auth_markers) and not self._youtube_ready(manifest):
             cid = str(manifest.get("channel_id") or "")
             if cid and self._redis:
                 try:
@@ -2151,6 +2206,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
             return None
         channel_dir = source_dir.parents[1]
         target_dir = channel_dir / target_status / source_dir.name
+        if getattr(self, "_external_only", False) and (target_dir.parent.is_symlink() or target_dir.is_symlink()):
+            raise ValueError("invalid external queue destination")
         target_dir.parent.mkdir(parents=True, exist_ok=True)
         if target_dir.exists():
             if target_status == "done":
@@ -2812,6 +2869,8 @@ class UploadQueueWorker(WorkerRuntimeBase):
         state: str,
         result: dict[str, Any] | None = None,
     ) -> None:
+        if getattr(self, "_external_only", False):
+            return
         job_id = str(manifest.get("job_id") or "")
         if not job_id:
             return

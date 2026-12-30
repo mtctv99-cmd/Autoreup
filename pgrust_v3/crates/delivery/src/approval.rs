@@ -74,6 +74,53 @@ impl ApproveDelivery {
     }
 }
 
+/// Change only the future draft policy. Never backfill completed jobs or convert an auto profile.
+pub async fn manual_drafts(
+    pool: &PgPool,
+    profile_id: &str,
+    enabled: Option<bool>,
+) -> Result<Value, PlannerError> {
+    if profile_id.trim().is_empty() {
+        return Err(PlannerError::Invalid("profile required".into()));
+    }
+    let mut tx = pool.begin().await?;
+    let config: Value = sqlx::query_scalar(
+        "SELECT config FROM browser_profiles WHERE profile_id=$1 AND profile_type='upload'
+         AND platform IN ('youtube','tiktok','facebook') FOR UPDATE",
+    )
+    .bind(profile_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| PlannerError::Invalid("upload profile unavailable".into()))?;
+    let flag = |key: &str| match config.get(key) {
+        None if config.is_object() => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err(PlannerError::Invalid("invalid profile policy".into())),
+    };
+    let auto = flag("auto_publish_enabled")?;
+    let current = flag("delivery_plan_enabled")?;
+    if let Some(value) = enabled {
+        if auto {
+            return Err(PlannerError::Transition(
+                "automatic publishing already enabled".into(),
+            ));
+        }
+        sqlx::query(
+            "UPDATE browser_profiles SET config=config || jsonb_build_object(
+            'delivery_plan_enabled',$2::boolean,'auto_publish_enabled',false),updated_at=now()
+            WHERE profile_id=$1",
+        )
+        .bind(profile_id)
+        .bind(value)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(
+        json!({"profile_id":profile_id,"delivery_plan_enabled":enabled.unwrap_or(current),"auto_publish_enabled":auto}),
+    )
+}
+
 /// Called behind the existing operator HTTP middleware. Approval and audit commit atomically.
 pub async fn review_action(
     pool: &PgPool,
@@ -185,6 +232,22 @@ pub async fn review_action(
     tx.commit().await?;
     Ok(json!({"delivery_id":req.delivery_id,"state":next,"replayed":false}))
 }
+
+/// Check the same approval pair when polling and locking the delivery (alias d).
+pub const OPERATOR_AUTHORIZED_SQL: &str = r#"EXISTS (
+    SELECT 1 FROM outbox a JOIN outbox audit ON audit.dedup_key='delivery.approved:'||d.intent_key
+    WHERE a.dedup_key='delivery.authorized:'||d.intent_key AND a.topic='delivery.authorized'
+      AND a.aggregate_id=d.intent_key AND audit.topic='delivery.approved'
+      AND audit.aggregate_id=d.delivery_id::text AND audit.payload->>'actor_role'='operator'
+      AND d.destination=d.profile_id
+      AND a.payload @> jsonb_build_object('source','operator','intent_key',d.intent_key,
+          'final_revision',d.final_revision,'channel_id',d.profile_id,'platform',d.platform,
+          'final_artifact_key',d.final_artifact_key)
+      AND audit.payload->'approval' @> jsonb_build_object('delivery_id',d.delivery_id,
+          'intent_key',d.intent_key,'final_revision',d.final_revision,'final_artifact_key',d.final_artifact_key)
+      AND lower(audit.payload->'approval'->>'sha256')=a.payload->>'sha256'
+      AND a.payload->>'sha256' ~ '^[0-9a-f]{64}$'
+)"#;
 
 #[cfg(test)]
 mod tests {

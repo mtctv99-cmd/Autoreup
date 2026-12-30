@@ -5,6 +5,7 @@ import {
   Card, CardTitle, Button, SkeletonTable, EmptyState,
 } from "../components/ui";
 import { PlatformIcon } from "../components/ui/PlatformIcon";
+import { ManualDrafts } from "../components/ManualDrafts";
 import { getLanguageFlag } from "../lib/utils";
 import {
   UploadCloud, RefreshCw, ExternalLink, Trash2,
@@ -1483,12 +1484,13 @@ export function UploadQueuePage() {
   }
 
   /* ── Main Render ── */
-  if (loading && entries.length === 0) return renderSkeleton();
+  if (loading && entries.length === 0 && uploadProfiles.length === 0) return renderSkeleton();
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col h-full space-y-3 overflow-hidden">
 
       <div className="shrink-0 space-y-2">
+        <ManualDrafts profiles={uploadProfiles} />
         {/* ── Unified Clean Toolbar (Single row ~38px) ── */}
         <div className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-surface px-3 py-1.5">
           {/* Left: 4 Filter Buttons (Tất cả, Local, Cloud, Đã public) */}

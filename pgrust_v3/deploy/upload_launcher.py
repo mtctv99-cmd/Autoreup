@@ -37,6 +37,11 @@ def command(env, once=False):
     if not env.get("PGRUST_DATABASE_URL", "").startswith(("postgres://", "postgresql://")):
         raise ValueError("database URL required")
     args = [str(worker)]
+    operator_only = env.get("PGRUST_UPLOAD_OPERATOR_ONLY", "false")
+    if operator_only not in ("true", "false"):
+        raise ValueError("invalid operator-only setting")
+    if operator_only == "true":
+        args.append("--operator-only")
     if once:
         args.append("--once")
     if mode == "dry-run":

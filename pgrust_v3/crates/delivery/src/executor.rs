@@ -87,6 +87,17 @@ pub async fn execute_with_ttl(
     worker_id: &str,
     requested_ttl: i64,
 ) -> Result<DeliveryState, PlannerError> {
+    execute_with_policy(pool, adapter, delivery_id, worker_id, requested_ttl, false).await
+}
+
+pub async fn execute_with_policy(
+    pool: &PgPool,
+    adapter: &dyn UploadAdapter,
+    delivery_id: i64,
+    worker_id: &str,
+    requested_ttl: i64,
+    operator_only: bool,
+) -> Result<DeliveryState, PlannerError> {
     let (profile, state): (String, String) =
         sqlx::query_as("SELECT profile_id, state FROM delivery_items WHERE delivery_id = $1")
             .bind(delivery_id)
@@ -106,7 +117,7 @@ pub async fn execute_with_ttl(
             "upload profile missing or busy".into(),
         ));
     };
-    let result = execute_leased(pool, adapter, delivery_id, &lease, timeout).await;
+    let result = execute_leased(pool, adapter, delivery_id, &lease, timeout, operator_only).await;
     crate::release_profile_lease(pool, &lease).await?;
     result
 }
@@ -130,6 +141,7 @@ async fn execute_leased(
     delivery_id: i64,
     lease: &crate::ProfileLease,
     timeout: u64,
+    operator_only: bool,
 ) -> Result<DeliveryState, PlannerError> {
     let worker_id = &lease.owner_worker_id;
     let mut tx = pool.begin().await?;
@@ -152,19 +164,21 @@ async fn execute_leased(
 
     // Read eligibility in a fresh statement after both waits. Hold the gates
     // through intent commit only. Interrupted uploads can still reconcile.
-    let row = sqlx::query(
+    let row = sqlx::query(&format!(
         "SELECT delivery_id, job_id, destination, profile_id, platform, series_key, \
                 episode_number, final_revision, final_artifact_key, intent_key, state, \
-                external_id, retry_count, (SELECT o.payload FROM outbox o WHERE o.dedup_key='delivery.authorized:'||delivery_items.intent_key) AS publish_authorization, \
-            ((scheduled_at IS NULL OR scheduled_at <= clock_timestamp()) AND \
+                external_id, retry_count, (SELECT o.payload FROM outbox o WHERE o.dedup_key='delivery.authorized:'||d.intent_key) AS publish_authorization, \
+            ((NOT $3::bool OR {}) AND (scheduled_at IS NULL OR scheduled_at <= clock_timestamp()) AND \
             (next_retry_at IS NULL OR next_retry_at <= clock_timestamp()) AND \
             (state IN ('submitting','unknown') OR NOT EXISTS (SELECT 1 FROM control_plane_flags WHERE key='draining_all' AND value='true'::jsonb)) AND \
-            EXISTS (SELECT 1 FROM jobs j WHERE j.job_id=delivery_items.job_id AND (delivery_items.state IN ('submitting','unknown') OR NOT j.draining) AND NOT j.is_paused AND j.status NOT IN ('cancelled','failed')) AND \
-            EXISTS (SELECT 1 FROM browser_profiles p WHERE p.profile_id=delivery_items.profile_id AND p.platform=delivery_items.platform AND p.profile_type='upload')) AS eligible \
-         FROM delivery_items WHERE delivery_id = $1 AND job_id = $2 FOR UPDATE",
-    )
+            EXISTS (SELECT 1 FROM jobs j WHERE j.job_id=d.job_id AND (d.state IN ('submitting','unknown') OR NOT j.draining) AND NOT j.is_paused AND j.status NOT IN ('cancelled','failed')) AND \
+            EXISTS (SELECT 1 FROM browser_profiles p WHERE p.profile_id=d.profile_id AND p.platform=d.platform AND p.profile_type='upload')) AS eligible \
+         FROM delivery_items d WHERE delivery_id = $1 AND job_id = $2 FOR UPDATE",
+        crate::approval::OPERATOR_AUTHORIZED_SQL,
+    ))
     .bind(delivery_id)
     .bind(&locked_job)
+    .bind(operator_only)
     .fetch_one(&mut *tx)
     .await?;
 

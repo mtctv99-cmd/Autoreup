@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import JSONResponse
 
 from sever.api.services.upload_queue import (
@@ -28,7 +28,7 @@ from sever.workers.publish_bridge import get_upload_target
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/v2/external", tags=["External Upload Gateway"])
+upload_router = APIRouter()
 
 EXTERNAL_STAGING_DIR = Path("data/external_staging")
 
@@ -63,8 +63,8 @@ def _is_channel_session_ready(target: dict[str, Any]) -> bool:
     return True
 
 
-@router.get("/channels", summary="Get all upload-ready channels")
-async def list_external_channels() -> dict[str, Any]:
+@upload_router.get("/channels", summary="Get all upload-ready channels")
+async def list_external_channels(request: Request = None) -> dict[str, Any]:
     """Return a clean list of channels available for external upload dispatch."""
     raw_profiles = BrowserProfilesDB.list(type_filter="upload")
     channels = []
@@ -77,7 +77,8 @@ async def list_external_channels() -> dict[str, Any]:
 
         platform = str(target.get("platform") or "").lower()
         upload_window = target.get("upload_window") or {}
-        session_ok = _is_channel_session_ready(target)
+        checker = getattr(request.app.state, "upload_readiness", None) if request else None
+        session_ok = checker(target, cid) if checker else _is_channel_session_ready(target)
 
         channels.append({
             "id": cid,
@@ -99,7 +100,7 @@ async def list_external_channels() -> dict[str, Any]:
     }
 
 
-@router.post("/upload", summary="Dispatch a video to the upload queue")
+@upload_router.post("/upload", summary="Dispatch a video to the upload queue")
 async def create_external_upload(
     channel_id: str = Form(..., description="Target channel ID from /channels"),
     title: str = Form(..., description="Video title"),
@@ -114,6 +115,7 @@ async def create_external_upload(
     video_path: Optional[str] = Form(None, description="Local server file path (if already on server)"),
     thumbnail_file: Optional[UploadFile] = File(None, description="Uploaded thumbnail image"),
     thumbnail_path: Optional[str] = Form(None, description="Local server thumbnail path"),
+    request: Request = None,
 ) -> dict[str, Any]:
     """Submit a video for publishing to YouTube, TikTok, or Facebook."""
     # 1. Validate target channel
@@ -124,9 +126,18 @@ async def create_external_upload(
             detail=f"Upload channel '{channel_id}' not found or has no valid platform target",
         )
 
+    checker = getattr(request.app.state, "upload_readiness", None) if request else None
+    if checker and (channel_id in {".", ".."} or Path(channel_id).name != channel_id):
+        raise HTTPException(status_code=400, detail="Invalid channel ID")
+    if checker and not checker(target, channel_id):
+        raise HTTPException(status_code=409, detail="needs_auth")
+
     # 2. Resolve video source
     task_id = f"ext_{uuid.uuid4().hex[:12]}"
-    task_dir = EXTERNAL_STAGING_DIR / task_id
+    staging = getattr(request.app.state, "upload_staging", EXTERNAL_STAGING_DIR) if request else EXTERNAL_STAGING_DIR
+    task_dir = staging / task_id
+    if checker:
+        request.state.upload_tmp = task_dir
     task_dir.mkdir(parents=True, exist_ok=True)
 
     resolved_video_path: str = ""
@@ -173,7 +184,8 @@ async def create_external_upload(
     platform = str(target.get("platform") or "").lower()
     upload_immediately = (publish_mode.lower() == "immediately")
 
-    ps = PublishService()
+    queue = getattr(request.app.state, "upload_queue", None) if request else None
+    ps = PublishService(upload_queue_base=str(queue)) if queue else PublishService()
     try:
         manifest_dir = ps.write_manifest(
             job_id=task_id,
@@ -204,6 +216,7 @@ async def create_external_upload(
             page_name=target.get("page_name", ""),
             page_url=target.get("page_url", ""),
             language=target.get("language") or "vi",
+            channel_ucid=(target.get("channel_ucid") or "") if checker else "",
         )
     except Exception as exc:
         logger.exception("Failed to enqueue external upload: %s", exc)
@@ -237,13 +250,14 @@ async def create_external_upload(
     }
 
 
-@router.get("/upload/{task_id}", summary="Get status of an upload task")
-async def get_external_upload_status(task_id: str) -> dict[str, Any]:
+@upload_router.get("/upload/{task_id}", summary="Get status of an upload task")
+async def get_external_upload_status(task_id: str, request: Request = None) -> dict[str, Any]:
     """Query the current progress/result of an uploaded video task."""
-    entries = read_upload_queue_entries()
+    queue = getattr(request.app.state, "upload_queue", None) if request else None
+    entries = read_upload_queue_entries(base_dir=queue) if queue else read_upload_queue_entries()
     matched = None
     for e in entries:
-        if e.get("job_id") == task_id or e.get("id") == task_id or (e.get("job_id") or "").startswith(task_id):
+        if e.get("job_id") == task_id or e.get("id") == task_id or (not queue and (e.get("job_id") or "").startswith(task_id)):
             matched = e
             break
 
@@ -253,11 +267,17 @@ async def get_external_upload_status(task_id: str) -> dict[str, Any]:
             detail=f"Upload task '{task_id}' not found in the upload queue",
         )
 
+    readiness = {}
+    if queue:
+        cid = str(matched.get("channel_id") or "")
+        target = await get_upload_target(cid)
+        readiness["session_ready"] = bool(target and request.app.state.upload_readiness(target, cid))
     q_status = matched.get("queue_status") or matched.get("status") or "pending"
 
     return {
         "ok": True,
         "task_id": task_id,
+        **readiness,
         "status": q_status,
         "platform": matched.get("platform"),
         "channel_id": matched.get("channel_id"),
@@ -269,6 +289,10 @@ async def get_external_upload_status(task_id: str) -> dict[str, Any]:
         "last_error": matched.get("last_error") or matched.get("error"),
         "retry_count": matched.get("retry_count", 0),
     }
+
+
+router = APIRouter(prefix="/api/v2/external", tags=["External Upload Gateway"])
+router.include_router(upload_router)
 
 
 @router.post("/upload/{task_id}/retry", summary="Retry a failed upload task")

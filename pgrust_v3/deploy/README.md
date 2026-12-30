@@ -1,4 +1,4 @@
-# AutoReup V2 0.1.46 on Linux x86-64
+# AutoReup V2 0.1.47 on Linux x86-64
 
 Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains seven binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
 
@@ -147,7 +147,7 @@ Open Ubuntu with `wsl -d Ubuntu` from Windows. Copy the verified Linux archive i
     archive=autoreup-0.1.40-lama-cpu.tar.gz
     (cd "$private" && sha256sum -c "$archive.sha256")
     work=$(mktemp -d)
-    tar -xf autoreup-0.1.46-linux.tar.gz -C "$work"
+    tar -xf autoreup-0.1.47-linux.tar.gz -C "$work"
     mkdir "$work/lama"
     tar -xf "$private/$archive" -C "$work/lama"
     (cd "$work/lama" && sha256sum -c ../pgrust_v3/deploy/lama-cpu.sha256)
@@ -192,9 +192,9 @@ The reusable packaging entrypoint is scripts/release/package.py with adjacent pi
 
 ## Packaged upload launch
 
-The upload unit now calls deploy/upload_launcher.py. Its default mode is disabled and exits successfully without opening a database or gateway. Provisioning installs upload.env and sever-upload.json only when absent. Existing files are preserved. Python 3.11 or later and the existing legacy gateway and platform consumers are required.
+The upload unit now calls deploy/upload_launcher.py. Its default mode is disabled and exits successfully without opening a database or gateway. Provisioning installs upload.env and sever-upload.json only when absent. Existing files are preserved. Use Python 3.11 or later. For the isolated V2 gateway and consumer, follow [the external upload runtime guide](EXTERNAL_UPLOAD_RUNTIME.md).
 
-For an isolated deployment, fill controller.env with the isolated database and artifact root. Keep upload.env mode 0600. Set PGRUST_UPLOAD_MODE=dry-run to exercise queue handling without submission. For actual publication, an operator must set PGRUST_UPLOAD_MODE=live, PGRUST_UPLOAD_LIVE_CONFIRM=I_ACCEPT_LIVE_UPLOAD, a protected SEVER_API_KEY and an absolute PGRUST_SEVER_CONFIG whose enabled field is true. Match its loopback port to the legacy gateway. Keep the durable ledger and configuration outside the artifact root. Keep final artifacts immutable. The shipped JSON has enabled=false.
+For an isolated deployment, fill controller.env with the isolated database and artifact root. Keep upload.env mode 0600. Set PGRUST_UPLOAD_MODE=dry-run to exercise queue handling without submission. For actual publication, an operator must set PGRUST_UPLOAD_MODE=live, PGRUST_UPLOAD_LIVE_CONFIRM=I_ACCEPT_LIVE_UPLOAD, a protected SEVER_API_KEY and an absolute PGRUST_SEVER_CONFIG whose enabled field is true. Match its loopback port to the configured gateway. Set PGRUST_UPLOAD_OPERATOR_ONLY=true to restrict the worker to operator-approved requests. Keep the durable ledger and configuration outside the artifact root. Keep final artifacts immutable. The shipped JSON has enabled=false.
 
 Run /usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/upload_launcher.py --check in the intended service environment before starting autoreup-upload. This validates settings without DB or gateway traffic. The unit runs the same preflight. The live command invokes the packaged upload_worker with the Python bridge as separate arguments, adapter timeout 300 seconds and profile lease TTL 420 seconds. Overrides require TTL at least timeout plus 60 seconds. A unique worker ID is configured in upload.env. No shell parsing is used. After isolated validation and separate production authorization, the operator can start the unit with systemctl start autoreup-upload. This release does not start it or approve historical delivery rows.
 

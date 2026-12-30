@@ -1,3 +1,8 @@
+# AutoReup V2 0.1.47
+
+- Thêm [hướng dẫn vận hành hàng đợi đăng video](deploy/EXTERNAL_UPLOAD_RUNTIME.md) với gateway nội bộ và tiến trình xử lý riêng cho V2. Giữ nguyên hàng đợi cũ.
+- Bổ sung kiểm tra quyền khi duyệt đăng thủ công. Worker có chế độ chỉ nhận tác vụ đã được người vận hành duyệt.
+
 # AutoReup V2 0.1.46
 
 - Cung cấp đường khởi chạy FunASR rõ ràng trong [hướng dẫn FunASR](deploy/FUNASR.md), với cấu hình worker riêng và warm service STT trên cổng 18181. Service chỉ sẵn sàng sau khi nạp model và xác nhận engine, model, thiết lập cùng thư mục artifact khớp cấu hình. Backend sai hoặc thiếu model gây lỗi rõ ràng, không tự chuyển engine hay tải model.

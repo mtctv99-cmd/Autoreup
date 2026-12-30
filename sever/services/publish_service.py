@@ -160,6 +160,7 @@ class PublishService:
         episode_number: int | None = None,
         now: datetime | None = None,
         language: str = "",
+        channel_ucid: str = "",
     ) -> str:
         """Create a manifest and video in the pending folder for a specific channel."""
         upload_window = upload_window or {}
@@ -229,6 +230,7 @@ class PublishService:
                 "page_target": page_target,
                 "parent_profile_id": parent_profile_id,
                 "browser_profile_id": browser_profile_id,
+                **({"channel_ucid": channel_ucid} if channel_ucid else {}),
                 "facebook_role": facebook_role,
                 "page_id": page_id,
                 "page_name": page_name,

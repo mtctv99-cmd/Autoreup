@@ -74,6 +74,10 @@ impl IntoResponse for ApiError {
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
+        .route(
+            "/api/v2/deliveries/profiles/{profile_id}/manual-drafts",
+            get(publish::draft_policy).patch(publish::update_draft_policy),
+        )
         .route("/api/v2/deliveries/review", get(publish::review))
         .route("/api/v2/deliveries/approve", post(publish::approve))
         .route("/jobs", post(jobs::create_job))

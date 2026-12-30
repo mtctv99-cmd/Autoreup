@@ -1,5 +1,5 @@
 use delivery::{
-    approval::{review_action, ApproveDelivery},
+    approval::{manual_drafts, review_action, ApproveDelivery, OPERATOR_AUTHORIZED_SQL},
     planner::plan_final_for_review,
 };
 use serde_json::json;
@@ -48,6 +48,27 @@ async fn approval_cas_and_auto_only_new_final() {
         let profile = format!("pub-{platform}-{suffix}");
         sqlx::query("INSERT INTO browser_profiles(profile_id,name,platform,profile_type,config) VALUES($1,$1,$2,'upload',$3)")
             .bind(&profile).bind(platform).bind(json!({"delivery_plan_enabled":true,"language":"vi"})).execute(&pool).await.unwrap();
+        assert_eq!(
+            manual_drafts(&pool, &profile, Some(false)).await.unwrap()["delivery_plan_enabled"],
+            false
+        );
+        let skipped = format!("skip-{platform}-{suffix}");
+        final_for(&pool, &skipped, &profile).await;
+        assert_eq!(
+            manual_drafts(&pool, &profile, Some(true)).await.unwrap()["auto_publish_enabled"],
+            false
+        );
+        assert_eq!(
+            manual_drafts(&pool, &profile, None).await.unwrap()["delivery_plan_enabled"],
+            true
+        );
+        assert!(!sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM delivery_items WHERE job_id=$1)"
+        )
+        .bind(&skipped)
+        .fetch_one(&pool)
+        .await
+        .unwrap());
         let job = format!("manual-{platform}-{suffix}");
         let key = final_for(&pool, &job, &profile).await;
         let row =
@@ -89,6 +110,33 @@ async fn approval_cas_and_auto_only_new_final() {
         assert_eq!(authorization["source"], "operator");
         assert_eq!(authorization["sha256"], req.sha256);
         assert_eq!(authorization["channel_id"], profile);
+        let check =
+            format!("SELECT {OPERATOR_AUTHORIZED_SQL} FROM delivery_items d WHERE job_id=$1");
+        let mut tx = pool.begin().await.unwrap();
+        for state in ["ready", "retry_wait", "unknown", "submitting"] {
+            sqlx::query("UPDATE delivery_items SET state=$2 WHERE delivery_id=$1")
+                .bind(req.delivery_id)
+                .bind(state)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            assert!(sqlx::query_scalar::<_, bool>(&check)
+                .bind(&job)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap());
+        }
+        sqlx::query("DELETE FROM outbox WHERE dedup_key=$1")
+            .bind(format!("delivery.approved:{}", req.intent_key))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        assert!(!sqlx::query_scalar::<_, bool>(&check)
+            .bind(&job)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap());
+        tx.rollback().await.unwrap();
         let historical = format!("historical-{platform}-{suffix}");
         let old_key = final_for(&pool, &historical, &profile).await;
         sqlx::query("UPDATE browser_profiles SET config=config||'{\"auto_publish_enabled\":true}'::jsonb WHERE profile_id=$1").bind(&profile).execute(&pool).await.unwrap();
@@ -100,10 +148,17 @@ async fn approval_cas_and_auto_only_new_final() {
         let old=sqlx::query("SELECT state,EXISTS(SELECT 1 FROM outbox o WHERE o.dedup_key='delivery.authorized:'||d.intent_key) AS authorized FROM delivery_items d WHERE job_id=$1").bind(&historical).fetch_one(&pool).await.unwrap();
         assert_eq!(old.get::<String, _>("state"), "planned");
         assert!(!old.get::<bool, _>("authorized"));
+        assert!(manual_drafts(&pool, &profile, Some(true)).await.is_err());
+        assert!(manual_drafts(&pool, &profile, Some(false)).await.is_err());
         let auto = format!("auto-{platform}-{suffix}");
         final_for(&pool, &auto, &profile).await;
         let new=sqlx::query("SELECT state,(SELECT payload->>'source' FROM outbox o WHERE o.dedup_key='delivery.authorized:'||d.intent_key) AS source FROM delivery_items d WHERE job_id=$1").bind(&auto).fetch_one(&pool).await.unwrap();
         assert_eq!(new.get::<String, _>("state"), "ready");
         assert_eq!(new.get::<String, _>("source"), "profile_auto");
+        assert!(!sqlx::query_scalar::<_, bool>(&check)
+            .bind(&auto)
+            .fetch_one(&pool)
+            .await
+            .unwrap());
     }
 }

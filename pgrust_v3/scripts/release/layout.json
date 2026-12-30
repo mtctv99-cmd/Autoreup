@@ -961,7 +961,15 @@
     "pgrust_v3/deploy/FUNASR.md": 420,
     "pgrust_v3/deploy/worker-pools-fixed5-stt.env.example": 420,
     "pgrust_v3/deploy/worker-pools-fixed6-stt.env.example": 420,
-    "pgrust_v3/python_worker_sdk/funasr_service.py": 420
+    "pgrust_v3/python_worker_sdk/funasr_service.py": 420,
+    "sever/api/routes/external_upload.py": 420,
+    "sever/config/static.py": 420,
+    "sever/external_upload.py": 420,
+    "sever/services/publish_service.py": 420,
+    "sever/upload_queue/oauth_tokens.py": 420,
+    "sever/upload_queue/worker.py": 420,
+    "sever/version.py": 420,
+    "pgrust_v3/deploy/EXTERNAL_UPLOAD_RUNTIME.md": 420
   },
   "vendor": {
     "pgrust_v3/vendor/pgrust-0.4-beta-linux-x86_64/ACKNOWLEDGEMENTS.md": "36380c9e101288574c81c3eda1033158a2cd3ab4484c8a212ee73efce27bf298",
@@ -2215,7 +2223,19 @@
     "pgrust_v3/deploy/worker-pools-fixed6-stt.env.example",
     "pgrust_v3/python_worker_sdk/funasr_service.py",
     "pgrust_v3/python_worker_sdk/tests/test_funasr_service.py",
-    "pgrust_v3/crates/media/src/worker/stt_backend.rs"
+    "pgrust_v3/crates/media/src/worker/stt_backend.rs",
+    "sever/api/routes/external_upload.py",
+    "sever/config/static.py",
+    "sever/external_upload.py",
+    "sever/services/publish_service.py",
+    "sever/upload_queue/oauth_tokens.py",
+    "sever/upload_queue/worker.py",
+    "sever/version.py",
+    "pgrust_v3/deploy/EXTERNAL_UPLOAD_RUNTIME.md",
+    "sever/tests/test_external_upload_runtime.py",
+    "fontend_v3/src/components/ManualDrafts.tsx",
+    "fontend_v3/src/lib/manualDrafts.ts",
+    "fontend_v3/tests/manualDrafts.test.mjs"
   ],
   "excluded": [
     "pgrust_v3/-039-scheduler-chaos.txt",

@@ -40,6 +40,17 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(args[-4:], ["--adapter-timeout", "300", "--profile-lease-ttl", "420"])
         self.assertNotIn("fixture-secret", " ".join(args))
 
+    def test_operator_only_requires_strict_boolean_and_live_confirmation(self):
+        self.assertNotIn("--operator-only", launcher.command(self.env)[1])
+        env = dict(self.env, PGRUST_UPLOAD_OPERATOR_ONLY="true")
+        self.assertIn("--operator-only", launcher.command(env)[1])
+        self.assertIn("--operator-only", launcher.command(dict(env, PGRUST_UPLOAD_MODE="dry-run"))[1])
+        with self.assertRaises(ValueError):
+            launcher.command(dict(env, PGRUST_UPLOAD_LIVE_CONFIRM=""))
+        for invalid in ("1", "", "True", "operator"):
+            with self.assertRaises(ValueError):
+                launcher.command(dict(env, PGRUST_UPLOAD_OPERATOR_ONLY=invalid))
+
     def test_missing_optin_rejected(self):
         for key in ("PGRUST_UPLOAD_LIVE_CONFIRM", "SEVER_API_KEY", "PGRUST_DATABASE_URL"):
             env = dict(self.env)

@@ -48,7 +48,7 @@ def published_url(platform, url):
     return bool(re.fullmatch(patterns[platform] + r'/?(?:[?&#].*)?', url, re.ASCII))
 
 
-def dispatch(request, config, root, api_key, ledger):
+def dispatch(request, config, root, api_key, ledger, operator_only=False):
     action, item = request['action'], request['item']
     key = item['intent_key']
     channel, platform = item['destination'], item['platform']
@@ -57,6 +57,14 @@ def dispatch(request, config, root, api_key, ledger):
             platform not in ('youtube', 'facebook', 'tiktok') or
             type(port) is not int or not 1 <= port <= 65535):
         raise ValueError('invalid target')
+    if operator_only:
+        snapshot = item.get('publish_authorization')
+        if (not isinstance(snapshot, dict) or snapshot.get('source') != 'operator' or
+                snapshot.get('intent_key') != key or type(snapshot.get('final_revision')) is not int or
+                snapshot['final_revision'] != item['final_revision'] or snapshot.get('channel_id') != channel or
+                snapshot.get('platform') != platform or snapshot.get('final_artifact_key') != item['final_artifact_key'] or
+                not re.fullmatch('[a-f0-9]{64}', snapshot.get('sha256', '')) or not snapshot['title'].strip()):
+            raise ValueError('manual approval required')
     binding = json.dumps([port, channel, platform, item['final_artifact_key'], item['final_revision']])
     row = ledger.execute('SELECT binding,task FROM dispatch WHERE intent=?', (key,)).fetchone()
     if row:
@@ -77,7 +85,7 @@ def dispatch(request, config, root, api_key, ledger):
     # The command worker supplies the durable transaction authorization. Its
     # stdin is a trusted local process boundary, just like the protected config.
     # Existing installations may keep explicit config approvals as an override.
-    approval = config.get('approvals', {}).get(key)
+    approval = None if operator_only else config.get('approvals', {}).get(key)
     if approval is None:
         approval = item.get('publish_authorization')
         if approval and (approval.get('source') not in ('operator', 'profile_auto') or
@@ -160,11 +168,14 @@ def run(request, env):
         root = Path(env['PGRUST_ARTIFACT_ROOT'])
         if not root.is_absolute():
             raise ValueError('invalid root')
+        operator_only = env.get('PGRUST_UPLOAD_OPERATOR_ONLY', 'false')
+        if operator_only not in ('true', 'false'):
+            raise ValueError('invalid operator-only setting')
         ledger = sqlite3.connect(db)
         try:
             ledger.execute('PRAGMA synchronous=FULL')
             ledger.execute('CREATE TABLE IF NOT EXISTS dispatch(intent TEXT PRIMARY KEY, binding TEXT NOT NULL, task TEXT UNIQUE)')
-            return dispatch(request, config, root, api_key, ledger)
+            return dispatch(request, config, root, api_key, ledger, operator_only == 'true')
         finally:
             ledger.close()
     except Exception:

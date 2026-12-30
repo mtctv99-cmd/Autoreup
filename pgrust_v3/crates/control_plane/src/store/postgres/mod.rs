@@ -301,6 +301,19 @@ impl PgStore {
 
 #[async_trait]
 impl ControlPlaneStore for PgStore {
+    async fn manual_drafts(
+        &self,
+        profile_id: &str,
+        enabled: Option<bool>,
+    ) -> Result<serde_json::Value, StoreError> {
+        delivery::approval::manual_drafts(&self.pool, profile_id, enabled)
+            .await
+            .map_err(|e| match e {
+                delivery::PlannerError::Db(e) => map_err(e),
+                delivery::PlannerError::Invalid(e) => StoreError::InvalidInput(e),
+                delivery::PlannerError::Transition(e) => StoreError::Conflict(e),
+            })
+    }
     async fn delivery_review_action(
         &self,
         approval: Option<delivery::approval::ApproveDelivery>,

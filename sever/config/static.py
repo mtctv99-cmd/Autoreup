@@ -1074,3 +1074,12 @@ def get_redis_job_ttl_seconds() -> int:
         return int(raw) if raw else 14 * 86400
     except ValueError:
         return 14 * 86400
+
+
+def get_external_upload_runtime_config() -> dict[str, str]:
+    """Dedicated upload runtime configuration."""
+    return {
+        "queue_dir": os.getenv("SEVER_EXTERNAL_UPLOAD_QUEUE_DIR", "").strip(),
+        "enabled": os.getenv("SEVER_EXTERNAL_UPLOAD_ENABLED", "false").strip().lower(),
+        "api_key": get_sever_api_key().strip(),
+    }

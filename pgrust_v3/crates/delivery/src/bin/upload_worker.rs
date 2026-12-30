@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use delivery::{
-    executor::execute_with_ttl, CommandUploadAdapter, DryRunUploadAdapter, UploadAdapter,
+    executor::execute_with_policy, CommandUploadAdapter, DryRunUploadAdapter, UploadAdapter,
 };
 use serde_json::json;
 use sqlx::{PgPool, Row};
@@ -27,8 +27,12 @@ struct DueItem {
     delivery_id: i64,
 }
 
-async fn fetch_due(pool: &PgPool, limit: i64) -> Result<Vec<DueItem>, sqlx::Error> {
-    let rows = sqlx::query(
+async fn fetch_due(
+    pool: &PgPool,
+    limit: i64,
+    operator_only: bool,
+) -> Result<Vec<DueItem>, sqlx::Error> {
+    let rows = sqlx::query(&format!(
         "SELECT d.delivery_id FROM delivery_items d JOIN jobs j USING(job_id)
          JOIN browser_profiles p ON p.profile_id=d.profile_id AND p.platform=d.platform AND p.profile_type='upload'
          WHERE d.state IN ('ready', 'retry_wait', 'unknown','submitting')
@@ -37,9 +41,12 @@ async fn fetch_due(pool: &PgPool, limit: i64) -> Result<Vec<DueItem>, sqlx::Erro
            AND NOT EXISTS (SELECT 1 FROM profile_leases l WHERE l.profile_id=d.profile_id AND l.expires_at>clock_timestamp())
            AND (d.scheduled_at IS NULL OR d.scheduled_at <= clock_timestamp())
            AND (d.next_retry_at IS NULL OR d.next_retry_at <= clock_timestamp())
+           AND (NOT $2::bool OR {})
          ORDER BY delivery_id ASC LIMIT $1",
-    )
+        delivery::approval::OPERATOR_AUTHORIZED_SQL,
+    ))
     .bind(limit)
+    .bind(operator_only)
     .fetch_all(pool)
     .await?;
     Ok(rows
@@ -63,6 +70,15 @@ async fn main() {
     let lease_ttl_secs = arg_or_env(&args, "--profile-lease-ttl", "PGRUST_PROFILE_LEASE_TTL")
         .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(120);
+    let operator_only = match std::env::var("PGRUST_UPLOAD_OPERATOR_ONLY") {
+        Err(std::env::VarError::NotPresent) => false,
+        Ok(v) if v == "true" => true,
+        Ok(v) if v == "false" => false,
+        _ => panic!("invalid PGRUST_UPLOAD_OPERATOR_ONLY"),
+    };
+    if has_flag(&args, "--operator-only") && !operator_only {
+        panic!("--operator-only requires PGRUST_UPLOAD_OPERATOR_ONLY=true");
+    }
     let once = has_flag(&args, "--once");
 
     let adapter: Arc<dyn UploadAdapter> = match (has_flag(&args, "--live")
@@ -91,15 +107,16 @@ async fn main() {
 
     loop {
         let mut processed = 0usize;
-        match fetch_due(&pool, 16).await {
+        match fetch_due(&pool, 16, operator_only).await {
             Ok(items) => {
                 for item in items {
-                    let result = execute_with_ttl(
+                    let result = execute_with_policy(
                         &pool,
                         adapter.as_ref(),
                         item.delivery_id,
                         &worker_id,
                         lease_ttl_secs,
+                        operator_only,
                     )
                     .await;
                     match result {

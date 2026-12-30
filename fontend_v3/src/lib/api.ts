@@ -7,6 +7,25 @@ import type {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
+import type { Draft, DraftPolicy, approvalSnapshot } from './manualDrafts';
+
+export function manualDraftPolicy(profileId: string, enabled?: boolean) {
+  const path = '/api/v2/deliveries/profiles/' + encodeURIComponent(profileId) + '/manual-drafts';
+  return v2Request<DraftPolicy>(path, enabled === undefined ? {} : {
+    method: 'PATCH', body: JSON.stringify({ delivery_plan_enabled: enabled }),
+  });
+}
+
+export function reviewDrafts() {
+  return v2Request<{ items: Draft[]; limit: number }>('/api/v2/deliveries/review');
+}
+
+export function approveDraft(snapshot: NonNullable<ReturnType<typeof approvalSnapshot>>) {
+  return v2Request<{ delivery_id: number; state: string; replayed: boolean }>('/api/v2/deliveries/approve', {
+    method: 'POST', body: JSON.stringify(snapshot),
+  });
+}
+
 async function apiRequest<T = unknown>(path: string, init?: RequestInit, timeoutMs = 30_000): Promise<T> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), timeoutMs);

@@ -16,10 +16,16 @@ def sha(b):return hashlib.sha256(b).hexdigest()
 def js(d):return (json.dumps(d,sort_keys=True,indent=2)+'\n').encode()
 def read(base,n):
  f=base/n;need(f.is_file() and f.resolve()==base.resolve()/n and not f.is_symlink(),'Missing or redirected '+n);return f.read_bytes()
-scope=['pgrust_v3','fontend_v3'];tracked=set(git('ls-files',*scope).splitlines());new=set(git('ls-files','--others','--exclude-standard',*scope).splitlines());changed=set(git('diff','--name-only','HEAD','--',*scope).splitlines())
+# Overlay for a provisioned sever installation. Keep unrelated legacy code and state out.
+overlay={"sever/"+n+".py" for n in ("api/routes/external_upload", "config/static", "external_upload", "services/publish_service", "upload_queue/oauth_tokens", "upload_queue/worker", "version")}
+overlay_tests={"sever/tests/test_external_upload_runtime.py"}
+need({n for n in L['linux'] if n.startswith('sever/')}==overlay,'Review sever runtime overlay')
+need({n for n in list(L['source'])+L['extra']+a.add if n.startswith('sever/')}==overlay|overlay_tests,'Review sever source overlay')
+scope=['pgrust_v3','fontend_v3',*sorted(overlay|overlay_tests)];tracked=set(git('ls-files',*scope).splitlines());new=set(git('ls-files','--others','--exclude-standard',*scope).splitlines());changed=set(git('diff','--name-only','HEAD','--',*scope).splitlines())
 base=set(L['source']);extra=set(L['extra']+a.add)-base
 need(base<=tracked,'Missing tracked '+str(base-tracked));need(extra<=tracked|new,'Missing extras '+str(extra-tracked-new))
 for n in extra:
+ if n in overlay|overlay_tests: continue
  need(re.fullmatch(r'(?:pgrust_v3/(?:crates|tests|scripts|docs|deploy|evidence|migrations|experiments|python_worker_sdk)|fontend_v3/(?:src|tests))/(?:[\w-]+/)*(?:Dockerfile|\.gitignore|[\w.-]+\.(?:rs|py|md|ts|tsx|mjs|sql|sh|ps1|service|conf|json|env\.example))',n) and not re.search(r'(?i)(target|node_modules|__pycache__|/dist/|secret|credential|scratch|/tmp/|\.env\.(?!example$))',n),'Review extra '+n)
 captures=L['captures']
 need(not set(captures)&(base|extra|set(L['linux'])|set(L['vendor'])), 'Capture must be source only')

@@ -94,6 +94,30 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.invoke()['outcome'], 'retryable')
         self.assertEqual(self.calls, [])
 
+    def test_operator_only_checks_snapshot_even_with_config_and_receipt(self):
+        self.env['PGRUST_UPLOAD_OPERATOR_ONLY'] = 'true'
+        self.item['state'] = 'retry_wait'
+        self.invoke()
+        snapshot = dict(self.approval, source='operator', intent_key='intent', final_revision=1)
+        for change in (dict(source='profile_auto'), dict(final_revision=True), dict(intent_key='other')):
+            self.item['publish_authorization'] = dict(snapshot, **change)
+            self.invoke()
+        self.item['publish_authorization'] = snapshot
+        self.env['PGRUST_UPLOAD_OPERATOR_ONLY'] = 'True'
+        self.invoke()
+        self.assertEqual(self.calls, [])
+        self.env['PGRUST_UPLOAD_OPERATOR_ONLY'] = 'true'
+        self.config['approvals']['intent'] = dict(snapshot, title='config override')
+        self.invoke()
+        self.assertEqual(self.form['title'], [snapshot['title']])
+        self.item['state'] = 'unknown'
+        self.item['publish_authorization'] = dict(snapshot, source='profile_auto')
+        self.assertEqual(self.invoke('reconcile')['outcome'], 'retry_later')
+        self.assertEqual([m for m, _ in self.calls], ['GET', 'POST'])
+        self.item['publish_authorization'] = snapshot
+        self.invoke('reconcile')
+        self.assertEqual([m for m, _ in self.calls], ['GET', 'POST', 'GET'])
+
     def test_lost_receipt_never_reposts(self):
         self.drop = True
         self.assertEqual(self.invoke()['outcome'], 'ambiguous_unknown')

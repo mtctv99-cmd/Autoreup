@@ -94,3 +94,17 @@ def load_token(profile_id: str, channel_ucid: str = "") -> ChannelToken | None:
         logger.warning("youtube oauth: stored token for %s cannot be decrypted", owner_profile)
         return None
     return ChannelToken(profile_id=owner_profile, channel_id=channel_id, refresh_token=secret)
+
+
+def upload_token_ready(profile_id: str, channel_ucid: str = "") -> bool:
+    """Check uploader credentials locally without refreshing or contacting Google."""
+    try:
+        if not all(value.strip() for value in client_credentials()):
+            return False
+        expected = channel_ucid.strip()
+        token = load_token(profile_id.strip(), expected)
+        return bool(token and token.refresh_token.strip() and token.channel_id.strip()
+                    and (not expected or token.channel_id.strip() == expected))
+    except Exception:
+        # A missing database/table or bad config must leave the job unclaimed.
+        return False
