@@ -369,14 +369,7 @@ fn linux_admit(e: &Env, v: &Value, r: &str, s: usize, cancelled: &AtomicBool) ->
     if stages.contains(&"separate_audio") && preflight::separator(e).is_err() {
         return None;
     }
-    let gpu = r == "gpu"
-        || (stages.contains(&"stt") && get(e, "PGRUST_STT_PROVIDER", "") == "cuda")
-        || (stages.contains(&"overlay_chunk")
-            && get(e, "PGRUST_VIDEO_ENCODER", "").contains("nvenc"))
-        || (r == "clean_chunk"
-            && (get(e, "PGRUST_LAMA_GPU", "") == "1"
-                || (get(e, "PGRUST_SEP_PRESET", "") == "tiger-onnx"
-                    && get(e, "PGRUST_SEP_DEVICE", "") != "cpu")));
+    let gpu = requires_gpu(r, &stages, e);
     let mut rows = Vec::new();
     if gpu {
         let mut c = Command::new("nvidia-smi");
@@ -438,9 +431,33 @@ fn linux_admit(e: &Env, v: &Value, r: &str, s: usize, cancelled: &AtomicBool) ->
     ))
 }
 
+fn requires_gpu(r: &str, stages: &[&str], e: &Env) -> bool {
+    r == "gpu"
+        || (stages.contains(&"stt") && get(e, "PGRUST_STT_PROVIDER", "") == "cuda")
+        || (stages.contains(&"overlay_chunk")
+            && get(e, "PGRUST_VIDEO_ENCODER", "").contains("nvenc"))
+        || (r == "clean_chunk"
+            && (get(e, "PGRUST_LAMA_GPU", "") == "1"
+                || (get(e, "PGRUST_SEP_PRESET", "") == "tiger-onnx"
+                    && get(e, "PGRUST_SEP_DEVICE", "") != "cpu")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grouped_render_resource_classification() {
+        let render = vec!["watermark", "overlay_chunk", "final_concat"];
+        let mut e = Env::new();
+        e.insert("PGRUST_VIDEO_ENCODER".into(), "libx264".into());
+        assert!(!requires_gpu("render_group", &render, &e));
+        e.insert("PGRUST_VIDEO_ENCODER".into(), "h264_nvenc".into());
+        assert!(requires_gpu("render_group", &render, &e));
+        assert!(!requires_gpu("stt", &["stt"], &e));
+        e.insert("PGRUST_STT_PROVIDER".into(), "cuda".into());
+        assert!(requires_gpu("stt", &["stt"], &e));
+        assert!(!requires_gpu("cpu", &["tts", "translate"], &e));
+    }
     fn env() -> Env {
         Env::from([("PGRUST_NODE_ID".into(), "node-tts".into())])
     }

@@ -1,4 +1,4 @@
-# AutoReup V2 0.1.45 on Linux x86-64
+# AutoReup V2 0.1.46 on Linux x86-64
 
 Use an isolated host first. No credentials, user data, model weights or external provider runtimes are distributed. The Linux archive contains seven binaries, the UI, migrations, service templates and the PgRust engine with notices. The separate source archive requires Rust and npm dependencies. Verify SHA256.txt before extracting into an empty directory under /opt/autoreup. Check each binary with ldd. Provide Python 3.11+, ffmpeg, ffprobe, download tools and the speech, OCR, translation and synthesis providers required by your profiles.
 
@@ -147,7 +147,7 @@ Open Ubuntu with `wsl -d Ubuntu` from Windows. Copy the verified Linux archive i
     archive=autoreup-0.1.40-lama-cpu.tar.gz
     (cd "$private" && sha256sum -c "$archive.sha256")
     work=$(mktemp -d)
-    tar -xf autoreup-0.1.45-linux.tar.gz -C "$work"
+    tar -xf autoreup-0.1.46-linux.tar.gz -C "$work"
     mkdir "$work/lama"
     tar -xf "$private/$archive" -C "$work/lama"
     (cd "$work/lama" && sha256sum -c ../pgrust_v3/deploy/lama-cpu.sha256)
@@ -199,3 +199,6 @@ For an isolated deployment, fill controller.env with the isolated database and a
 Run /usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/upload_launcher.py --check in the intended service environment before starting autoreup-upload. This validates settings without DB or gateway traffic. The unit runs the same preflight. The live command invokes the packaged upload_worker with the Python bridge as separate arguments, adapter timeout 300 seconds and profile lease TTL 420 seconds. Overrides require TTL at least timeout plus 60 seconds. A unique worker ID is configured in upload.env. No shell parsing is used. After isolated validation and separate production authorization, the operator can start the unit with systemctl start autoreup-upload. This release does not start it or approve historical delivery rows.
 
 Manual approvals and opt-in profile auto publication remain separate database controls described in crates/delivery/SEVER_UPLOAD.md. Leaving the launcher disabled prevents dispatch even when a profile has auto publication enabled. Disabling the launcher for future starts does not terminate an already running worker. Drain and stop that unit before changing active publication policy.
+# Intended FunASR STT launch
+
+For the selected release STT backend, follow [the complete warm FunASR profile](FUNASR.md). It provides explicit offline model configuration, worker backend matching and bounded readiness. Provisioning remains inactive until an operator chooses to start services. Existing pool and TTS settings are preserved.

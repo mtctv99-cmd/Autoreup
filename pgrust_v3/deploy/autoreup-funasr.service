@@ -1,0 +1,27 @@
+[Unit]
+Description=AutoReup offline warm FunASR STT
+After=network.target
+RequiresMountsFor=/srv/autoreup/artifacts /srv/autoreup/models
+
+[Service]
+Type=exec
+User=autoreup-worker
+Group=autoreup
+UMask=0007
+WorkingDirectory=/opt/autoreup/pgrust_v3
+EnvironmentFile=/etc/autoreup/funasr.env
+ExecStart=/usr/bin/python3 /opt/autoreup/pgrust_v3/deploy/funasr_launcher.py
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/autoreup/artifacts /var/lib/autoreup-worker
+StateDirectory=autoreup-worker
+StateDirectoryMode=0700
+KillMode=control-group
+TimeoutStopSec=130
+
+[Install]
+WantedBy=multi-user.target

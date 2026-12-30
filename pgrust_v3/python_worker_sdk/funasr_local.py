@@ -38,6 +38,8 @@ class LocalFunASR:
         if not results:
             return []
         result = results[0]
+        if str(result.get("text", "")).strip() and not result.get("sentence_info"):
+            raise RuntimeError("FunASR returned recognition without sentence timestamps")
         return [
             {"start_ms": int(s["start"]), "end_ms": int(s["end"]), "text": str(s["text"])}
             for s in result.get("sentence_info", [])

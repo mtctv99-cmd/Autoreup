@@ -841,6 +841,10 @@ impl MediaWorkerExecutor {
                 code: "stt_invalid_json",
                 msg: "Failed to read STT JSON response".into(),
             })?;
+            super::stt_backend::validate_response_identity(
+                &body,
+                self.cfg.stt_expected_engine.as_deref(),
+            )?;
             if body.get("segments").is_some() {
                 let mut segments: Vec<Segment> = serde_json::from_value(body["segments"].clone())
                     .map_err(|e| WorkerExecError::Permanent {

@@ -20,7 +20,7 @@ scope=['pgrust_v3','fontend_v3'];tracked=set(git('ls-files',*scope).splitlines()
 base=set(L['source']);extra=set(L['extra']+a.add)-base
 need(base<=tracked,'Missing tracked '+str(base-tracked));need(extra<=tracked|new,'Missing extras '+str(extra-tracked-new))
 for n in extra:
- need(re.fullmatch(r'(?:pgrust_v3/(?:crates|tests|scripts|docs|deploy|evidence|migrations|experiments)|fontend_v3/(?:src|tests))/(?:[\w-]+/)*(?:Dockerfile|\.gitignore|[\w.-]+\.(?:rs|py|md|ts|tsx|mjs|sql|sh|ps1|service|json|env\.example))',n) and not re.search(r'(?i)(target|node_modules|__pycache__|/dist/|secret|credential|scratch|/tmp/|\.env\.(?!example$))',n),'Review extra '+n)
+ need(re.fullmatch(r'(?:pgrust_v3/(?:crates|tests|scripts|docs|deploy|evidence|migrations|experiments|python_worker_sdk)|fontend_v3/(?:src|tests))/(?:[\w-]+/)*(?:Dockerfile|\.gitignore|[\w.-]+\.(?:rs|py|md|ts|tsx|mjs|sql|sh|ps1|service|conf|json|env\.example))',n) and not re.search(r'(?i)(target|node_modules|__pycache__|/dist/|secret|credential|scratch|/tmp/|\.env\.(?!example$))',n),'Review extra '+n)
 captures=L['captures']
 need(not set(captures)&(base|extra|set(L['linux'])|set(L['vendor'])), 'Capture must be source only')
 need(set(captures)<=tracked|new,'Missing capture')

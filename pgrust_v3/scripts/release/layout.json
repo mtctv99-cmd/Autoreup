@@ -952,7 +952,16 @@
     "pgrust_v3/migrations/0022_series_archive_repair.sql": 420,
     "pgrust_v3/deploy/upload_launcher.py": 493,
     "pgrust_v3/deploy/upload.env.example": 420,
-    "pgrust_v3/deploy/sever-upload.json.example": 420
+    "pgrust_v3/deploy/sever-upload.json.example": 420,
+    "pgrust_v3/deploy/funasr_launcher.py": 420,
+    "pgrust_v3/deploy/funasr.env.example": 420,
+    "pgrust_v3/deploy/worker-funasr.env.example": 420,
+    "pgrust_v3/deploy/autoreup-funasr.service": 420,
+    "pgrust_v3/deploy/autoreup-workers-funasr.conf": 420,
+    "pgrust_v3/deploy/FUNASR.md": 420,
+    "pgrust_v3/deploy/worker-pools-fixed5-stt.env.example": 420,
+    "pgrust_v3/deploy/worker-pools-fixed6-stt.env.example": 420,
+    "pgrust_v3/python_worker_sdk/funasr_service.py": 420
   },
   "vendor": {
     "pgrust_v3/vendor/pgrust-0.4-beta-linux-x86_64/ACKNOWLEDGEMENTS.md": "36380c9e101288574c81c3eda1033158a2cd3ab4484c8a212ee73efce27bf298",
@@ -2192,8 +2201,21 @@
     "pgrust_v3/crates/control_plane/src/http/publish.rs",
     "pgrust_v3/crates/control_plane/tests/publish_http.rs",
     "pgrust_v3/crates/control_plane/tests/worker_scale_contract.rs",
+    "pgrust_v3/crates/control_plane/tests/worker_overlap_contract.rs",
     "pgrust_v3/crates/delivery/src/approval.rs",
-    "pgrust_v3/crates/delivery/tests/publish_contract.rs"
+    "pgrust_v3/crates/delivery/tests/publish_contract.rs",
+    "pgrust_v3/deploy/funasr_launcher.py",
+    "pgrust_v3/deploy/test_funasr_launcher.py",
+    "pgrust_v3/deploy/funasr.env.example",
+    "pgrust_v3/deploy/worker-funasr.env.example",
+    "pgrust_v3/deploy/autoreup-funasr.service",
+    "pgrust_v3/deploy/autoreup-workers-funasr.conf",
+    "pgrust_v3/deploy/FUNASR.md",
+    "pgrust_v3/deploy/worker-pools-fixed5-stt.env.example",
+    "pgrust_v3/deploy/worker-pools-fixed6-stt.env.example",
+    "pgrust_v3/python_worker_sdk/funasr_service.py",
+    "pgrust_v3/python_worker_sdk/tests/test_funasr_service.py",
+    "pgrust_v3/crates/media/src/worker/stt_backend.rs"
   ],
   "excluded": [
     "pgrust_v3/-039-scheduler-chaos.txt",

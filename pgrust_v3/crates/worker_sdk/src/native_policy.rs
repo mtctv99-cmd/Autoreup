@@ -55,6 +55,7 @@ pub fn stages(role: &str, special: bool) -> Option<Vec<&'static str>> {
     match role {
         "mixed" => Some(media),
         "render" => Some(vec!["overlay_chunk", "final_concat"]),
+        "render_group" => Some(vec!["watermark", "overlay_chunk", "final_concat"]),
         "cpu" => Some(vec![
             "job_init",
             "metadata",
@@ -227,6 +228,69 @@ mod tests {
         assert!(stages("separate_audio", false).is_none());
         assert_eq!(stages("clean_chunk", false).unwrap().len(), 2);
         assert_eq!(stages("clean_chunk", true).unwrap().len(), 1);
+    }
+    #[test]
+    fn render_group_excludes_stt_and_preserves_existing_roles() {
+        assert_eq!(
+            stages("render_group", false).unwrap(),
+            vec!["watermark", "overlay_chunk", "final_concat"]
+        );
+        assert!(stages("render_group", true).is_none());
+        assert_eq!(
+            stages("render", false).unwrap(),
+            vec!["overlay_chunk", "final_concat"]
+        );
+        assert!(stages("gpu", false).unwrap().contains(&"stt"));
+    }
+    #[test]
+    fn fixed_stt_examples_cover_pipeline_without_overlapping_roles() {
+        for (example, count, clean) in [
+            (
+                include_str!("../../../deploy/worker-pools-fixed5-stt.env.example"),
+                5,
+                1,
+            ),
+            (
+                include_str!("../../../deploy/worker-pools-fixed6-stt.env.example"),
+                6,
+                2,
+            ),
+        ] {
+            let env: Env = example
+                .lines()
+                .filter(|s| !s.is_empty() && !s.starts_with('#'))
+                .map(|s| {
+                    let (k, v) = s.split_once('=').unwrap();
+                    (k.into(), v.into())
+                })
+                .collect();
+            assert_eq!(env["PGRUST_POOL_PROFILE"], "");
+            assert_eq!(env["PGRUST_AUTOSCALE"], "0");
+            assert!(!env.contains_key("PGRUST_LAMA_DEVICES"));
+            let fixture = Env::from([(
+                "PGRUST_LAMA_DEVICES".into(),
+                if clean == 1 { "0" } else { "0,1" }.into(),
+            )]);
+            let p = pools(Some(&env["PGRUST_POOLS"]), devices(&fixture).unwrap().len()).unwrap();
+            assert_eq!(p.len(), 5);
+            assert_eq!(p["clean_chunk"], [clean; 3]);
+            for role in ["cpu", "stt", "render_group", "download"] {
+                assert_eq!(p[role], [1; 3]);
+            }
+            assert_eq!(p.values().map(|b| b[1]).sum::<usize>(), count);
+            let assigned: Vec<_> = p.keys().flat_map(|r| stages(r, false).unwrap()).collect();
+            let unique: std::collections::BTreeSet<_> = assigned.iter().copied().collect();
+            assert_eq!(assigned.len(), unique.len());
+            let expected: std::collections::BTreeSet<_> = stages("mixed", false)
+                .unwrap()
+                .into_iter()
+                .chain(["clean_chunk", "separate_audio", "download"])
+                .collect();
+            assert_eq!(unique, expected);
+            if clean == 2 {
+                assert!(pools(Some(&env["PGRUST_POOLS"]), 1).is_err());
+            }
+        }
     }
     #[test]
     fn resource_admission_boundaries() {

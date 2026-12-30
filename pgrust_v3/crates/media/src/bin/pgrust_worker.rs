@@ -163,6 +163,17 @@ async fn main() {
         .and_then(|v| v.parse::<u64>().ok());
     let once = has_flag(&args, "--once");
 
+    if stages.contains(&"stt") && worker_cfg.stt_profile == "funasr_local" {
+        if let Err(error) = media_cfg
+            .validate_stt_profile(&worker_cfg.stt_profile)
+            .await
+        {
+            eprintln!("[{worker_id}] STT configuration rejected: {error}");
+            std::process::exit(2);
+        }
+        media_cfg.stt_expected_engine = Some(worker_cfg.stt_profile.clone());
+    }
+
     let client = ControlPlaneClient::new(control_plane, token).expect("control plane client");
     runtime::run(
         args,

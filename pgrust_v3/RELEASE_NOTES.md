@@ -1,3 +1,14 @@
+# AutoReup V2 0.1.46
+
+- Cung cấp đường khởi chạy FunASR rõ ràng trong [hướng dẫn FunASR](deploy/FUNASR.md), với cấu hình worker riêng và warm service STT trên cổng 18181. Service chỉ sẵn sàng sau khi nạp model và xác nhận engine, model, thiết lập cùng thư mục artifact khớp cấu hình. Backend sai hoặc thiếu model gây lỗi rõ ràng, không tự chuyển engine hay tải model.
+- Giữ VAD, punctuation, sentence timestamp và cấu hình phân đoạn của FunASR. Warm service vẫn dùng Python và các model bên ngoài gói phát hành, với một model process và concurrency inference bằng 1. TTS hiện hữu giữ nguyên.
+- Thêm hai profile pool cố định, chỉ bật khi chọn tường minh. Profile 5 slot gồm cpu=1, stt=1, render_group=1, clean=1 và download=1. Profile 6 slot giữ clean=2 và cần ít nhất hai thiết bị LaMa hợp lệ đã được cấu hình trên host. Không tự mở rộng danh sách thiết bị hoặc đổi ordinal GPU.
+- Role render_group gồm watermark, overlay_chunk và final_concat, tách khỏi STT. Profile 5 slot dành cho thử nghiệm cô lập. Giảm clean từ 2 xuống 1 chưa chứng minh tăng throughput. Giữ nguyên pool mặc định và capacity production.
+- Tối ưu đường LaMa fused GPU để giảm thời gian xử lý. Inference trên đường này vẫn chạy bằng Python, cần runtime và model ngoài gói. Không coi đây là chuyển toàn bộ AI sang Rust.
+- Không tự khởi động dịch vụ mới hoặc chuyển production sang profile mới. Môi trường live và TTS không thay đổi trong đợt chuẩn bị release này.
+
+Metadata được đồng bộ lên 0.1.46. Việc build, xác minh gói phân phối và sao chép release cần có biên nhận riêng trước khi xác nhận bàn giao.
+
 # AutoReup V2 0.1.43
 
 - Chọn specialized-24 trên một máy, dùng một manager và điều chỉnh thủ công với PGRUST_AUTOSCALE=0. Ban đầu có 24 worker xử lý nội dung và một Discovery riêng. Giữ dịch vụ đăng tải tắt.

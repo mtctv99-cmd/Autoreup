@@ -11,6 +11,7 @@ mod audio_ai;
 mod chunking;
 mod download;
 mod separation;
+mod stt_backend;
 mod video_render;
 
 use std::collections::HashMap;
@@ -71,6 +72,8 @@ pub struct MediaWorkerConfig {
     pub threads: u8,
     pub video_encoder: String, // "libx264" | "h264_nvenc"
     pub stt_url: Option<String>,
+    /// Require this engine identity on every HTTP STT response when configured.
+    pub stt_expected_engine: Option<String>,
     pub translate_url: Option<String>,
     pub translate_model: String,
     pub translate_secret_env: String,
@@ -119,6 +122,7 @@ impl MediaWorkerConfig {
             threads: 2,
             video_encoder: "libx264".into(),
             stt_url: None,
+            stt_expected_engine: None,
             translate_url: None,
             translate_model: "gpt-4o-mini".into(),
             translate_secret_env: "OPENAI_API_KEY".into(),
