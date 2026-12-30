@@ -2,7 +2,7 @@
 
 ## 1. Local PostgreSQL Startup & Migration Verification
 - Ensure PostgreSQL 16+ is running and `DATABASE_URL` points to the target instance (never production `192.168.1.117` from local lab).
-- Migrations `0001`..`0015` are embedded in `control_plane::store::postgres::migrations` and verified via `schema_migrations` SHA-256 checksums and `v_pgrust_schema_version = 15`.
+- Migrations `0001`..`0022` are embedded in `control_plane::store::postgres::migrations` and verified via `schema_migrations` SHA-256 checksums and `v_pgrust_schema_version = 22`.
 
 ## 2. Authentication & Security Boundaries
 - Operator routes (`/api/v2/*`, `/v1/*`, `/agent/*`, `/internal/reaper/run`, `/internal/gc/artifacts`) require `Authorization: Bearer <64-hex>` or `X-API-Key: <64-hex>` matching the operator token.
